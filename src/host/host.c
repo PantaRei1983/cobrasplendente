@@ -1,4 +1,4 @@
-/* host.c -- the game in a window: Racing Jam DX on Windows (and Linux, for development).
+/* host.c -- the game in a window, Racing Jam DX or Fighting Wu-Shu 2nd!, on Windows (and Linux, for development).
  *
  *   Esc menu (pad: R3, or Start held), F11 / Alt+Enter full screen, F12 screenshot, P pause; the rest is in the menu's Controls page.
  * The player's ROM zip and CHD are looked for in roms/ and beside the program. Tests: --frames N, --shots F,F,.. PREFIX, --keys "F-F:start,.." */
@@ -32,38 +32,42 @@
 #include <string.h>
 #include <time.h>
 
-#define TITLE "Racing Jam DX"
 static SDL_Window *win;
 static SDL_GLContext glc;
 static eng_vsync vs;
 static bool paused, shot, booting = true, free_play, fast_start = true;
-static const char *const nv_file = "racingjam_settings.nv";
+static const char *nv_file;
+static const char *name_of(const char *end) { static char n[4][64]; static int k; snprintf(n[k = (k + 1) & 3], 64, "%s%s", game->base, end); return n[k]; }     /* "racingjam.cfg" */
 static const char *test_keys;                  /* --keys */
 static long frames_left = -1;
 static uint32_t shots[64]; static int nshots; static const char *shot_prefix = "shot";
 
-static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv("COBRA_QUIET")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, TITLE, what, win); }
+static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv("COBRA_QUIET")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, game->title, what, win); }
 
 /* ---- the menu's Machine page -------------------------------------------------------------------------------------------------------------- */
 enum { LIGHT = 120 };                          /* as other versions of the game are shown on a PC (measured: 119 %) */
 static bool low_lag; static int lag_late, lag_frames;
-static int m_n(void) { return 6; }
+enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT };
+static int m_n(void) { return game->lan ? 6 : 3; }
+static int m_row(int r) { static const uint8_t wu[3] = { M_FREE, M_QUICK, M_LAG }; return game->lan ? r : wu[r]; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
-    if (r == 0) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
-    else if (r == 2) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
-    else if (r == 3) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", low_lag ? "ON" : "OFF"); }
-    else if (r == 5) { snprintf(l, ln, "3D brightness"); snprintf(v, vn, "%d%%%s", rgl_light, rgl_light == 100 ? " (the board's colours)" : ""); }
-    else if (r == 4) { snprintf(l, ln, "Widescreen: time, map, dials"); snprintf(v, vn, "%s", g_eng_disp.hud_edges ? "at the edges" : "in the middle"); }
+    r = m_row(r);
+    if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
+    else if (r == M_SPEED) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
+    else if (r == M_LAG) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", low_lag ? "ON" : "OFF"); }
+    else if (r == M_LIGHT) { snprintf(l, ln, "3D brightness"); snprintf(v, vn, "%d%%%s", rgl_light, rgl_light == 100 ? " (the board's colours)" : ""); }
+    else if (r == M_HUD) { snprintf(l, ln, "Widescreen: time, map, dials"); snprintf(v, vn, "%s", g_eng_disp.hud_edges ? "at the edges" : "in the middle"); }
     else { snprintf(l, ln, "Quick start"); snprintf(v, vn, "%s", fast_start ? "ON (the start-up tests at full speed)" : "OFF (as the arcade: over a minute)"); }
 }
-static void m_change(int r, int dir) { if (r == 5) { rgl_light = dir < 0 ? (rgl_light > 100 ? rgl_light - 5 : 100) : dir > 0 ? (rgl_light < 150 ? rgl_light + 5 : 150) : LIGHT; eng_cfg_set_int("light_3d", rgl_light); } else if (r == 0) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == 2) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == 3) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == 4) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
+static void m_change(int r, int dir) { r = m_row(r); if (r == M_LIGHT) { rgl_light = dir < 0 ? (rgl_light > 100 ? rgl_light - 5 : 100) : dir > 0 ? (rgl_light < 150 ? rgl_light + 5 : 150) : LIGHT; eng_cfg_set_int("light_3d", rgl_light); } else if (r == M_FREE) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == M_SPEED) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == M_LAG) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == M_HUD) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
 static void m_notes(void (*line)(const char *fmt, ...))
 {
-    line("Speed: the arcade ran at about 55.2 frames a second, 8 %% slower than 60. Only a G-Sync / FreeSync display shows that evenly; on others 60 is smoother.");
+    if (game->lan) line("Speed: the arcade ran at about 55.2 frames a second, 8 %% slower than 60. Only a G-Sync / FreeSync display shows that evenly; on others 60 is smoother.");
     line("Low input lag: the driver may not keep finished pictures waiting (with vsync). Turns itself off if the PC cannot keep up.");
-    line("3D brightness: lightens the race, not the writing over it. Enter: back to %d %%.", LIGHT);
-    line("The machine's own settings are in its service mode: press Test (F2) while the demo runs; Up / Down choose, Start changes.");
+    if (game->lan) line("3D brightness: lightens the race, not the writing over it. Enter: back to %d %%.", LIGHT);
+    if (game->lan) line("The machine's own settings are in its service mode: press Test (F2) while the demo runs; Up / Down choose, Start changes.");
+    else line("The machine's own settings (difficulty, rounds, coins) are in its service mode: press Test (F2); Up / Down choose, 1P guard selects.");
 }
 static const eng_ui_page machine_page = { "Machine", 520, 170, 0, m_n, NULL, NULL, m_text, m_change, m_notes, 0 };
 
@@ -116,7 +120,8 @@ static void compose(void)
     if (shot) {
         char p[96]; time_t t = time(NULL); const struct tm *m = localtime(&t);
         shot = false; mkdir("screenshots", 0755);
-        strftime(p, sizeof p, "screenshots/racingjam_%Y%m%d_%H%M%S.bmp", m);
+        snprintf(p, sizeof p, "screenshots/%s", game->base);
+        strftime(p + strlen(p), sizeof p - strlen(p), "_%Y%m%d_%H%M%S.bmp", m);
         save_picture(p);
         eng_ui_set_hint(p, 180);
     }
@@ -129,7 +134,8 @@ static void present(void)
     { const char *g = eng_disp_guard(); if (g) { eng_ui_set_open(false); eng_ui_set_hint(g, 2); } }
     SDL_GL_GetDrawableSize(win, &dw, &dh);
     const SDL_Rect r = eng_disp_picture_rect(pic_w ? pic_w : 640, pic_h ? pic_h : 480);
-    rgl_show(dw, dh, r.x, r.y, r.w, r.h, eng_disp_sharp());
+    if (booting && !game->lan) { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }       /* the tests of its graphics memory are noise on the screen */
+    else rgl_show(dw, dh, r.x, r.y, r.w, r.h, eng_disp_sharp());
     bool quit = false;
     eng_ui_draw(&quit);
     eng_vsync_capture(&vs, win);
@@ -166,15 +172,40 @@ static void script(uint32_t f)                 /* --keys 100-110:coin,300-900:ga
         unsigned a, b; char n[32] = "";
         if (sscanf(p, "%u-%u:%31[^,]", &a, &b, n) != 3 || f < a || f > b) continue;
         char *q = strchr(n, '='); const int v = q ? atoi(q + 1) : 1; if (q) *q = 0;
-        const struct { const char *n; bool *b; uint16_t *w; } t[] = { { "start", &inputs.start }, { "view", &inputs.view }, { "coin", &inputs.coin }, { "service", &inputs.service }, { "test", &inputs.test }, { "gl", &inputs.gear_left }, { "gr", &inputs.gear_right },
+        const struct { const char *n; bool *b; uint16_t *w; } t[] = { { "start", &inputs.start }, { "view", &inputs.view }, { "coin", &inputs.coin }, { "coin2", &inputs.coin2 }, { "service", &inputs.service }, { "test", &inputs.test }, { "gl", &inputs.gear_left }, { "gr", &inputs.gear_right },
             { "gu", &inputs.gear_up }, { "gd", &inputs.gear_down }, { "wheel", 0, &inputs.wheel }, { "gas", 0, &inputs.gas }, { "brake", 0, &inputs.brake }, { "hand", 0, &inputs.handbrake }, { "clutch", 0, &inputs.clutch } };
+        if (n[0] == '1' || n[0] == '2') {      /* 1up, 1a, 1start, 2left .. */
+            Pad *d = &inputs.pad[n[0] - '1'];
+            const struct { const char *n; bool *b; } u[] = { { "up", &d->up }, { "down", &d->down }, { "left", &d->left }, { "right", &d->right }, { "start", &d->start }, { "a", &d->button[0] }, { "b", &d->button[1] }, { "c", &d->button[2] } };
+            for (unsigned i = 0; i < sizeof u / sizeof *u; i++) if (!strcmp(u[i].n, n + 1)) *u[i].b = true;
+        }
         for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(t[i].n, n)) { if (t[i].b) *t[i].b = v; else *t[i].w = (uint16_t)v; }
     }
 }
 
-/* Start with free play: three coins, then Start itself */
+/* Start with free play: coins until there is a credit, then Start itself; each player has his own slot */
+static void coins_fight(void)
+{
+    static int at[2]; static bool was[2];
+    for (int p = 0; p < 2; p++) {
+        bool *const start = &inputs.pad[p].start, *const coin = p ? &inputs.coin2 : &inputs.coin;
+        const bool now = *start, credit = main_ram[p ? 0x178471 : 0x178455] != 0;
+        if (board_service() || !free_play) at[p] = 0;
+        else if (now && !was[p] && !at[p]) at[p] = credit ? 200 : 1;
+        was[p] = now;
+        if (!at[p]) continue;
+        if (at[p] < 200 && credit && at[p] % 16 == 0) at[p] = 200;
+        *start = at[p] >= 200;
+        if (at[p] < 200) *coin = at[p] % 16 >= 1 && at[p] % 16 <= 6;
+        at[p]++;
+        if (at[p] > 210 || at[p] == 160) at[p] = 0;                      /* 160: ten coins and no credit */
+    }
+}
+
+/* three coins, then Start */
 static void coins(void)
 {
+    if (!game->lan) { coins_fight(); return; }
     static int at; static bool was;
     const bool start = inputs.start;
     if (board_service()) at = 0;               /* Start changes settings there */
@@ -190,7 +221,7 @@ static void service_hint(void)
 {
     static bool was;
     const bool in = board_service();
-    if (in && !was) eng_ui_set_hint("Service mode: Up / Down choose, Start (Enter) changes. Leave with GAME MODE", 360);
+    if (in && !was) eng_ui_set_hint(game->lan ? "Service mode: Up / Down choose, Start (Enter) changes. Leave with GAME MODE" : "Service mode: Up / Down choose, 1P guard selects. Leave with GAME MODE", 360);
     if (!in && was) board_nvram(nv_file, true);                              /* the new settings are safe at once */
     was = in;
 }
@@ -244,7 +275,7 @@ static bool saved_nv(void) { FILE *f = file_open(nv_file, "rb"); if (f) fclose(f
  * and on again */
 static bool first_settings(void)
 {
-    if (saved_nv()) return true;
+    if (saved_nv() || !game->lan) return true;                                  /* Fighting Wu-Shu 2nd! fills its own */
     fprintf(stderr, "[HOST] first start: filling the settings memory\n");
     for (int f = 0; f < 9000 && gfx_frames < 30; f++) {
         input_neutral();
@@ -276,22 +307,26 @@ int main(int argc, char **argv)
     SetProcessDPIAware();
 #endif
     if (!getenv("COBRA_HERE")) { char *b = SDL_GetBasePath(); if (b && chdir(b)) {} SDL_free(b); }
+    board_which();
+    { static char n[64]; snprintf(n, sizeof n, "%s_settings.nv", game->base); nv_file = n; }
+    rgl_lines = game->lines;
 #ifdef _WIN32
-    if (!GetConsoleWindow()) { freopen("racingjam.log", "w", stderr); setvbuf(stderr, NULL, _IOLBF, 1024); }
+    if (!GetConsoleWindow()) { freopen(name_of(".log"), "w", stderr); setvbuf(stderr, NULL, _IOLBF, 1024); }
 #endif
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     eng_ffb_start();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER)) { fail(SDL_GetError()); return 1; }
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
     g_eng_disp_native_default = 1; g_eng_disp_adjust = true;
-    eng_disp_load("racingjam.cfg", window, full);
+    eng_disp_load(name_of(".cfg"), window, full);
     free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1); rgl_light = eng_cfg_int("light_3d", LIGHT); if (rgl_light < 100 || rgl_light > 150) rgl_light = LIGHT;
+    if (!game->lan) { rgl_light = 100; board_original = false; }
 
     if (a_roms) snprintf(roms, sizeof roms, "%s", a_roms);
     if (a_disk) snprintf(disk, sizeof disk, "%s", a_disk);
     if (!*roms || !*disk) {                    /* where the launcher found them */
         char l[1400];
-        FILE *f = file_open("racingjam_built.txt", "r");
+        FILE *f = file_open(name_of("_built.txt"), "r");
         while (f && fgets(l, sizeof l, f)) {
             l[strcspn(l, "\r\n")] = 0;
             if (!strncmp(l, "roms=", 5) && !*roms) snprintf(roms, sizeof roms, "%s", l + 5);
@@ -305,14 +340,14 @@ int main(int argc, char **argv)
     for (int i = 0; i < 2 && (!*roms || !*disk); i++) files_find(game, where[i], roms, sizeof roms, disk, sizeof disk);
     if (!*roms || !*disk) {
         char m[600];
-        snprintf(m, sizeof m, "%s%s%s not found.\n\nPut MAME's racjamdx.zip and 676a04.chd in the \"roms\" folder beside the program.", *roms ? "" : "The ROM zip", *roms || *disk ? "" : " and ", *disk ? "" : "the disk (CHD)");
+        snprintf(m, sizeof m, "%s%s%s not found.\n\nPut MAME's %s.zip and %s in the \"roms\" folder beside the program.", *roms ? "" : "The ROM zip", *roms || *disk ? "" : " and ", *disk ? "" : "the disk (CHD)", game->id, game->chd);
         fail(m);
         return 1;
     }
     if (!board_init(roms, disk)) { fail(board_failure); return 1; }
 
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1); SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0); SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-    win = SDL_CreateWindow(TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, eng_disp_win_w(g_eng_disp.scale), eng_disp_win_h(g_eng_disp.scale),
+    win = SDL_CreateWindow(game->title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, eng_disp_win_w(g_eng_disp.scale), eng_disp_win_h(g_eng_disp.scale),
                            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (g_eng_disp.winmode ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     if (!win) { fail(SDL_GetError()); return 1; }
 #ifdef _WIN32
@@ -329,7 +364,7 @@ int main(int argc, char **argv)
     SDL_SetWindowMinimumSize(win, 320, 240);
     input_init();
     eng_ui_add_page(input_page()); eng_ui_add_page(&machine_page);
-    if (!eng_ui_init(win, TITLE)) fprintf(stderr, "[HOST] no menu\n");
+    if (!eng_ui_init(win, game->title)) fprintf(stderr, "[HOST] no menu\n");
     else if (eng_pad_present()) eng_ui_set_hint(ENG_PAD_MENU_HINT, 480);
     eng_disp_set_volume_hook(eng_audio_set_volume);
     eng_audio_open();
@@ -352,8 +387,8 @@ int main(int argc, char **argv)
         const uint32_t t0 = SDL_GetTicks(), pictures = gfx_frames;
         const uint64_t w0 = SDL_GetPerformanceCounter();
         do {                                   /* starting up: as many frames as fit between two pictures */
-            input_update(); coins(); service_hint();
-            if (test_keys) { input_neutral(); script(board_frames); }
+            if (test_keys) { input_neutral(); script(board_frames); } else input_update();
+            coins(); service_hint();
             frame(); compose();
             if (booting && gfx_frames >= 45) { booting = false; fprintf(stderr, "[HOST] started: machine frame %u\n", board_frames); }
             if (frames_left > 0) frames_left--;

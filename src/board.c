@@ -216,7 +216,11 @@ void board_car_quick(void)                     /* what 2b440-2b454 does when the
     uint8_t *p = main_ram + 0x1b73c0;
     pbe16(p + 0x6c, 1); pbe16(p + 0x6e, 0); pbe16(p + 0x70, 0); pbe32(p + 0x74, 0); pbe32(p + 0x78, 0);
 }
-bool board_service(void) { return game == &games[RACJAMDX] && main_ram[0x18d878] == 0x64 && main_ram[0x18d8bc] == 1; }        /* Racing Jam DX: the mode the game is in, and a flag set with it */
+bool board_service(void)
+{
+    if (game == &games[BUJUTSU]) return main_ram[0x17861e] == 1;
+    return main_ram[0x18d878] == 0x64 && main_ram[0x18d8bc] == 1;              /* the mode the game is in, and a flag set with it */
+}
 
 static uint32_t adc_value(int ch)
 {
@@ -443,7 +447,7 @@ bool board_init(const char *roms, const char *disk)
     ppc_add_code(&cpu_main, rec_main, rec_main_n);
     ppc_add_code(&cpu_sub, rec_sub, rec_sub_n);
     ppc_add_code(&cpu_gfx, rec_gfx, rec_gfx_n);
-    if (game == &games[RACJAMDX]) wide_install(&cpu_main);
+    wide_install(&cpu_main); queue_install(&cpu_main);
 #endif
     board_reset();
     return true;

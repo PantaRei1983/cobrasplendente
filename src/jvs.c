@@ -16,7 +16,8 @@ void jvs_coins(void)                           /* once a frame: a coin counts wh
 static uint16_t player(const Pad *p)
 {
     uint16_t v = (uint16_t)(p->start << 15 | p->service << 14 | p->up << 13 | p->down << 12 | p->left << 11 | p->right << 10);
-    for (int i = 0; i < 6; i++) v |= (uint16_t)(p->button[i] << (9 - i));
+    static const uint8_t bit[6] = { 6, 9, 8, 7, 5, 4 };                      /* the game's SHOT1, SHOT2, SHOT3 are the fourth, first and second of the board's */
+    for (int i = 0; i < 6; i++) v |= (uint16_t)(p->button[i] << bit[i]);
     return v;
 }
 

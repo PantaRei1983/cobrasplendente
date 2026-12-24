@@ -11,8 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { A_LEFT, A_RIGHT, A_GAS, A_BRAKE, A_HAND, A_CLUTCH, A_UP, A_DOWN, A_G1, A_G2, A_G3, A_G4, A_G5, A_REV, A_VIEW, A_START, A_COIN, A_SERVICE, A_TEST, NACT };
-static const struct { const char *label, *key; SDL_Scancode k1, k2; const char *pad; bool analog; } act[NACT] = {
+enum { A_LEFT, A_RIGHT, A_GAS, A_BRAKE, A_HAND, A_CLUTCH, A_UP, A_DOWN, A_G1, A_G2, A_G3, A_G4, A_G5, A_REV, A_VIEW, A_START, A_COIN, A_SERVICE, A_TEST, NDRIVE };
+typedef struct { const char *label, *key; SDL_Scancode k1, k2; const char *pad; bool analog; int player; } Act;      /* player: 1 or 2 for the gamepad of that player, 0 any */
+static const Act drive[NDRIVE] = {
     { "Steer left", "left", SDL_SCANCODE_LEFT, 0, "-leftx,dpleft", true }, { "Steer right", "right", SDL_SCANCODE_RIGHT, 0, "+leftx,dpright", true },
     { "Gas", "gas", SDL_SCANCODE_UP, SDL_SCANCODE_X, "+righttrigger", true }, { "Brake", "brake", SDL_SCANCODE_DOWN, SDL_SCANCODE_S, "+lefttrigger", true },
     { "Hand brake", "handbrake", SDL_SCANCODE_SPACE, 0, "a", true }, { "Clutch", "clutch", SDL_SCANCODE_C, 0, "", true },
@@ -22,9 +23,29 @@ static const struct { const char *label, *key; SDL_Scancode k1, k2; const char *
     { "View change", "view", SDL_SCANCODE_V, 0, "y", false }, { "Start", "start", SDL_SCANCODE_RETURN, SDL_SCANCODE_1, "start", false }, { "Coin", "coin", SDL_SCANCODE_5, 0, "back", false },
     { "Service", "service", SDL_SCANCODE_9, 0, "", false }, { "Test", "test", SDL_SCANCODE_F2, 0, "", false } };
 
-static eb_row bind[NACT];
-typedef struct { char guid[40]; int axes, buttons, kind, idx, dir, rest; } Raw;       /* kind 0 none, 1 axis, 2 button, 3 hat (dir = its mask); rest: where the axis stands untouched */
-static Raw raw[NACT];
+/* Fighting Wu-Shu 2nd!: two players, each a lever and three buttons, SHOT1 to 3 for the machine; and pairs of them on one button */
+enum { F_UP, F_DOWN, F_LEFT, F_RIGHT, F_GUARD, F_PUNCH, F_KICK, F_GP, F_PK, F_GK, F_START, F_COIN, F_EACH, F_SERVICE = 2 * F_EACH, F_TEST, NFIGHT };
+#define K(x) SDL_SCANCODE_##x
+#define PLAYER(n, N, up, down, left, right, g, g2, p, p2, k, k2, start, start2, coin) \
+    { N " up", "p" #n "_up", K(up), 0, "dpup,-lefty", false, n }, { N " down", "p" #n "_down", K(down), 0, "dpdown,+lefty", false, n }, \
+    { N " left", "p" #n "_left", K(left), 0, "dpleft,-leftx", false, n }, { N " right", "p" #n "_right", K(right), 0, "dpright,+leftx", false, n }, \
+    { N " guard", "p" #n "_guard", K(g), K(g2), "x", false, n }, { N " punch", "p" #n "_punch", K(p), K(p2), "y", false, n }, { N " kick", "p" #n "_kick", K(k), K(k2), "b", false, n }, \
+    { N " guard + punch", "p" #n "_guard_punch", 0, 0, "leftshoulder", false, n }, { N " punch + kick", "p" #n "_punch_kick", 0, 0, "a", false, n }, { N " guard + kick", "p" #n "_guard_kick", 0, 0, "rightshoulder", false, n }, \
+    { N " start", "p" #n "_start", K(start), K(start2), "start", false, n }, { N " coin", "p" #n "_coin", K(coin), 0, "back", false, n }
+static const Act fight[NFIGHT] = {
+    PLAYER(1, "1P", UP, DOWN, LEFT, RIGHT, Z, KP_1, X, KP_2, C, KP_3, RETURN, 1, 5), PLAYER(2, "2P", W, S, A, D, G, UNKNOWN, H, UNKNOWN, J, UNKNOWN, 2, UNKNOWN, 6),
+    { "Service", "service", SDL_SCANCODE_9, 0, "", false, 0 }, { "Test", "test", SDL_SCANCODE_F2, 0, "", false, 0 } };
+#undef K
+#undef PLAYER
+enum { MAXACT = 32 };
+_Static_assert(NDRIVE <= MAXACT && NFIGHT <= MAXACT, "actions");
+static const Act *act = drive; static int nact = NDRIVE;
+#define FIGHT (act == fight)
+
+static eb_row bind[MAXACT];
+typedef struct { char guid[40]; int axes, buttons, kind, idx, dir, rest, nth; } Raw;       /* kind 0 none, 1 axis, 2 button, 3 hat (dir = its mask); rest: where the axis stands untouched;
+                                                                nth: of several devices of one make, counted from 0 */
+static Raw raw[MAXACT];
 enum { MAXDEV = 12 };
 static struct { SDL_GameController *gc; SDL_Joystick *js; SDL_JoystickID id; char guid[40]; } dev[MAXDEV];       /* js: only a device that is no gamepad */
 static int steer_range = 100, steer_curve = 15, stick_speed = 1, stick_lock = 100, stick_dead = 12, stick_help = 0, ffb = 60, auto_clutch = 1;
@@ -35,6 +56,7 @@ enum { SENS = 150, HAND = 100 };
 static int mode, pad_sens = SENS, hand_sens = HAND; static bool quick_bends = true;
 static void set_mode(int m) { mode = m; eng_cfg_set_int("steer_mode", m); }
 static int rebinding = -1;
+static int first_pad;                          /* who gets the first gamepad: 0 player 1, 1 player 2 */
 
 /* ---- devices ------------------------------------------------------------------------------------------------------------------------------ */
 static void scan(void)
@@ -60,8 +82,9 @@ static void scan(void)
 static SDL_Joystick *raw_js(const Raw *r)
 {
     if (!r->kind) return NULL;
+    int k = 0;
     for (int i = 0; i < MAXDEV; i++)
-        if (dev[i].js && !strcmp(dev[i].guid, r->guid) && SDL_JoystickNumAxes(dev[i].js) == r->axes && SDL_JoystickNumButtons(dev[i].js) == r->buttons) return dev[i].js;
+        if (dev[i].js && !strcmp(dev[i].guid, r->guid) && SDL_JoystickNumAxes(dev[i].js) == r->axes && SDL_JoystickNumButtons(dev[i].js) == r->buttons && k++ == r->nth) return dev[i].js;
     return NULL;
 }
 
@@ -81,7 +104,7 @@ static void raw_save(int a)
     char k[48], v[160] = "";
     const Raw *r = &raw[a];
     snprintf(k, sizeof k, "wheel_%s", act[a].key);
-    if (r->kind) snprintf(v, sizeof v, "%s %d %d %s %d %d %d", r->guid, r->axes, r->buttons, r->kind == 1 ? "axis" : r->kind == 2 ? "button" : "hat", r->idx, r->dir, r->rest);
+    if (r->kind) snprintf(v, sizeof v, "%s %d %d %s %d %d %d %d", r->guid, r->axes, r->buttons, r->kind == 1 ? "axis" : r->kind == 2 ? "button" : "hat", r->idx, r->dir, r->rest, r->nth);
     eng_cfg_set(k, v);
 }
 static void raw_load(int a)
@@ -91,7 +114,7 @@ static void raw_load(int a)
     snprintf(k, sizeof k, "wheel_%s", act[a].key);
     const char *v = eng_cfg_get(k);
     raw[a].kind = 0;
-    if (!v || sscanf(v, "%39s %d %d %15s %d %d %d", r.guid, &r.axes, &r.buttons, kind, &r.idx, &r.dir, &r.rest) != 7) return;
+    if (!v || sscanf(v, "%39s %d %d %15s %d %d %d %d", r.guid, &r.axes, &r.buttons, kind, &r.idx, &r.dir, &r.rest, &r.nth) < 7) return;
     r.kind = !strcmp(kind, "axis") ? 1 : !strcmp(kind, "button") ? 2 : 3;
     raw[a] = r;
 }
@@ -112,8 +135,9 @@ static void raw_take(int a, int i, int kind, int idx, int dir, int rest)
 {
     Raw r = { .axes = SDL_JoystickNumAxes(dev[i].js), .buttons = SDL_JoystickNumButtons(dev[i].js), .kind = kind, .idx = idx, .dir = dir, .rest = rest };
     memcpy(r.guid, dev[i].guid, sizeof r.guid);
+    for (int k = 0; k < i; k++) if (dev[k].js && !strcmp(dev[k].guid, r.guid)) r.nth++;
     raw[a] = r; raw_save(a);
-    if (kind == 1 && (a == A_LEFT || a == A_RIGHT)) { r.dir = -dir; raw[a ^ 1] = r; raw_save(a ^ 1); set_mode(M_WHEEL); }        /* one axis steers both ways */
+    if (!FIGHT && kind == 1 && (a == A_LEFT || a == A_RIGHT)) { r.dir = -dir; raw[a ^ 1] = r; raw_save(a ^ 1); set_mode(M_WHEEL); }        /* one axis steers both ways */
 }
 static void save(const char *k, const char *v) { eng_cfg_set(k, v); }
 
@@ -131,7 +155,7 @@ static bool capture(const SDL_Event *e, void *u)
             if (e->jaxis.axis >= 32) return false;
             const int b = base[i][e->jaxis.axis], d = e->jaxis.value - b;
             if (abs(d) < 9000) return false;
-            const bool steer = a == A_LEFT || a == A_RIGHT;
+            const bool steer = FIGHT || a == A_LEFT || a == A_RIGHT;
             raw_take(a, i, 1, e->jaxis.axis, d > 0 ? 1 : -1, steer ? 0 : b > 16000 ? 32767 : b < -16000 ? -32768 : 0);
             rebinding = -1;
             return true;
@@ -140,22 +164,23 @@ static bool capture(const SDL_Event *e, void *u)
     eb_got g;
     const int r = eb_capture(e, &g);
     if (!r) return false;
-    if (r > 0) eb_put(bind, NACT, a, g.dev, g.val, save);
+    if (r > 0) eb_put(bind, nact, a, g.dev, g.val, save);
     rebinding = -1;
     return true;
 }
 
 /* ---- the menu's Controls page ------------------------------------------------------------------------------------------------------------- */
-enum { R_MODE, R_SENS, R_HAND, R_BENDS, R_HELP, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RANGE, R_FFB, R_FFBREV, R_CLUTCH, R_RESET, R_VIEW, R_ACT };
+enum { R_MODE, R_SENS, R_HAND, R_BENDS, R_HELP, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RANGE, R_FFB, R_FFBREV, R_CLUTCH, R_FIRST, R_RESET, R_VIEW, R_ACT };
 static int row(int n)                          /* the page's nth row: each way of steering has its own */
 {
-    static const int8_t at[3][11] = { { R_MODE, R_SENS, R_HAND, R_BENDS, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_MODE, R_RANGE, R_FFB, R_FFBREV, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 },
-        { R_MODE, R_CURVE, R_SPEED, R_LOCK, R_HELP, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 } };
+    static const int8_t at[4][11] = { { R_MODE, R_SENS, R_HAND, R_BENDS, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_MODE, R_RANGE, R_FFB, R_FFBREV, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 },
+        { R_MODE, R_CURVE, R_SPEED, R_LOCK, R_HELP, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_FIRST, R_RESET, R_VIEW, -1 } };
+    const int m = FIGHT ? 3 : mode;
     int i = 0;
-    for (; at[mode][i] >= 0; i++) if (i == n) return at[mode][i];
+    for (; at[m][i] >= 0; i++) if (i == n) return at[m][i];
     return R_ACT + n - i;
 }
-static int pg_n(void) { int n = 0; while (row(n) < R_ACT) n++; return n + NACT; }
+static int pg_n(void) { int n = 0; while (row(n) < R_ACT) n++; return n + nact; }
 static bool pg_val(int r) { return row(r) != R_RESET; }
 static bool any_wheel(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].js && eng_ffb_capable(dev[i].js)) return true; return false; }
 static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
@@ -175,6 +200,7 @@ static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
     case R_SPEED: snprintf(l, ln, "Stick steering speed"); snprintf(v, vn, "%s", stick_speed == 0 ? "Slow" : stick_speed == 1 ? "Medium" : "Fast"); return;
     case R_LOCK: snprintf(l, ln, "Stick / keys: most steering"); snprintf(v, vn, "%d%% of full lock", stick_lock); return;
     case R_DEAD: snprintf(l, ln, "Stick deadzone"); snprintf(v, vn, "%d%%", stick_dead); return;
+    case R_FIRST: snprintf(l, ln, "The first gamepad is"); snprintf(v, vn, "%s", first_pad ? "player 2's" : "player 1's"); return;
     case R_RESET: snprintf(l, ln, "Reset to defaults (keys, buttons, axes)"); return;
     case R_VIEW: snprintf(l, ln, EB_VIEW_LABEL); snprintf(v, vn, "%s", eb_view_name()); return;
     }
@@ -184,7 +210,7 @@ static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
     eb_show(&bind[a], eb_view(), v, vn);
     if (eb_view() == EB_GAMEPAD && raw[a].kind) {
         char w[64];
-        snprintf(w, sizeof w, raw[a].kind == 1 ? "wheel axis %d%s" : raw[a].kind == 2 ? "wheel button %d" : "wheel hat %d", raw[a].idx, raw[a].dir > 0 ? " +" : " -");
+        snprintf(w, sizeof w, raw[a].kind == 1 ? "%s axis %d%s" : raw[a].kind == 2 ? "%s button %d" : "%s hat %d", FIGHT ? "stick" : "wheel", raw[a].idx, raw[a].dir > 0 ? " +" : " -");
         const size_t n = strlen(v);
         snprintf(v + n, vn - n, "%s%s%s", n ? " / " : "", w, raw_js(&raw[a]) ? "" : " (not connected)");
     }
@@ -207,13 +233,14 @@ static void pg_change(int r, int dir)
     case R_SPEED: stick_speed = dir < 0 ? (stick_speed + 2) % 3 : (stick_speed + 1) % 3; eng_cfg_set_int("stick_speed", stick_speed); return;
     case R_LOCK: stick_lock = step(stick_lock, dir, 5, 30, 100); eng_cfg_set_int("stick_lock", stick_lock); return;
     case R_DEAD: stick_dead = step(stick_dead, dir, 2, 4, 40); eng_cfg_set_int("stick_deadzone", stick_dead); return;
-    case R_RESET: if (dir) return; for (int a = 0; a < NACT; a++) { for (int d = 0; d < EB_NDEV; d++) if (eb_changed(&bind[a], d)) eb_put(bind, NACT, a, d, "", save); if (raw[a].kind) { raw[a].kind = 0; raw_save(a); } } return;
+    case R_RESET: if (dir) return; for (int a = 0; a < nact; a++) { for (int d = 0; d < EB_NDEV; d++) if (eb_changed(&bind[a], d)) eb_put(bind, nact, a, d, "", save); if (raw[a].kind) { raw[a].kind = 0; raw_save(a); } } return;
+    case R_FIRST: first_pad = !first_pad; eng_cfg_set_int("first_pad", first_pad); return;
     case R_VIEW: eb_view_step(dir); return;
     }
     const int a = r - R_ACT;
     if (dir) {                                 /* Left clears, Right puts the defaults back */
         if (eb_view() == EB_GAMEPAD && raw[a].kind) { raw[a].kind = 0; raw_save(a); }
-        eb_put(bind, NACT, a, eb_view(), dir < 0 ? "none" : "", save);
+        eb_put(bind, nact, a, eb_view(), dir < 0 ? "none" : "", save);
         return;
     }
     capture_begin(a);
@@ -222,6 +249,12 @@ static void pg_change(int r, int dir)
 static void pg_notes(void (*line)(const char *fmt, ...))
 {
     eb_notes(line);
+    if (FIGHT) {
+        line("Guard, punch and kick are the machine's SHOT1, SHOT2 and SHOT3. In its service mode guard chooses.");
+        line("Two gamepads: one for each player. A second player can join in at any time with a coin and 2P start.");
+        line("An arcade stick that is no gamepad: choose the row (gamepad), press Enter and push the lever or the button.");
+        return;
+    }
     if (mode == M_PAD) {
         line("Gamepad: the stick says how fast the car turns; the wheel is turned for you, against a slide too.");
         line("Hand brake sensitivity: the same while the hand brake is pulled: lower for a calmer slide, higher to turn round.");
@@ -236,15 +269,25 @@ static const eng_ui_page page = { "Controls", 560, 200, 24, pg_n, pg_val, NULL, 
 const eng_ui_page *input_page(void) { return &page; }
 
 /* ---- every frame -------------------------------------------------------------------------------------------------------------------------- */
-static float pad_axis(int a) { int b = 0; for (int i = 0; i < MAXDEV; i++) if (dev[i].gc) { const int v = eb_pad_axis(&bind[a].pad, dev[i].gc); if (v > b) b = v; } return b > 32767 ? 1 : b / 32767.0f; }
-static bool pad_button(int a) { for (int i = 0; i < MAXDEV; i++) if (dev[i].gc && eb_pad_button(&bind[a].pad, dev[i].gc)) return true; return false; }
+static bool pad_of(int i, int a)               /* does this gamepad work this action? */
+{
+    if (!dev[i].gc) return false;
+    if (!act[a].player) return true;
+    int k = 0;
+    for (int j = 0; j < i; j++) k += dev[j].gc != NULL;
+    return k < 2 && (k ^ first_pad) == act[a].player - 1;
+}
+static float pad_axis(int a) { int b = 0; for (int i = 0; i < MAXDEV; i++) if (pad_of(i, a)) { const int v = eb_pad_axis(&bind[a].pad, dev[i].gc); if (v > b) b = v; } return b > 32767 ? 1 : b / 32767.0f; }
+static bool pad_button(int a) { for (int i = 0; i < MAXDEV; i++) if (pad_of(i, a) && eb_pad_button(&bind[a].pad, dev[i].gc)) return true; return false; }
 static bool key(int a, uint32_t mouse) { const uint8_t *k = SDL_GetKeyboardState(NULL); for (int i = 0; i < EB_NKEY; i++) if (bind[a].key[i] && k[bind[a].key[i]]) return true; return (bind[a].mouse & mouse) != 0; }
 
 void input_init(void)
 {
     memset(bind, 0, sizeof bind);
-    for (int a = 0; a < NACT; a++) { bind[a].name = act[a].key; bind[a].dkey[0] = act[a].k1; bind[a].dkey[1] = act[a].k2; eb_pad_parse(&bind[a].dpad, act[a].pad); raw_load(a); }
-    eb_load(bind, NACT, eng_cfg_get);
+    if (!game->lan) { act = fight; nact = NFIGHT; }
+    for (int a = 0; a < nact; a++) { bind[a].name = act[a].key; bind[a].dkey[0] = act[a].k1; bind[a].dkey[1] = act[a].k2; bind[a].slot = act[a].player; eb_pad_parse(&bind[a].dpad, act[a].pad); raw_load(a); }
+    eb_load(bind, nact, eng_cfg_get);
+    first_pad = eng_cfg_int("first_pad", 0) != 0;
     ffb = eng_cfg_int("ffb_strength", 60); ffb_rev = eng_cfg_int("ffb_invert", 0); auto_clutch = eng_cfg_int("auto_clutch", 1);
     steer_range = eng_cfg_int("steer_range", 100); steer_curve = eng_cfg_int("stick_curve", 15);
     stick_speed = eng_cfg_int("stick_speed", 1); if (stick_speed < 0 || stick_speed > 2) stick_speed = 1;
@@ -292,12 +335,31 @@ static float help(float to)
 
 static float ramp(float v, float to, float by) { return v < to ? (v + by > to ? to : v + by) : (v - by < to ? to : v - by); }
 
-void input_update(void)
+static void fight_update(void)
 {
     const uint32_t mouse = eb_mouse_state();
-    bool on[NACT], fall[NACT]; float an[NACT];
-    static bool before[NACT];
-    for (int a = 0; a < NACT; a++) {
+    Inputs n = { .wheel = 0x200 };
+    for (int p = 0; p < 2; p++) {
+        bool on[F_EACH];
+        for (int i = 0; i < F_EACH; i++) { const int a = p * F_EACH + i; on[i] = key(a, mouse) || pad_button(a) || pad_axis(a) > 0.38f || raw_value(a) > 0.38f; }
+        Pad *d = &n.pad[p];
+        d->up = on[F_UP] && !on[F_DOWN]; d->down = on[F_DOWN] && !on[F_UP]; d->left = on[F_LEFT] && !on[F_RIGHT]; d->right = on[F_RIGHT] && !on[F_LEFT];
+        d->button[0] = on[F_GUARD] || on[F_GP] || on[F_GK]; d->button[1] = on[F_PUNCH] || on[F_GP] || on[F_PK]; d->button[2] = on[F_KICK] || on[F_PK] || on[F_GK];
+        d->start = on[F_START];
+        *(p ? &n.coin2 : &n.coin) = on[F_COIN];
+    }
+    n.pad[0].service = key(F_SERVICE, mouse) || pad_button(F_SERVICE) || raw_value(F_SERVICE) > 0.5f;
+    n.test = key(F_TEST, mouse) || pad_button(F_TEST) || raw_value(F_TEST) > 0.5f;
+    inputs = n;
+}
+
+void input_update(void)
+{
+    if (FIGHT) { fight_update(); return; }
+    const uint32_t mouse = eb_mouse_state();
+    bool on[NDRIVE], fall[NDRIVE]; float an[NDRIVE];
+    static bool before[NDRIVE];
+    for (int a = 0; a < nact; a++) {
         const bool dig = key(a, mouse) || pad_button(a);
         an[a] = pad_axis(a);
         const float r = raw_value(a);

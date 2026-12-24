@@ -7,13 +7,16 @@
  *     22  orthographic view: left, right, bottom, top, near, far
  *     24 / 2b / 25  begin, vertex (x, y, z), end
  * On its way to that function the list is copied, with a wider aspect for the views that fill the screen and the rest narrowed to match. The graphics chip
- * then gets the wide picture squeezed into its 512 points, and the renderer draws it at its real width. The game's own list stays as it was. */
+ * then gets the wide picture squeezed into its 512 points, and the renderer draws it at its real width. The game's own list stays as it was.
+ *
+ * Fighting Wu-Shu 2nd! has a small OpenGL instead. Its gluPerspective, at eda4, gets a wider aspect; the 2D parts are narrowed on their way into the
+ * graphics chip (wide_flat, called by gfx.c), where every one of their points has a depth of exactly 1. */
 #include "wide.h"
 #include "board.h"
 
-enum { LISTS = 0x80e0, HERE = 0x00800000 };    /* the function; an address without memory on the board, for the copy */
+enum { LISTS = 0x80e0, PERSPECTIVE = 0xeda4, HERE = 0x00800000 };    /* the function; an address without memory on the board, for the copy */
 float wide_k = 1; bool wide_edges = true;
-static CodeFn lists;
+static CodeFn lists, perspective;
 static uint8_t copy[0x10000];
 
 bool wide_race(void) { return game == &games[RACJAMDX] && main_ram[0x18d878] == 4; }
@@ -72,10 +75,25 @@ static uint32_t lists_wide(Cpu *c, uint32_t pc)
     return lists(c, pc);
 }
 
+static uint32_t perspective_wide(Cpu *c, uint32_t pc)                         /* field of view, aspect, near, far */
+{
+    if (wide_k > 1) c->g.f[2] *= wide_k;
+    return perspective(c, pc);
+}
+
+/* A flat shape, its points x[0], x[step], ..: narrowed towards the middle. One as wide as the screen stays so if it is a plain colour (a fade) or lies
+ * over a scene; a whole picture by itself keeps its shape */
+void wide_flat(float *x, int n, int step, bool picture)
+{
+    if (wide_k == 1 || game->lan) return;
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < n; i++) { const float v = x[i * step]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (lo <= 0 && hi >= 512 && !picture) return;
+    for (int i = 0; i < n; i++) x[i * step] = 256 + (x[i * step] - 256) / wide_k;
+}
+
 void wide_install(Cpu *c)
 {
-    CodeFn *t = (CodeFn *)c->code[LISTS >> 16];
-    if (!t || !t[LISTS >> 2 & 16383]) return;
-    lists = t[LISTS >> 2 & 16383];
-    t[LISTS >> 2 & 16383] = lists_wide;
+    if (game == &games[RACJAMDX]) ppc_hook(c, LISTS, &lists, lists_wide);
+    else ppc_hook(c, PERSPECTIVE, &perspective, perspective_wide);
 }

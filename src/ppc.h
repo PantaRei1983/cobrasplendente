@@ -73,6 +73,7 @@ struct Cpu {
 /* a recompiled function: its code, where it lies, the entries it can be called at */
 typedef struct RecFunc { CodeFn fn; uint32_t lo, words; uint64_t hash; const uint32_t *entries; int nentries; } RecFunc;
 void ppc_add_code(Cpu *c, const RecFunc *f, int n);
+void ppc_hook(Cpu *c, uint32_t at, CodeFn *was, CodeFn now);                     /* now takes the place of the recompiled code that starts at an address */
 
 AINL uint32_t be32(const void *p) { uint32_t v; memcpy(&v, p, 4); return __builtin_bswap32(v); }
 AINL uint16_t be16(const void *p) { uint16_t v; memcpy(&v, p, 2); return __builtin_bswap16(v); }

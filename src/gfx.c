@@ -2,6 +2,7 @@
  * Command formats, registers and drawing rules come from MAME's cobra.cpp (BSD-3-Clause, copyright Ville Linde) and its Racing Jam DX work
  * (mamedev/mame pull request 17119); see THIRD_PARTY.md. */
 #include "gfx.h"
+#include "wide.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -185,6 +186,8 @@ static void draw(void)
 {
     static Vtx v[256];
     const int n = word1 & 0xff;
+    bool flat = true; static bool scene; static uint32_t of;      /* 2D: every point at depth 1; a 3D scene in this picture already */
+    if (of != gfx_frames) { of = gfx_frames; scene = false; }
     float vw = bits_f(G(0x90)), vh = bits_f(G(0xa4)), cx = bits_f(G(0x9c)), cy = bits_f(G(0xac));
     if (vw == 0.0f) { vw = 256; cx = 256; }
     if (vh == 0.0f) { vh = -200; cy = 200; }
@@ -198,7 +201,9 @@ static void draw(void)
         p->a = popf() * 255; p->r = popf() * 255; p->g = popf() * 255; p->b = popf() * 255;
         if (word2 & 1) pop();
         p->x = x / z * vw + cx; p->y = y / z * vh + cy; p->z = 1 / z;
+        flat &= z == 1;
     }
+    if (!flat) scene = true; else if (n) wide_flat(&v[0].x, n, sizeof *v / sizeof(float), (word2 >> 21 & 1) && !scene);
     const int t = G(0x400f4) >> 29;
     Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .wrap = G(0x2908 + (t << 7)) & 0xfc000, .textured = word2 >> 21 & 1 };
     if (d.blend & 0x08000000) { d.fog = 0xff000000u | (G(0x80040) >> 7 & 0xff) << 16 | (G(0x80044) >> 7 & 0xff) << 8 | (G(0x80048) >> 7 & 0xff); d.blend = 0x00100000; }       /* the sky and what lies far behind */

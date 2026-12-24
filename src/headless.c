@@ -53,7 +53,7 @@ static void keys(uint32_t frame)              /* COBRA_KEYS=100-110:test,300-320
         unsigned a, b; char n[32] = "";
         if (sscanf(p, "%u-%u:%31[^,]", &a, &b, n) != 3 || frame < a || frame > b) continue;
         char *q = strchr(n, '='); const int v = q ? atoi(q + 1) : 1; if (q) *q = 0;
-        const struct { const char *n; bool *b; uint16_t *w; } t[] = { { "start", &inputs.start }, { "view", &inputs.view }, { "coin", &inputs.coin }, { "service", &inputs.service }, { "test", &inputs.test }, { "gl", &inputs.gear_left }, { "gr", &inputs.gear_right },
+        const struct { const char *n; bool *b; uint16_t *w; } t[] = { { "start", &inputs.start }, { "view", &inputs.view }, { "coin", &inputs.coin }, { "coin2", &inputs.coin2 }, { "service", &inputs.service }, { "test", &inputs.test }, { "gl", &inputs.gear_left }, { "gr", &inputs.gear_right },
             { "gu", &inputs.gear_up }, { "gd", &inputs.gear_down }, { "wheel", 0, &inputs.wheel }, { "gas", 0, &inputs.gas }, { "brake", 0, &inputs.brake }, { "hand", 0, &inputs.handbrake }, { "clutch", 0, &inputs.clutch } };
         if (n[0] == '1' || n[0] == '2') {      /* 1up, 1down, 1left, 1right, 1a..1f, 1start, 1service; 2... */
             Pad *pad = &inputs.pad[n[0] - '1'];
@@ -90,6 +90,11 @@ int main(int argc, char **argv)
             printf("W %d", i);
             for (const char *q = getenv("COBRA_WATCH"); q && *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL) { uint32_t w = be32(main_ram + (strtoul(q, NULL, 16) & 0x7ffffc)); float f; memcpy(&f, &w, 4); printf(" %.6g", f); }
             putchar('\n');
+        }
+        if (getenv("COBRA_HASH")) {            /* a number for every frame's picture: two runs show when a key does something */
+            uint32_t h = 0; const uint32_t *p = gfx_shown();
+            for (int y = 0; y < 400; y++) for (int x = 0; x < 512; x++) h = (h ^ p[1024 * y + x]) * 16777619u;
+            printf("H %d %08x\n", i, h);
         }
         if (getenv("COBRA_PACE")) {                        /* this 60th: new pictures, triangles, time it took here, interpreted instructions */
             clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &b);

@@ -333,6 +333,14 @@ done:   c->n_int += (pc - start) / 4 < 1024 ? (pc - start) / 4 + 1 : 1;
 #endif
 }
 
+void ppc_hook(Cpu *c, uint32_t at, CodeFn *was, CodeFn now)
+{
+    CodeFn *t = (CodeFn *)c->code[at >> 16];
+    if (!t || !t[at >> 2 & 16383]) return;
+    *was = t[at >> 2 & 16383];
+    t[at >> 2 & 16383] = now;
+}
+
 int32_t ppc_run(Cpu *c, int32_t cycles)
 {
     c->slice = c->left = cycles; c->hold = 0;

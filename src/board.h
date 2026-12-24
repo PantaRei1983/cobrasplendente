@@ -46,6 +46,9 @@ uint8_t p403_spu_r(Cpu *c, int reg);
 void p403_spu_w(Cpu *c, int reg, uint8_t v);
 void p403_spu_receive(uint8_t b);              /* a byte arrives on the serial port */
 
+/* queue.c */
+void queue_install(Cpu *main_cpu);             /* after ppc_add_code */
+
 /* jvs.c */
 void jvs_reset(void);
 bool jvs_addressed(void);                      /* the sense line */
