@@ -2,11 +2,15 @@
  * Hardware facts and the glue's behaviour come from MAME's cobra.cpp (BSD-3-Clause, copyright Ville Linde) and its Racing Jam DX work
  * (mamedev/mame pull request 17119); see THIRD_PARTY.md. */
 #include "board.h"
+#include "patches.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 Cpu cpu_main, cpu_sub, cpu_gfx;
+#ifdef RECOMPILED
+extern const RecFunc rec_main[], rec_sub[], rec_gfx[]; extern const int rec_main_n, rec_sub_n, rec_gfx_n;
+#endif
 Inputs inputs;
 uint8_t main_ram[0x800000], sub_ram[0x400000], gfx_ram0[0x400000], gfx_ram1[0x400000];
 uint8_t rom_main[0x80000], rom_sub[0x80000], rom_gfx[0x80000];
@@ -74,28 +78,18 @@ static int leds(Leds *l, bool high, uint8_t v)          /* returns the code once
 }
 
 /* ---- the programs loaded from the disk: what is changed in them, checked word by word ------------------------------------------------------- */
-static bool patch(uint8_t *ram, uint32_t a, uint32_t was, uint32_t now, const char *what)
+static void apply(uint8_t *ram, const Patch *p, int n, const char *cpu)
 {
-    if (be32(ram + a) != was) { board_log("patch %05x (%s): %08x found, %08x expected", a, what, be32(ram + a), was); return false; }
-    pbe32(ram + a, now);
-    return true;
+    for (int i = 0; i < n; i++) {
+        if (be32(ram + p[i].at) == p[i].was) pbe32(ram + p[i].at, p[i].now);
+        else board_log("%s: patch %05x (%s): %08x found, %08x expected", cpu, p[i].at, p[i].what, be32(ram + p[i].at), p[i].was);
+    }
 }
 static void loaded(void)
 {
-    if (getenv("COBRA_NOPATCH")) return;
-    patch(main_ram, 0x1a48, 0x4182fff4, 0x60000000, "main: wait for the sub board");
-    patch(sub_ram, 0x2394, 0x4182001c, 0x4800001c, "sub: sound chip and DSP check");
-    patch(sub_ram, 0x23f4, 0x4082001c, 0x4800001c, "sub: LAN chip check");
-    patch(sub_ram, 0x246c, 0x48001a0d, 0x60000000, "sub: external interrupt setup");
-    patch(sub_ram, 0x2510, 0x419e0014, 0x48000014, "sub: LAN setup");
-    patch(sub_ram, 0x2090, 0x3860ffff, 0x38600000, "sub: interrupt without a source");
-    /* the disk's request queue has 32 places and starts again from the first only when it empties; at boot it goes one past the end, over the
-     * ATA driver's data, and a file is then not read. The two indices wrap instead (the idea and the code are MAME's) */
-    static const uint32_t q[8][3] = {
-        { 0x105d8, 0x91240018, 0x553b06fe }, { 0x105dc, 0x83640018, 0x93640018 }, { 0x10790, 0x40820014, 0x40820010 }, { 0x10798, 0x801f0018, 0x901f001c },
-        { 0x1079c, 0x901f001c, 0x48000014 }, { 0x107a0, 0x48000010, 0x801f001c }, { 0x107a4, 0x801f001c, 0x30000001 }, { 0x107a8, 0x30000001, 0x540006fe } };
-    for (int i = 0; i < 8; i++) patch(sub_ram, q[i][0], q[i][1], q[i][2], "sub: disk queue");
-    patch(gfx_ram0, 0x386354, be32(gfx_ram0 + 0x386354), 0x38600000, "gfx: check_one_scene");
+    apply(main_ram, patch_main, COUNT(patch_main), "main");
+    apply(sub_ram, patch_sub, COUNT(patch_sub), "sub");
+    apply(gfx_ram0, patch_gfx, COUNT(patch_gfx), "gfx");
 }
 
 /* ---- main CPU ------------------------------------------------------------------------------------------------------------------------------- */
@@ -389,10 +383,8 @@ bool board_init(const char *rom_dir, const char *disk)
 {
     if (!load(rom_dir, "676a01.33d", rom_main) || !load(rom_dir, "676a02.24r", rom_sub) || !load(rom_dir, "676a03.u17", rom_gfx)) return false;
     if (!ata_open(disk)) { fprintf(stderr, "cannot open the disk image %s\n", disk); return false; }
-    rom_patch(rom_sub, 0x62094, 0x60000);           /* hardcheck() */
-    rom_patch(rom_sub, 0x62ddc, 0x60000);           /* lanc_hardcheck() */
-    rom_patch(rom_gfx, 0x02448, 0);                       /* init_raster() */
-    rom_patch(rom_gfx, 0x02438, 0);                       /* a delay loop of minutes */
+    for (int i = 0; i < COUNT(patch_rom_sub); i++) rom_patch(rom_sub, patch_rom_sub[i], 0x60000);
+    for (int i = 0; i < COUNT(patch_rom_gfx); i++) rom_patch(rom_gfx, patch_rom_gfx[i], 0);
     nvram_default();
     ppc_init(&cpu_main, "main", CPU_603, 100000000, 6);
     ppc_init(&cpu_gfx, "gfx", CPU_604, 100000000, 6);
@@ -414,6 +406,11 @@ bool board_init(const char *rom_dir, const char *disk)
     ppc_map(&cpu_gfx, 0x7f000000u, 0x10000, pagetable, true);
     ppc_map(&cpu_gfx, 0xfff00000u, 0x80000, rom_gfx, false);
     pbe64(pagetable + 0x80, 0x80000100200001a8ull);       /* the page the 604 asks its answers through (MAME's guess of what maps there) */
+#ifdef RECOMPILED
+    ppc_add_code(&cpu_main, rec_main, rec_main_n);
+    ppc_add_code(&cpu_sub, rec_sub, rec_sub_n);
+    ppc_add_code(&cpu_gfx, rec_gfx, rec_gfx_n);
+#endif
     board_reset();
     return true;
 }

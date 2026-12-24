@@ -50,6 +50,7 @@ int main(int argc, char **argv)
     const char *prefix = argc > 5 ? argv[5] : "shot";
     inputs.wheel = 0x200;
     ppc_fatal = dump;
+    gfx_no_raster = getenv("COBRA_NORASTER") != NULL;
     if (!board_init(argv[1], argv[2])) return 1;
     board_nvram(getenv("COBRA_NVRAM"), false);
     const clock_t t = clock();
@@ -60,7 +61,13 @@ int main(int argc, char **argv)
             char n[512];
             snprintf(n, sizeof n, "%s_%05d.ppm", prefix, i);
             picture(n);
-            fprintf(stderr, "frame %d: %u swaps, %u triangles; main %08x sub %08x gfx %08x; %.1f fps\n", i, gfx_frames, gfx_tris, cpu_main.pc, cpu_sub.pc, cpu_gfx.pc, i / ((double)(clock() - t) / CLOCKS_PER_SEC));
+            static clock_t last; static int li; static uint64_t before[3];
+            const clock_t now = clock();
+            const Cpu *const cpu[3] = { &cpu_main, &cpu_sub, &cpu_gfx };
+            fprintf(stderr, "frame %d: %u swaps, %u triangles; main %08x sub %08x gfx %08x; %.1f fps; interpreted per frame", i, gfx_frames, gfx_tris, cpu_main.pc, cpu_sub.pc, cpu_gfx.pc, (i - li) / ((double)(now - (last ? last : t)) / CLOCKS_PER_SEC));
+            for (int k = 0; k < 3; k++) { fprintf(stderr, " %llu", (unsigned long long)(cpu[k]->n_int - before[k]) / (i - li)); before[k] = cpu[k]->n_int; }
+            fputc('\n', stderr);
+            last = now; li = i;
         }
     }
     if (getenv("COBRA_DUMP")) { ppc_dump(&cpu_main); ppc_dump(&cpu_sub); ppc_dump(&cpu_gfx); }

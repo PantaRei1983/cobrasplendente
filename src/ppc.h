@@ -23,12 +23,18 @@ enum { SPR_XER = 1, SPR_LR = 8, SPR_CTR = 9, SPR_DSISR = 18, SPR_DAR = 19, SPR_D
        SPR_TBL_W = 284, SPR_TBU_W = 285, SPR_PVR = 287, SPR_IBAT0U = 528, SPR_DBAT0U = 536, SPR_EVPR = 0x3d6, SPR_TSR = 0x3d8, SPR_TCR = 0x3da,
        SPR_PIT = 0x3db, SPR_TBHI4 = 0x3dc, SPR_TBLO4 = 0x3dd, SPR_SRR2 = 0x3de, SPR_SRR3 = 0x3df };
 
-struct Cpu {
+/* what instructions work on. Recompiled functions hold it in a local copy that the compiler takes apart into machine registers */
+typedef struct {
     uint32_t r[32];
     double f[32];
     uint8_t cr[8];                     /* LT 8, GT 4, EQ 2, SO 1 */
-    uint32_t lr, ctr, pc, npc, msr, fpscr, reserve;
+    uint32_t lr, ctr, fpscr;
     uint8_t ca, so, ov, bc;            /* XER */
+} Regs;
+
+struct Cpu {
+    Regs g;
+    uint32_t pc, msr, reserve;
     bool reserved;
     int32_t left, hold;                /* cycles left in this slice, and those set aside to make the CPU stop sooner */
     uint8_t **rd, **wr;                /* the page tables in use: real or translated (MSR[DR]) */
@@ -53,14 +59,19 @@ struct Cpu {
     void (*mtdcr)(Cpu *c, int n, uint32_t v);
     void (*mtspr4)(Cpu *c, int n, uint32_t v);
 
-    CodeFn *code; uint32_t code_lo, code_hi;     /* recompiled code by (pc - code_lo) / 4 */
-    uint8_t *page_ok;                            /* 4 KB pages of code_lo..: 0 = to check against code_image, 1 = the same, 2 = changed: interpret it */
-    const uint8_t *code_image;                   /* the program that was recompiled */
+    const CodeFn *code[65536];                   /* recompiled code by address: 64 KB pages of function pointers, NULL = none starts here */
+    uint16_t *code_no[65536];                    /* which function (index in funcs) it is */
+    const struct RecFunc *funcs; int nfuncs;     /* sorted by address */
+    uint8_t *func_ok;                            /* 0 = to check against memory, 1 = the same as when it was recompiled, 2 = different: interpret it */
     void (*hook)(Cpu *c);                        /* called before each run of blocks (debugging) */
     uint32_t fetch_tag; const uint8_t *fetch_ptr; /* the interpreter's code page */
     uint64_t n_int, n_rec;                       /* instructions run by the interpreter / recompiled (statistics) */
     uint32_t trace_pc[64]; unsigned trace_n;
 };
+
+/* a recompiled function: its code, where it lies, the entries it can be called at */
+typedef struct RecFunc { CodeFn fn; uint32_t lo, words; uint64_t hash; const uint32_t *entries; int nentries; } RecFunc;
+void ppc_add_code(Cpu *c, const RecFunc *f, int n);
 
 AINL uint32_t be32(const void *p) { uint32_t v; memcpy(&v, p, 4); return __builtin_bswap32(v); }
 AINL uint16_t be16(const void *p) { uint16_t v; memcpy(&v, p, 2); return __builtin_bswap16(v); }
@@ -96,13 +107,11 @@ void ppc_map(Cpu *c, uint32_t lo, uint32_t size, uint8_t *host, bool writable); 
 int32_t ppc_run(Cpu *c, int32_t cycles);                                            /* returns the cycles run */
 void ppc_exception(Cpu *c, uint32_t vector, uint32_t srr0, uint32_t srr1_bits);
 void ppc_attention(Cpu *c);                                                         /* looks at interrupts again after this instruction */
-bool ppc_check_page(Cpu *c, uint32_t page);
 uint64_t ppc_timebase(Cpu *c);
 void ppc_stop_slice(Cpu *c);                                                        /* gives the rest of the slice up (another CPU's turn) */
 uint32_t ppc_mfspr(Cpu *c, int n);
 void ppc_mtspr(Cpu *c, int n, uint32_t v);
 void ppc_set_msr(Cpu *c, uint32_t v);
-uint32_t ppc_get_xer(Cpu *c);
 void ppc_code_changed(Cpu *c, uint32_t ea);                                         /* icbi, or a board wrote code */
 void ppc_dump(Cpu *c);
 extern void (*ppc_fatal)(void);                                                     /* called before the program ends on a CPU error */

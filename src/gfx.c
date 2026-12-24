@@ -13,6 +13,7 @@ static uint32_t gram[0x40000], tex[0x100000], texptr, regsel, status, word1, wor
 static uint64_t regs[0x3000], display;
 static bool busy, loopback;
 static uint8_t in_from[IN];
+bool gfx_no_raster;
 uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024], gfx_frames, gfx_tris;
 static uint32_t zbuf[1024 * 1024], overlay[1024 * 1024], stencil[1024 * 1024];
 
@@ -46,6 +47,7 @@ static inline int factor(uint32_t code, int a, int other)
 static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
 {
     gfx_tris++;
+    if (gfx_no_raster) return;
     if (a->y > b->y) { const Vtx *t = a; a = b; b = t; }
     if (b->y > c->y) { const Vtx *t = b; b = c; c = t; }
     if (a->y > b->y) { const Vtx *t = a; a = b; b = t; }

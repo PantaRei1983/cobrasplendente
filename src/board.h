@@ -48,6 +48,7 @@ void gfx_request(uint64_t v);
 uint32_t gfx_out_r(void);
 extern uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024];
 extern uint32_t gfx_frames, gfx_tris;
+extern bool gfx_no_raster;                     /* counts the triangles without drawing them */
 
 /* psac.c: K001604 tilemaps on the LAN board */
 uint32_t psac_r(uint32_t a, int size);

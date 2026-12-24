@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define PHYS(c, a) ((c)->model == CPU_403 ? (a) & 0x7fffffffu : (a))
 
 /* ---- translation: BATs, then the hashed page table (32-bit OEA) -------------------------------------------------------------------- */
 static bool bat(const Cpu *c, int base, uint32_t ea, uint32_t *pa)
@@ -80,7 +79,7 @@ void ppc_stop_slice(Cpu *c) { c->attn = 1; c->slice -= c->left + c->hold; c->lef
 static void bad_access(Cpu *c, uint32_t ea, int size, bool write, const char *why)
 {
     static int n;
-    if (n++ < 60) fprintf(stderr, "[%s] %s %s%d %08x at pc %08x lr %08x\n", c->name, why, write ? "write" : "read", size * 8, ea, c->pc, c->lr);
+    if (n++ < 60) fprintf(stderr, "[%s] %s %s%d %08x at pc %08x lr %08x\n", c->name, why, write ? "write" : "read", size * 8, ea, c->pc, c->g.lr);
 }
 
 uint64_t ppc_slow_r(Cpu *c, uint32_t ea, int size)
@@ -124,8 +123,6 @@ void ppc_map(Cpu *c, uint32_t lo, uint32_t size, uint8_t *host, bool writable)
 }
 
 /* ---- special registers ----------------------------------------------------------------------------------------------------------------- */
-uint32_t ppc_get_xer(Cpu *c) { return (uint32_t)c->so << 31 | (uint32_t)c->ov << 30 | (uint32_t)c->ca << 29 | c->bc; }
-
 void ppc_set_msr(Cpu *c, uint32_t v) { c->msr = v; c->fetch_tag = 1; set_tables(c); attn(c); }
 
 static uint64_t tb(Cpu *c) { return (uint64_t)((ppc_now(c) - c->tb_off) / c->tb_div); }
@@ -135,7 +132,6 @@ uint64_t ppc_timebase(Cpu *c) { return tb(c); }
 uint32_t ppc_mfspr(Cpu *c, int n)
 {
     switch (n) {
-    case SPR_XER: return ppc_get_xer(c);
     case 268: return (uint32_t)tb(c);
     case 269: return (uint32_t)(tb(c) >> 32);
     case SPR_DEC: if (c->model != CPU_403) return (uint32_t)((c->dec_at - ppc_now(c) - 1) / (int64_t)c->tb_div); break;
@@ -147,7 +143,6 @@ uint32_t ppc_mfspr(Cpu *c, int n)
 
 void ppc_mtspr(Cpu *c, int n, uint32_t v)
 {
-    if (n == SPR_XER) { c->so = v >> 31; c->ov = v >> 30 & 1; c->ca = v >> 29 & 1; c->bc = v & 0x7f; return; }
     if (n == SPR_PVR) return;
     if (c->model == CPU_403) {
         if (n == SPR_TBLO4) set_tb(c, (tb(c) & 0xffffffff00000000ull) | v);
@@ -164,6 +159,7 @@ void ppc_mtspr(Cpu *c, int n, uint32_t v)
     c->spr[n] = v;
     if (n >= SPR_IBAT0U && n < SPR_IBAT0U + 16) { c->map_dirty = true; c->fetch_tag = 1; if (c->msr & MSR_DR) { set_tables(c); } }
     if (n == SPR_SDR1) c->fetch_tag = 1;
+    if (n == 1008 && (v & 0x800) && c->nfuncs) memset(c->func_ok, 0, (size_t)c->nfuncs);       /* HID0: the instruction cache emptied */
 }
 
 /* ---- exceptions ------------------------------------------------------------------------------------------------------------------------- */
@@ -198,7 +194,44 @@ static void interrupts(Cpu *c)
     else if (c->dec_pending) { c->dec_pending = false; ppc_exception(c, 0x900, c->pc, 0); }
 }
 
-void ppc_code_changed(Cpu *c, uint32_t ea) { if (c->page_ok && ea - c->code_lo < c->code_hi - c->code_lo) c->page_ok[(ea - c->code_lo) >> 12] = 0; }
+/* ---- recompiled code -------------------------------------------------------------------------------------------------------------------- */
+void ppc_add_code(Cpu *c, const RecFunc *f, int n)
+{
+    c->funcs = f; c->nfuncs = n; c->func_ok = calloc((size_t)n + 1, 1);
+    int from = 0, to = n;                      /* COBRA_REC=main:0-700,...: only these functions, the rest interpreted (to find a wrong one) */
+    const char *e = getenv("COBRA_REC"), *q = e ? strstr(e, c->name) : NULL;
+    if (e) { from = to = 0; if (q) sscanf(q + strlen(c->name) + 1, "%d-%d", &from, &to); }
+    for (int i = from; i < to && i < n; i++) for (int k = 0; k < f[i].nentries; k++) {
+        const uint32_t a = f[i].entries[k], p = a >> 16;
+        if (!c->code[p]) { c->code[p] = calloc(16384, sizeof(CodeFn)); c->code_no[p] = calloc(16384, 2); }
+        ((CodeFn *)c->code[p])[a >> 2 & 16383] = f[i].fn;
+        c->code_no[p][a >> 2 & 16383] = (uint16_t)i;
+    }
+}
+
+static bool check_func(Cpu *c, int no)         /* is what is in memory what was recompiled? */
+{
+    const RecFunc *f = &c->funcs[no];
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint32_t i = 0; i < f->words; i++) {
+        bool ok;
+        const uint32_t a = ppc_translate(c, f->lo + 4 * i, true, &ok);
+        const uint8_t *p = ok ? c->rdr[a >> 16] : NULL;
+        h = (h ^ (p ? be32(p + (a & 0xffff)) : 0)) * 0x100000001b3ull;
+    }
+    c->func_ok[no] = h == f->hash ? 1 : 2;
+    return h == f->hash;
+}
+
+void ppc_code_changed(Cpu *c, uint32_t ea)     /* icbi: whatever touches this 4 KB page is checked again */
+{
+    if (!c->nfuncs) return;
+    const uint32_t a = ea & ~0xfffu, b = a + 0x1000;
+    int lo = 0, hi = c->nfuncs;
+    while (lo < hi) { const int m = (lo + hi) / 2; if (c->funcs[m].lo + 4 * c->funcs[m].words <= a) lo = m + 1; else hi = m; }
+    for (; lo < c->nfuncs && c->funcs[lo].lo < b; lo++) c->func_ok[lo] = 0;
+}
+
 
 /* ---- the interpreter -------------------------------------------------------------------------------------------------------------------- */
 static uint8_t opid[65536]; static uint32_t opw[65536];                    /* decoded opcodes */
@@ -224,7 +257,7 @@ static bool fetch_page(Cpu *c, uint32_t pc)
 void (*ppc_fatal)(void);
 static void illegal(Cpu *c, uint32_t pc, uint32_t op)
 {
-    fprintf(stderr, "[%s] illegal opcode %08x at %08x lr %08x\n", c->name, op, pc, c->lr);
+    fprintf(stderr, "[%s] illegal opcode %08x at %08x lr %08x\n", c->name, op, pc, c->g.lr);
     ppc_dump(c);
     if (ppc_fatal) ppc_fatal();
     exit(3);
@@ -240,8 +273,8 @@ static void bp_check(Cpu *c, uint32_t pc)
         for (char *s = e ? strdup(e) : NULL, *t; s && (t = strtok(s, ",")) && bps < 32; s = NULL + 0) for (; t && bps < 32; t = strtok(NULL, ",")) { char *k = strchr(t, ':'); if (!k) continue; *k = 0; bp[bps].cpu = t; bp[bps++].pc = (uint32_t)strtoul(k + 1, NULL, 16); }
     }
     for (int i = 0; i < bps; i++) if (bp[i].pc == pc && !strcmp(bp[i].cpu, c->name)) {
-        fprintf(stderr, "BP %s %08x t=%.6f lr %08x ctr %08x cr %08x", c->name, pc, (double)ppc_now(c) / c->hz, c->lr, c->ctr, get_cr(c));
-        for (int k = 0; k < 32; k++) fprintf(stderr, "%s%08x", k % 8 ? " " : "\n    ", c->r[k]);
+        fprintf(stderr, "BP %s %08x t=%.6f lr %08x ctr %08x cr %08x", c->name, pc, (double)ppc_now(c) / c->hz, c->g.lr, c->g.ctr, get_cr(&c->g));
+        for (int k = 0; k < 32; k++) fprintf(stderr, "%s%08x", k % 8 ? " " : "\n    ", c->g.r[k]);
         fputc('\n', stderr);
     }
 }
@@ -265,18 +298,18 @@ static void interpret(Cpu *c)
         if (UNLIKELY((pc & ~0xfffu) != c->fetch_tag) && !fetch_page(c, pc)) { bad_access(c, pc, 4, false, "code fetch"); ppc_dump(c); exit(3); } \
         BP(c, pc); op = be32(c->fetch_ptr + (pc & 0xfff)); goto *go[decode(op)]; } while (0)
     NEXT;
-#define X(n) L_##n: op_##n(c, op); pc += 4; c->pc = pc; c->left--; if (UNLIKELY(c->left <= 0)) goto out; NEXT;
+#define X(n) L_##n: op_##n(c, &c->g, op); pc += 4; c->pc = pc; c->left--; if (UNLIKELY(c->left <= 0)) goto out; NEXT;
     PPC_OPS(X)
 #undef X
-L_b:    t = (uint32_t)((int32_t)(op << 6) >> 6 & ~3); if (!(op & 2)) t += pc; if (op & 1) c->lr = pc + 4; pc = t; goto taken;
-L_bc:   t = (uint32_t)((int32_t)(int16_t)op & ~3); if (!(op & 2)) t += pc; { const bool y = br_cond(c, op); if (op & 1) c->lr = pc + 4; pc = y ? t : pc + 4; } goto taken;
-L_bclr: { const bool y = br_cond(c, op); t = c->lr & ~3u; if (op & 1) c->lr = pc + 4; pc = y ? t : pc + 4; } goto taken;
-L_bcctr:{ const bool y = br_cond(c, op); t = c->ctr & ~3u; if (op & 1) c->lr = pc + 4; pc = y ? t : pc + 4; } goto taken;
+L_b:    t = (uint32_t)((int32_t)(op << 6) >> 6 & ~3); if (!(op & 2)) t += pc; if (op & 1) c->g.lr = pc + 4; pc = t; goto taken;
+L_bc:   t = (uint32_t)((int32_t)(int16_t)op & ~3); if (!(op & 2)) t += pc; { const bool y = br_cond(&c->g, op); if (op & 1) c->g.lr = pc + 4; pc = y ? t : pc + 4; } goto taken;
+L_bclr: { const bool y = br_cond(&c->g, op); t = c->g.lr & ~3u; if (op & 1) c->g.lr = pc + 4; pc = y ? t : pc + 4; } goto taken;
+L_bcctr:{ const bool y = br_cond(&c->g, op); t = c->g.ctr & ~3u; if (op & 1) c->g.lr = pc + 4; pc = y ? t : pc + 4; } goto taken;
 L_sc:   c->left--; ppc_exception(c, 0xc00, pc + 4, 0); goto done;
 L_rfi:  c->left--; pc = c->spr[SPR_SRR0] & ~3u; c->pc = pc; c->n_int += 1; ppc_set_msr(c, c->model == CPU_403 ? c->spr[SPR_SRR1] : (c->msr & 0x00040000u) | (c->spr[SPR_SRR1] & 0x87c0ffffu)); return;
 L_rfci: c->left--; pc = c->spr[SPR_SRR2] & ~3u; c->pc = pc; ppc_set_msr(c, c->spr[SPR_SRR3]); return;
-L_twi:  if (trap_cond(RD, c->r[RA], (uint32_t)SIMM)) { ppc_exception(c, 0x700, pc, 0x20000); goto done; } pc += 4; goto taken;
-L_tw:   if (trap_cond(RD, c->r[RA], c->r[RB])) { ppc_exception(c, 0x700, pc, 0x20000); goto done; } pc += 4; goto taken;
+L_twi:  if (trap_cond(RD, c->g.r[RA], (uint32_t)SIMM)) { ppc_exception(c, 0x700, pc, 0x20000); goto done; } pc += 4; goto taken;
+L_tw:   if (trap_cond(RD, c->g.r[RA], c->g.r[RB])) { ppc_exception(c, 0x700, pc, 0x20000); goto done; } pc += 4; goto taken;
 L_bad:  illegal(c, pc, op);
 taken:  c->left--;
 out:    c->pc = pc;
@@ -297,25 +330,18 @@ int32_t ppc_run(Cpu *c, int32_t cycles)
         }
         if (c->hook) c->hook(c);
         while (c->left > 0) {
-            const uint32_t i = c->pc - c->code_lo;
-            CodeFn f;
-            if (i < c->code_hi - c->code_lo && (f = c->code[i >> 2]) && (c->page_ok[i >> 12] == 1 || ppc_check_page(c, i >> 12))) { c->pc = f(c, c->pc); continue; }
+            const uint32_t pc = c->pc, i = pc >> 2 & 16383;
+            const CodeFn *t = c->code[pc >> 16];
+            if (t && t[i]) {
+                const int no = c->code_no[pc >> 16][i];
+                if (c->func_ok[no] == 1 || (!c->func_ok[no] && check_func(c, no))) { c->pc = t[i](c, pc); continue; }
+            }
             interpret(c);
         }
     }
     const int32_t ran = c->slice - c->left;
     c->t0 += ran; c->slice = c->left = 0;
     return ran;
-}
-
-bool ppc_check_page(Cpu *c, uint32_t page)
-{
-    if (c->page_ok[page] == 2) return false;
-    const uint32_t a = PHYS(c, c->code_lo + (page << 12));
-    const uint8_t *p = c->rdr[a >> 16];
-    const bool ok = p && !memcmp(p + (a & 0xf000), c->code_image + ((size_t)page << 12), 4096);
-    c->page_ok[page] = ok ? 1 : 2;
-    return ok;
 }
 
 void ppc_init(Cpu *c, const char *name, int model, uint32_t hz, uint32_t tb_div)
@@ -340,8 +366,8 @@ void ppc_reset(Cpu *c)
 
 void ppc_dump(Cpu *c)
 {
-    fprintf(stderr, "[%s] pc %08x lr %08x ctr %08x cr %08x xer %08x msr %08x srr0 %08x srr1 %08x\n", c->name, c->pc, c->lr, c->ctr, get_cr(c), ppc_get_xer(c), c->msr, c->spr[26], c->spr[27]);
-    for (int i = 0; i < 32; i++) fprintf(stderr, "r%-2d %08x%s", i, c->r[i], i % 8 == 7 ? "\n" : "  ");
+    fprintf(stderr, "[%s] pc %08x lr %08x ctr %08x cr %08x xer %08x msr %08x srr0 %08x srr1 %08x\n", c->name, c->pc, c->g.lr, c->g.ctr, get_cr(&c->g), get_xer(&c->g), c->msr, c->spr[26], c->spr[27]);
+    for (int i = 0; i < 32; i++) fprintf(stderr, "r%-2d %08x%s", i, c->g.r[i], i % 8 == 7 ? "\n" : "  ");
     fprintf(stderr, "blocks:");
     for (int i = 24; i > 0; i--) fprintf(stderr, " %08x", c->trace_pc[(c->trace_n - i) & 63]);
     fprintf(stderr, "\n");
