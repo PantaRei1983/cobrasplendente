@@ -31,7 +31,8 @@ static int steer_range = 100, steer_curve = 15, stick_speed = 1, stick_lock = 10
 static bool ffb_rev;
 enum { M_PAD, M_WHEEL, M_CUSTOM };             /* how a stick or the keys steer. A real wheel always goes straight through */
 enum { LOCK = 479, STOP = 511 };               /* the game's full lock and the end of the arcade wheel's turn, from its middle */
-static int mode, pad_sens = 100; static bool quick_bends = true;
+enum { SENS = 150, HAND = 100 };
+static int mode, pad_sens = SENS, hand_sens = HAND; static bool quick_bends = true;
 static void set_mode(int m) { mode = m; eng_cfg_set_int("steer_mode", m); }
 static int rebinding = -1;
 
@@ -145,10 +146,10 @@ static bool capture(const SDL_Event *e, void *u)
 }
 
 /* ---- the menu's Controls page ------------------------------------------------------------------------------------------------------------- */
-enum { R_MODE, R_SENS, R_BENDS, R_HELP, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RANGE, R_FFB, R_FFBREV, R_CLUTCH, R_RESET, R_VIEW, R_ACT };
+enum { R_MODE, R_SENS, R_HAND, R_BENDS, R_HELP, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RANGE, R_FFB, R_FFBREV, R_CLUTCH, R_RESET, R_VIEW, R_ACT };
 static int row(int n)                          /* the page's nth row: each way of steering has its own */
 {
-    static const int8_t at[3][11] = { { R_MODE, R_SENS, R_BENDS, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_MODE, R_RANGE, R_FFB, R_FFBREV, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 },
+    static const int8_t at[3][11] = { { R_MODE, R_SENS, R_HAND, R_BENDS, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_MODE, R_RANGE, R_FFB, R_FFBREV, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 },
         { R_MODE, R_CURVE, R_SPEED, R_LOCK, R_HELP, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 } };
     int i = 0;
     for (; at[mode][i] >= 0; i++) if (i == n) return at[mode][i];
@@ -162,6 +163,7 @@ static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
     *v = 0; r = row(r);
     switch (r) {
     case R_MODE: snprintf(l, ln, "Steering"); snprintf(v, vn, "%s", mode == M_PAD ? "Gamepad (made for a stick)" : mode == M_WHEEL ? "Wheel (1:1, as the arcade's)" : "Custom"); return;
+    case R_HAND: snprintf(l, ln, "Hand brake sensitivity"); snprintf(v, vn, "%d%%", hand_sens); return;
     case R_BENDS: snprintf(l, ln, "Slow bends"); snprintf(v, vn, "%s", quick_bends ? "Quick (as at speed)" : "Original (heavy car)"); return;
     case R_SENS: snprintf(l, ln, "Sensitivity"); snprintf(v, vn, "%d%%", pad_sens); return;
     case R_FFB: snprintf(l, ln, "Force feedback"); if (ffb) snprintf(v, vn, "%d%%%s", ffb, any_wheel() ? "" : " (no such wheel connected)"); else snprintf(v, vn, "OFF"); return;
@@ -194,7 +196,8 @@ static void pg_change(int r, int dir)
     switch (r) {
     case R_MODE: set_mode((mode + (dir < 0 ? 2 : 1)) % 3); return;
     case R_BENDS: quick_bends = !quick_bends; eng_cfg_set_int("quick_bends", quick_bends); return;
-    case R_SENS: pad_sens = dir ? step(pad_sens, dir, 10, 60, 160) : 100; eng_cfg_set_int("pad_sensitivity", pad_sens); return;
+    case R_HAND: hand_sens = dir ? step(hand_sens, dir, 10, 40, 200) : HAND; eng_cfg_set_int("hand_sensitivity", hand_sens); return;
+    case R_SENS: pad_sens = dir ? step(pad_sens, dir, 10, 60, 200) : SENS; eng_cfg_set_int("pad_sensitivity", pad_sens); return;
     case R_FFB: ffb = step(ffb, dir, 10, 0, 100); eng_cfg_set_int("ffb_strength", ffb); return;
     case R_FFBREV: ffb_rev = !ffb_rev; eng_cfg_set_int("ffb_invert", ffb_rev); return;
     case R_CLUTCH: auto_clutch = !auto_clutch; eng_cfg_set_int("auto_clutch", auto_clutch); return;
@@ -220,7 +223,8 @@ static void pg_notes(void (*line)(const char *fmt, ...))
 {
     eb_notes(line);
     if (mode == M_PAD) {
-        line("Gamepad: the stick says how fast the car turns; the wheel is turned for you, against a slide too. With the hand brake it is all yours.");
+        line("Gamepad: the stick says how fast the car turns; the wheel is turned for you, against a slide too.");
+        line("Hand brake sensitivity: the same while the hand brake is pulled: lower for a calmer slide, higher to turn round.");
         line("Slow bends: under 75 km/h the game's cars are heavy, slow to turn and to stop turning. Quick: they answer as they do at speed.");
     }
     else if (mode == M_WHEEL) line("Wheel: where the wheel, or the stick, is, there the arcade's wheel is. Arcade wheels usually turn about 270 degrees: with a 900 degree one try a range of 30%%.");
@@ -248,7 +252,8 @@ void input_init(void)
     stick_lock = eng_cfg_int("stick_lock", 100); if (stick_lock < 30 || stick_lock > 100) stick_lock = 100;
     stick_dead = eng_cfg_int("stick_deadzone", 12); if (stick_dead < 4 || stick_dead > 40) stick_dead = 12;
     mode = eng_cfg_int("steer_mode", raw[A_LEFT].kind || raw[A_RIGHT].kind ? M_WHEEL : M_PAD); if (mode < M_PAD || mode > M_CUSTOM) mode = M_PAD;
-    pad_sens = eng_cfg_int("pad_sensitivity", 100); if (pad_sens < 60 || pad_sens > 160) pad_sens = 100;
+    pad_sens = eng_cfg_int("pad_sensitivity", SENS); if (pad_sens < 60 || pad_sens > 200) pad_sens = SENS;
+    hand_sens = eng_cfg_int("hand_sensitivity", HAND); if (hand_sens < 40 || hand_sens > 200) hand_sens = HAND;
     quick_bends = eng_cfg_int("quick_bends", 1) != 0;
     if (steer_range < 10 || steer_range > 100) steer_range = 100;
     scan();
@@ -312,9 +317,9 @@ void input_update(void)
             CarState c;
             const bool hand = pedal[2] > 0.3f;
             board_car(&c);
-            if (quick_bends && c.race && !c.quick && !hand && c.forward && c.kmh > 25 && fabsf(c.slide) < 12) { board_car_quick(); c.quick = true; }
+            if (quick_bends && c.race && !c.quick && c.forward && c.kmh > 25 && fabsf(c.slide) < 12) { board_car_quick(); c.quick = true; }
             pad.wheel = wheel;
-            wheel = steer_pad(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, &c, pad_sens / 100.0f);
+            wheel = steer_pad(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, &c, (hand ? hand_sens : pad_sens) / 100.0f);
         }
         else if (mode == M_WHEEL && kl == kr) wheel = copysignf(m, s);
         else if (mode == M_WHEEL) wheel = ramp(wheel, kr ? 1 : -1, 0.045f);

@@ -29,9 +29,10 @@ SERVICE MODE (the machine's own settings: coins, courses, difficulty)
   Leave a page with SAVE AND EXIT, the I/O check with Up held + Start, the service mode with GAME MODE.
 
 STEERING (Esc, Controls, "Steering")
-  Gamepad   made for a stick or the keys: they say how fast the car turns, and the wheel is turned for you, against a slide too. With the hand
-            brake the wheel is all yours. "Sensitivity" makes it quicker or calmer. "Slow bends": under 75 km/h the game's cars are heavy, slow to
-            turn and to stop turning. "Quick" makes them answer as they do at speed; "Original" leaves them as Konami made them.
+  Gamepad   made for a stick or the keys: they say how fast the car turns, and the wheel is turned for you, against a slide too. "Sensitivity"
+            makes it quicker or calmer, "Hand brake sensitivity" does so while the hand brake is pulled. "Slow bends": under 75 km/h the
+            game's cars are heavy, slow to turn and to stop turning. "Quick" makes them answer as they do at speed; "Original" leaves them as
+            Konami made them.
   Wheel     where your wheel is, there the arcade's wheel is, nothing in between. Moving a wheel to bind it chooses this. Arcade wheels usually turn about
             270 degrees: with a 900 degree one try "Steering range" 30%.
   Custom    the older settings one by one: curve, speed, most steering, help.
