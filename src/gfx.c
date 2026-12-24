@@ -17,6 +17,7 @@ bool gfx_no_raster;
 uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024], gfx_frames, gfx_tris;
 static uint32_t zbuf[1024 * 1024], overlay[1024 * 1024], stencil[1024 * 1024];
 
+const uint32_t *gfx_shown(void) { return display & 4 ? gfx_front : gfx_back; }
 void gfx_reset(void) { in_n = in_r = out_n = out_r = 0; busy = loopback = false; status = 0; }
 
 static uint32_t pop(void) { if (!in_n) return 0; const uint32_t v = in_w[in_r]; fifo_no = in_from[in_r]; in_r = (in_r + 1) % IN; in_n--; return v; }

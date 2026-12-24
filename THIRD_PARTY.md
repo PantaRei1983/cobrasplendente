@@ -11,6 +11,7 @@ What is known of the Cobra hardware comes from MAME. These files are C ports or 
 | `src/board.c`, `src/gfx.c` | `src/mame/konami/cobra.cpp` (Ville Linde), with the Racing Jam DX work of pull request 17119 |
 | `src/p403.c` | `src/devices/cpu/powerpc/ppccom.cpp` (Aaron Giles) |
 | `src/psac.c` | `src/mame/konami/k001604.cpp` (Ville Linde) |
+| `src/sound.c` | `src/devices/sound/rf5c400.cpp` (Ville Linde) |
 | the ADC in `src/board.c` | `src/devices/machine/adc1038.cpp` (Ville Linde) |
 
 They are under the BSD-3-Clause licence:

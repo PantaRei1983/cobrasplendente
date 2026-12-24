@@ -244,9 +244,6 @@ static void sub_byte_w(uint32_t a, uint8_t v)
     }
 }
 
-static uint32_t rf5c400_r(uint32_t reg) { (void)reg; return 0; }
-static void rf5c400_w(uint32_t reg, uint16_t v) { (void)reg; (void)v; }
-
 static uint64_t sub_io_r(Cpu *c, uint32_t pa, int size)
 {
     uint64_t v = 0;
@@ -426,7 +423,7 @@ void board_reset(void)
     ppc_map(&cpu_sub, 0x70000000u, 0x40000, comram[1], true);
     cpu_main.t0 = cpu_sub.t0 = cpu_gfx.t0 = 0;
     ppc_reset(&cpu_main); p403_reset(&cpu_sub); ppc_reset(&cpu_sub); ppc_reset(&cpu_gfx);
-    ata_reset(); gfx_reset(); psac_reset();
+    ata_reset(); gfx_reset(); psac_reset(); sound_reset();
 }
 
 static void slice(int64_t until)

@@ -7,9 +7,10 @@
 static void picture(const char *name)
 {
     static uint32_t p[512 * 400];
+    const uint32_t *fb = gfx_shown();
     memset(p, 0, sizeof p);
     psac_draw(p, 512, 512, 400, false);
-    for (int y = 0; y < 400; y++) for (int x = 0; x < 512; x++) if (gfx_front[y * 1024 + x] & 0xffffff) p[y * 512 + x] = gfx_front[y * 1024 + x];
+    for (int y = 0; y < 400; y++) for (int x = 0; x < 512; x++) if (fb[y * 1024 + x]) p[y * 512 + x] = fb[y * 1024 + x];
     psac_draw(p, 512, 512, 400, true);
     FILE *f = fopen(name, "wb");
     if (!f) return;
@@ -17,7 +18,21 @@ static void picture(const char *name)
     for (int i = 0; i < 512 * 400; i++) { fputc(p[i] >> 16 & 255, f); fputc(p[i] >> 8 & 255, f); fputc(p[i] & 255, f); }
     fclose(f);
 }
-void board_dac(uint32_t s) { (void)s; }
+
+static FILE *wav; static uint32_t wav_n;       /* COBRA_WAV=file */
+static void wave(void)
+{
+    int16_t (*s)[2];
+    const int n = sound_take(&s);
+    if (!wav) return;
+    fwrite(s, 4, (size_t)n, wav); wav_n += (uint32_t)n * 4;
+}
+static void wave_head(void)
+{
+    const uint32_t h[11] = { 0x46464952, wav_n + 36, 0x45564157, 0x20746d66, 16, 0x00020001, 44100, 176400, 0x00100004, 0x61746164, wav_n };
+    if (!wav) return;
+    fseek(wav, 0, SEEK_SET); fwrite(h, 4, 11, wav);
+}
 
 static void dump(void)                         /* COBRA_RAM=prefix: the memories at the end, for inspection */
 {
@@ -53,10 +68,12 @@ int main(int argc, char **argv)
     gfx_no_raster = getenv("COBRA_NORASTER") != NULL;
     if (!board_init(argv[1], argv[2])) return 1;
     board_nvram(getenv("COBRA_NVRAM"), false);
+    if (getenv("COBRA_WAV")) { wav = fopen(getenv("COBRA_WAV"), "wb"); wave_head(); }
     const clock_t t = clock();
     for (int i = 1; i <= frames; i++) {
         keys(i);
         board_frame();
+        wave();
         if (every && i % every == 0) {
             char n[512];
             snprintf(n, sizeof n, "%s_%05d.ppm", prefix, i);
@@ -71,7 +88,7 @@ int main(int argc, char **argv)
         }
     }
     if (getenv("COBRA_DUMP")) { ppc_dump(&cpu_main); ppc_dump(&cpu_sub); ppc_dump(&cpu_gfx); }
-    dump();
+    dump(); wave_head();
     board_nvram(getenv("COBRA_NVRAM"), true);
     return 0;
 }

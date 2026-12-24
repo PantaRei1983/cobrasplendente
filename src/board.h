@@ -20,7 +20,6 @@ bool board_init(const char *rom_dir, const char *disk);
 void board_reset(void);
 void board_nvram(const char *file, bool save);  /* the battery-backed memory */
 void board_frame(void);                        /* runs to the start of the next vblank */
-void board_dac(uint32_t sample);               /* 16-bit left, right */
 void board_jvs(uint8_t b);
 void board_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
@@ -47,8 +46,17 @@ void gfx_status_w(uint32_t pa, uint64_t v, int size);
 void gfx_request(uint64_t v);
 uint32_t gfx_out_r(void);
 extern uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024];
+const uint32_t *gfx_shown(void);               /* the one on the screen */
 extern uint32_t gfx_frames, gfx_tris;
 extern bool gfx_no_raster;                     /* counts the triangles without drawing them */
+
+/* sound.c */
+void sound_reset(void);
+void board_dac(uint32_t sample);               /* 16-bit left, right, at 44.1 kHz */
+uint16_t rf5c400_r(uint32_t reg);
+void rf5c400_w(uint32_t reg, uint16_t v);
+void sound_sync(void);
+int sound_take(int16_t (**samples)[2]);        /* what was made since the last call: stereo, 44.1 kHz */
 
 /* psac.c: K001604 tilemaps on the LAN board */
 uint32_t psac_r(uint32_t a, int size);
