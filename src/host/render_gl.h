@@ -11,5 +11,6 @@ void rgl_picture_size(int *w, int *h);
 bool rgl_read(unsigned char *rgb);             /* the finished picture, top row first */
 extern int rgl_filter;                         /* 3D textures: 0 = the board's (bilinear, one sample), 1 = no shimmering far away (samples along the footprint) */
 extern int rgl_lines;                          /* how many of the 400 lines are shown. 384 is what the 2D screens fill (with square points on a 4:3 monitor) */
+extern int rgl_light;                          /* the 3D picture's brightness, in % of the chip's (100 = its own colours) */
 extern int rgl_drawcalls;
 #endif

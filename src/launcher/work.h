@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define GAME_EXE "RacingJamDX.exe"
-#define VERSION "0.8"                          /* a game built by another version is offered to be built again */
+#define VERSION "0.9"                          /* a game built by another version is offered to be built again */
 
 enum { S_FILES, S_TOOLS, S_TRANSLATE, S_COMPILE, S_LINK, S_COUNT };
 typedef struct {
@@ -37,4 +37,5 @@ bool sys_exists(const char *path);
 bool sys_remove_tree(const char *path);
 double sys_tree_mb(const char *path);
 bool sys_copy(const char *from, const char *to);
+void sys_new_icons(void);                      /* Explorer keeps old icons for programs it has seen: look again */
 #endif

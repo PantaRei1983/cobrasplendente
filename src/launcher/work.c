@@ -214,6 +214,7 @@ static bool link_game(void)
     if (!f) return fail("racingjam_built.txt cannot be written.");
     fprintf(f, "version=%s\nroms=%s\ndisk=%s\n", VERSION, work.roms, work.disk);
     fclose(f);
+    sys_new_icons();
     return true;
 }
 

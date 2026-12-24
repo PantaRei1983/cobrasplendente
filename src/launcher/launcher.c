@@ -196,6 +196,7 @@ int main(int argc, char **argv)
     nk = nk_sdl_init(w);
     fonts(); style();
     work_find();
+    if (!work_built()) sys_new_icons();        /* a new version, seen for the first time */
     if (argc > 1) { if (!strcmp(argv[1], "--build")) work_start(); else work_take(argv[1]); }
     const char *shot = SDL_getenv("COBRA_LSHOT") ? SDL_strdup(SDL_getenv("COBRA_LSHOT")) : NULL;              /* tests: FILE.bmp, the window every second */
     for (bool run = true; run; ) {

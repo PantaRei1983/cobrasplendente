@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <wininet.h>
 #include <commdlg.h>
+#include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "work.h"
@@ -76,6 +77,16 @@ bool sys_open_dialog(const char *title, const char *filter, char *path, int n)
     MultiByteToWideChar(CP_UTF8, 0, filter, 200, f, 255);                 /* pairs of strings, each ended by a zero */
     OPENFILENAMEW o = { .lStructSize = sizeof o, .lpstrFilter = f, .lpstrFile = p, .nMaxFile = 1024, .lpstrTitle = wide(title), .Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER };
     return GetOpenFileNameW(&o) && WideCharToMultiByte(CP_UTF8, 0, p, -1, path, n, NULL, NULL);
+}
+
+void sys_new_icons(void)
+{
+    wchar_t p[1024], *name;
+    if (!GetModuleFileNameW(NULL, p, 1024) || !(name = wcsrchr(p, L'\\'))) return;
+    SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, p, NULL);
+    wcscpy(name + 1, wide(GAME_EXE));
+    SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, p, NULL);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, NULL, NULL);
 }
 
 bool sys_mkdir(const char *path) { return CreateDirectoryW(wide(path), NULL) || GetLastError() == ERROR_ALREADY_EXISTS; }

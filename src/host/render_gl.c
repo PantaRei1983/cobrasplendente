@@ -16,7 +16,7 @@ enum { FB = 0x8D40, READ_FB = 0x8CA8, DRAW_FB = 0x8CA9, COLOR0 = 0x8CE0, DEPTH_A
 #define FUNCS(F) F(GLuint, CreateShader, (GLenum)) F(void, ShaderSource, (GLuint, GLsizei, const char *const *, const GLint *)) F(void, CompileShader, (GLuint)) \
     F(void, GetShaderiv, (GLuint, GLenum, GLint *)) F(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei *, char *)) F(GLuint, CreateProgram, (void)) F(void, AttachShader, (GLuint, GLuint)) \
     F(void, BindAttribLocation, (GLuint, GLuint, const char *)) F(void, LinkProgram, (GLuint)) F(void, GetProgramiv, (GLuint, GLenum, GLint *)) F(void, UseProgram, (GLuint)) \
-    F(GLint, GetUniformLocation, (GLuint, const char *)) F(void, Uniform1i, (GLint, GLint)) F(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint)) F(void, Uniform2f, (GLint, GLfloat, GLfloat)) F(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
+    F(GLint, GetUniformLocation, (GLuint, const char *)) F(void, Uniform1i, (GLint, GLint)) F(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint)) F(void, Uniform2i, (GLint, GLint, GLint)) F(void, Uniform2f, (GLint, GLfloat, GLfloat)) F(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
     F(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) F(void, EnableVertexAttribArray, (GLuint)) F(void, DisableVertexAttribArray, (GLuint)) \
     F(void, ActiveTexture, (GLenum)) F(void, GenFramebuffers, (GLsizei, GLuint *)) F(void, BindFramebuffer, (GLenum, GLuint)) F(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
     F(GLenum, CheckFramebufferStatus, (GLenum)) F(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) F(void, BindBuffer, (GLenum, GLuint))
@@ -31,19 +31,20 @@ static const char *const vs_text =
 /* tex: width, height, address in texels, format; mode: textured, alpha test, samples along the footprint, fog */
 static const char *const fs_text =
     "#version 130\n"
-    "uniform usampler2D mem; uniform ivec4 tex; uniform ivec4 mode; uniform vec4 fog; in vec3 tc; in vec4 c; in float iz; out vec4 o;\n"
+    "uniform usampler2D mem; uniform ivec4 tex; uniform ivec4 mode; uniform ivec2 wrap; uniform vec4 fog; in vec3 tc; in vec4 c; in float iz; out vec4 o;\n"
+    "int at(int u, int w, int how) { return how == 0 ? u & (w - 1) : how == 1 ? ((u & w) != 0 ? ~u : u) & (w - 1) : clamp(u, 0, w - 1); }\n"
     "vec4 texel(int u, int v) {\n"
-    "  int a = (tex.z + (v & (tex.y - 1)) * tex.x + (u & (tex.x - 1))) & 0x1fffff;\n"
+    "  int a = (tex.z + at(v, tex.y, wrap.y) * tex.x + at(u, tex.x, wrap.x)) & 0x1fffff;\n"
     "  int t = int(texelFetch(mem, ivec2(a & 2047, a >> 11), 0).r);\n"
-    "  if (tex.w == 6) return vec4((t >> 8) & 0xf0, (t >> 4) & 0xf0, t & 0xf0, (t & 15) * 17) / 255.0;\n"
-    "  return vec4((t >> 8) & 0xf8, (t >> 3) & 0xf8, (t << 2) & 0xf8, (t & 1) * 255) / 255.0;\n"
+    "  if (tex.w == 6) return vec4((t >> 12) & 15, (t >> 8) & 15, (t >> 4) & 15, t & 15) / 15.0;\n"
+    "  return vec4((t >> 11) & 31, (t >> 6) & 31, (t >> 1) & 31, (t & 1) * 31) / 31.0;\n"
     "}\n"
     "vec4 bil(vec2 p) {\n"
     "  vec2 f = floor(p), l = p - f; int u = int(f.x), v = int(f.y);\n"
     "  return mix(mix(texel(u, v), texel(u + 1, v), l.x), mix(texel(u, v + 1), texel(u + 1, v + 1), l.x), l.y);\n"
     "}\n"
     "void main() {\n"
-    "  vec4 k = clamp(c, 0.0, 1.0);\n"
+    "  vec4 k = vec4(max(c.rgb, 0.0), clamp(c.a, 0.0, 1.0));\n"
     "  if (mode.x != 0) {\n"
     "    vec2 p = tc.xy / (tc.z == 0.0 ? 1.0 : tc.z) * vec2(tex.xy);\n"
     "    vec4 t;\n"
@@ -58,6 +59,7 @@ static const char *const fs_text =
     "    if (mode.y != 0 && t.a < 0.004) discard;\n"
     "    k *= t;\n"
     "  }\n"
+    "  k = min(k, 1.0);\n"
     "  if (mode.w != 0) k = vec4(mix(fog.rgb, k.rgb, clamp(c.a, 0.0, 1.0)), 1.0);\n"
     "  o = k; gl_FragDepth = iz / (1.0 + iz);\n"
     "}\n";
@@ -68,10 +70,10 @@ static const char *const fs_flat =
     "#version 130\nuniform sampler2D pic; uniform vec2 screen; in vec2 tc; out vec4 o;\n"
     "void main() { vec2 p = tc * screen, w = max(fwidth(p), vec2(1e-5)), f = floor(p - 0.5) + 0.5; o = texture(pic, (f + clamp((p - f - 0.5) / w + 0.5, 0.0, 1.0)) / screen); }\n";
 
-int rgl_filter, rgl_drawcalls, rgl_lines = 384;
+int rgl_light = 100, rgl_filter, rgl_drawcalls, rgl_lines = 384;
 #define BELOW (ch - (int)(ch * (int64_t)rgl_lines / 400))        /* of the picture's own lines, those under the last one shown */
 static GLuint prog, flat, memtex, layer_tex, fbo[3], color[3], depth;    /* 0 back, 1 front (two buffers that change places), 2 the finished picture */
-static GLint u_screen, u_tex, u_mode, u_fog, u_flat_screen, u_part, u_rows;
+static GLint u_screen, u_tex, u_mode, u_wrap, u_fog, u_flat_screen, u_part, u_rows;
 static int cw, ch, want_w = 512, want_h = 400, back;
 static bool front_valid;
 static uint32_t dirty_lo = 0, dirty_hi = 0x100000;
@@ -156,6 +158,7 @@ static void flush(void)
     glDepthMask(d->depth_write);
     pUniform4i(u_tex, 1 << (d->format >> 28), 1 << (d->format >> 24 & 15), (int)(d->address << 1 & 0x1fffff), d->format >> 2 & 7);
     pUniform4i(u_mode, d->textured, d->alpha_test, rgl_filter && d->zmode != 7, d->fog != 0);
+    pUniform2i(u_wrap, d->wrap >> 17 & 7, d->wrap >> 14 & 7);
     if (d->fog) pUniform4f(u_fog, (d->fog >> 16 & 255) / 255.0f, (d->fog >> 8 & 255) / 255.0f, (d->fog & 255) / 255.0f, 1);
     pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->c);
     glDrawArrays(cur_line ? GL_LINES : GL_TRIANGLES, 0, nv);
@@ -170,7 +173,7 @@ static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
     const bool line = kind != 0;
     Draw k = *d;
     if (line) { k.textured = false; k.blend = 0x00100000; k.depth_write = false; k.zmode = 7; k.fog = 0; }
-    if (!k.textured) { k.format = k.address = 0; k.alpha_test = false; }
+    if (!k.textured) { k.format = k.address = k.wrap = 0; k.alpha_test = false; }
     if (!have || line != cur_line || memcmp(&k, &cur, sizeof k) || nv + 3 * n + 4 > MAXV) { flush(); cur = k; cur_line = line; have = true; }
     if (kind == 0) for (int i = 2; i < n; i++) { add(&v[i - 2]); add(&v[i - 1]); add(&v[i]); }
     else {
@@ -222,7 +225,7 @@ bool rgl_init(void)
     vb = malloc(MAXV * sizeof *vb);
     prog = program(vs_text, fs_text); flat = program(vs_flat, fs_flat);
     if (!vb || !prog || !flat) return false;
-    u_screen = pGetUniformLocation(prog, "screen"); u_tex = pGetUniformLocation(prog, "tex"); u_mode = pGetUniformLocation(prog, "mode"); u_fog = pGetUniformLocation(prog, "fog"); u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
+    u_screen = pGetUniformLocation(prog, "screen"); u_tex = pGetUniformLocation(prog, "tex"); u_mode = pGetUniformLocation(prog, "mode");  u_wrap = pGetUniformLocation(prog, "wrap"); u_fog = pGetUniformLocation(prog, "fog"); u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
     pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "mem"), 0); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
     memtex = texture(R16UI, 2048, 1024, RED_INT, GL_UNSIGNED_SHORT, GL_NEAREST);
     layer_tex = texture(GL_RGBA8, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
@@ -284,6 +287,20 @@ static void layer(bool front, bool redraw)
     pDisableVertexAttribArray(0); pUseProgram(0); glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+static void light(void)                        /* the 3D picture times rgl_light %, before the 2D goes over it */
+{
+    if (rgl_light <= 100) return;
+    const float k = (rgl_light - 100) / 100.0f;
+    const Gv v[4] = { { 0, 0, 0, 0, 0, 1, { k, k, k, 1 } }, { 0, 400, 0, 0, 0, 1, { k, k, k, 1 } }, { 512, 0, 0, 0, 0, 1, { k, k, k, 1 } }, { 512, 400, 0, 0, 0, 1, { k, k, k, 1 } } };
+    pUseProgram(prog); pUniform2f(u_screen, 512, 400); pUniform4i(u_mode, 0, 0, 0, 0);
+    glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_DST_COLOR, GL_ONE);
+    for (int i = 0; i < 3; i++) pEnableVertexAttribArray(i);
+    pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &v->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &v->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), v->c);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    for (int i = 0; i < 3; i++) pDisableVertexAttribArray(i);
+    pUseProgram(0); glDisable(GL_BLEND);
+}
+
 void rgl_compose(void)
 {
     flush(); set_down();
@@ -293,6 +310,7 @@ void rgl_compose(void)
         pBindFramebuffer(READ_FB, fbo[shown]); pBindFramebuffer(DRAW_FB, fbo[2]);
         pBlitFramebuffer(0, 0, cw, ch, 0, 0, cw, ch, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         pBindFramebuffer(FB, fbo[2]); glViewport(0, 0, cw, ch);
+        light();
     } else { pBindFramebuffer(FB, fbo[2]); glViewport(0, 0, cw, ch); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); layer(false, true); }
     layer(true, psac_changed());
 }

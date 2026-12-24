@@ -28,12 +28,15 @@ static float popf(void) { return bits_f(pop()); }
 static void out(uint32_t v) { if (out_n < OUT) { out_w[(out_r + out_n) % OUT] = v; out_n++; } }
 
 /* ---- rasteriser ------------------------------------------------------------------------------------------------------------------------- */
-static inline uint32_t texel(uint32_t addr, int u, int v, int w, int h, int fmt)       /* ARGB */
+static inline int wrapped(int u, int w, uint32_t how) { return how == 0 ? u & (w - 1) : how == 1 ? (u & w ? ~u : u) & (w - 1) : u < 0 ? 0 : u >= w ? w - 1 : u; }
+static inline uint32_t texel(const Draw *d, int u, int v, int w, int h, int fmt)       /* ARGB */
 {
-    u &= w - 1; v &= h - 1;
+    const uint32_t addr = d->address;
+    u = wrapped(u, w, d->wrap >> 17 & 7); v = wrapped(v, h, d->wrap >> 14 & 7);
     const uint32_t t0 = gfx_tex[(addr + ((uint32_t)(v * w + u) >> 1)) & 0xfffff], t = u & 1 ? t0 & 0xffff : t0 >> 16;
-    if (fmt == 6) return (t & 15) * 0x11000000u | (t & 0xf000) << 8 | (t & 0xf00) << 4 | (t & 0xf0);
-    return ((t & 1) ? 0xff000000u : 0) | (t & 0xf800) << 8 | (t & 0x7c0) << 5 | (t & 0x3e) << 2;
+    if (fmt == 6) return (t & 15) * 0x11000000u | (t >> 12) * 0x110000u | (t >> 8 & 15) * 0x1100u | (t >> 4 & 15) * 0x11u;
+    const uint32_t c = (t & 0xf800) << 8 | (t & 0x7c0) << 5 | (t & 0x3e) << 2;            /* 5 bits to 8: 31 is all the light there is */
+    return ((t & 1) ? 0xff000000u : 0) | c | (c >> 5 & 0x070707);
 }
 
 static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t f)          /* f 0..255 */
@@ -90,16 +93,17 @@ static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
         for (int x = x0; x < x1; x++, p[0] += g[0][0], p[1] += g[1][0], p[2] += g[2][0], p[3] += g[3][0], p[4] += g[4][0], p[5] += g[5][0], p[6] += g[6][0], p[7] += g[7][0]) {
             if (d->zmode != 7 && !(p[0] >= zb[x])) continue;
             int r = (int)p[4], gg = (int)p[5], bb = (int)p[6], al = (int)p[7];
-            r = r < 0 ? 0 : r > 255 ? 255 : r; gg = gg < 0 ? 0 : gg > 255 ? 255 : gg; bb = bb < 0 ? 0 : bb > 255 ? 255 : bb; al = al < 0 ? 0 : al > 255 ? 255 : al;
+            r = r < 0 ? 0 : r > 1023 ? 1023 : r; gg = gg < 0 ? 0 : gg > 1023 ? 1023 : gg; bb = bb < 0 ? 0 : bb > 1023 ? 1023 : bb; al = al < 0 ? 0 : al > 255 ? 255 : al;
             if (d->textured) {
                 const float oow = p[1] == 0 ? 1.0f : 1.0f / p[1], tu = p[2] * oow * tw, tv = p[3] * oow * th, iu = floorf(tu), iv = floorf(tv);
                 const int u = (int)iu, v = (int)iv, lu = (int)((tu - iu) * 255), lv = (int)((tv - iv) * 255);
-                const uint32_t t = mix(mix(texel(d->address, u, v, tw, th, fmt), texel(d->address, u + 1, v, tw, th, fmt), lu),
-                                       mix(texel(d->address, u, v + 1, tw, th, fmt), texel(d->address, u + 1, v + 1, tw, th, fmt), lu), lv);
+                const uint32_t t = mix(mix(texel(d, u, v, tw, th, fmt), texel(d, u + 1, v, tw, th, fmt), lu),
+                                       mix(texel(d, u, v + 1, tw, th, fmt), texel(d, u + 1, v + 1, tw, th, fmt), lu), lv);
                 if (t >> 24 == 0 && d->alpha_test) continue;
                 if (!d->fog) al = (int)(t >> 24) * (al + 1) >> 8;
-                r = (int)(t >> 16 & 255) * r >> 8; gg = (int)(t >> 8 & 255) * gg >> 8; bb = (int)(t & 255) * bb >> 8;
+                r = (int)(t >> 16 & 255) * r / 255; gg = (int)(t >> 8 & 255) * gg / 255; bb = (int)(t & 255) * bb / 255;      /* the light goes over 1 (the night roads): only the product stops there */
             }
+            r = r > 255 ? 255 : r; gg = gg > 255 ? 255 : gg; bb = bb > 255 ? 255 : bb;
             if (d->fog) { r = (r * al + (int)(d->fog >> 16 & 255) * (255 - al)) / 255; gg = (gg * al + (int)(d->fog >> 8 & 255) * (255 - al)) / 255; bb = (bb * al + (int)(d->fog & 255) * (255 - al)) / 255; }
             else if (fsc != 1 || fdc) {
                 const uint32_t o = fb[x];
@@ -193,7 +197,7 @@ static void draw(void)
         p->x = x / z * vw + cx; p->y = y / z * vh + cy; p->z = 1 / z;
     }
     const int t = G(0x400f4) >> 29;
-    Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .textured = word2 >> 21 & 1 };
+    Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .wrap = G(0x2908 + (t << 7)) & 0xfc000, .textured = word2 >> 21 & 1 };
     if (d.blend & 0x08000000) { d.fog = 0xff000000u | (G(0x80040) >> 7 & 0xff) << 16 | (G(0x80044) >> 7 & 0xff) << 8 | (G(0x80048) >> 7 & 0xff); d.blend = 0x00100000; }       /* the sky and what lies far behind */
     d.depth_write = d.zmode != 7 && (G(0x80120) & 0xffff);
     const int kind = word1 >> 24 & 15;

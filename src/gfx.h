@@ -4,8 +4,9 @@
 #include "board.h"
 
 typedef struct { float x, y, z, w, u, v, r, g, b, a; } Vtx;    /* x, y on the 512x400 screen; z = 1 / distance; u, v over w (0..1 = the texture once); colours 0..255 */
-typedef struct { bool alpha_test, depth_write, textured; uint32_t zmode, blend, format, address, fog; } Draw;
+typedef struct { bool alpha_test, depth_write, textured; uint32_t zmode, blend, format, address, fog, wrap; } Draw;
 /* format: bits 28-31 / 24-27 the texture's width / height (1 << n), 2-4 the texel format (6 = 4444, else 5551); address: in 32-bit words of gfx_tex.
+ * wrap: what lies beyond the texture's edges, bits 17-19 sideways and 14-16 up and down: 0 it repeats, 1 it repeats mirrored (much of the roads), 2 its edge goes on.
  * blend: source factor in bits 20-23, destination in 12-15 (0 = not set: the alpha of textures); the alpha is the
  * texture's times the vertex's. fog: 0 or 0xff000000 | RGB, the colour seen where the vertex's alpha (then the fog's factor) is 0, with nothing else blended. zmode 7 always passes; the others nearer or equal */
 typedef struct {
