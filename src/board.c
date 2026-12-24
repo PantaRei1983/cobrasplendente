@@ -3,6 +3,7 @@
  * (mamedev/mame pull request 17119); see THIRD_PARTY.md. */
 #include "board.h"
 #include "patches.h"
+#include "files.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -183,6 +184,8 @@ static uint32_t switches(void)                 /* LAN board, active low; bits 4-
     return (v & ~0x70u) | (board_vblank ? 0x70 : 0);
 }
 
+uint8_t board_motor(void) { return motor; }
+
 static uint32_t adc_value(int ch)
 {
     const uint16_t in[5] = { inputs.wheel, inputs.gas, inputs.brake, inputs.handbrake, inputs.clutch };
@@ -337,17 +340,6 @@ static void gfx_dcbst(Cpu *c, uint32_t ea)     /* a cache line of commands goes 
 }
 
 /* ---- set-up ---------------------------------------------------------------------------------------------------------------------------------- */
-static bool load(const char *dir, const char *name, uint8_t *d)
-{
-    char p[1024];
-    snprintf(p, sizeof p, "%s/%s", dir, name);
-    FILE *f = fopen(p, "rb");
-    if (!f) { fprintf(stderr, "cannot open %s\n", p); return false; }
-    const bool ok = fread(d, 1, 0x80000, f) == 0x80000;
-    fclose(f);
-    return ok;
-}
-
 static void rom_patch(uint8_t *rom, uint32_t a, uint32_t base)   /* one word turned into nop, and the ROM's checksum corrected */
 {
     uint32_t sum = 0;
@@ -376,10 +368,14 @@ void board_nvram(const char *file, bool save)
     fclose(f);
 }
 
-bool board_init(const char *rom_dir, const char *disk)
+char board_failure[400];
+static void __attribute__((format(printf, 1, 2))) board_error(const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(board_failure, sizeof board_failure, fmt, a); va_end(a); fprintf(stderr, "%s\n", board_failure); }
+
+bool board_init(const char *roms, const char *disk)
 {
-    if (!load(rom_dir, "676a01.33d", rom_main) || !load(rom_dir, "676a02.24r", rom_sub) || !load(rom_dir, "676a03.u17", rom_gfx)) return false;
-    if (!ata_open(disk)) { fprintf(stderr, "cannot open the disk image %s\n", disk); return false; }
+    char why[200];
+    if (!roms_load(roms, rom_main, rom_sub, rom_gfx, why, sizeof why)) { board_error("%s: %s", roms, why); return false; }
+    if (!ata_open(disk)) { board_error("%s cannot be opened as a disk", disk); return false; }
     for (int i = 0; i < COUNT(patch_rom_sub); i++) rom_patch(rom_sub, patch_rom_sub[i], 0x60000);
     for (int i = 0; i < COUNT(patch_rom_gfx); i++) rom_patch(rom_gfx, patch_rom_gfx[i], 0);
     nvram_default();
@@ -412,8 +408,10 @@ bool board_init(const char *rom_dir, const char *disk)
     return true;
 }
 
-void board_reset(void)
+void board_reset(void)                         /* the power switch */
 {
+    memset(main_ram, 0, sizeof main_ram); memset(sub_ram, 0, sizeof sub_ram); memset(gfx_ram0, 0, sizeof gfx_ram0); memset(gfx_ram1, 0, sizeof gfx_ram1); memset(comram, 0, sizeof comram);
+    pci_addr = 0; memset(pci_reg, 0, sizeof pci_reg); memset(gfx_pci, 0, sizeof gfx_pci);
     memset(&m2s, 0, sizeof m2s); memset(&s2m, 0, sizeof s2m);
     page = 0; main_int = m2s_mode = s2m_mode = vblank_en = s2m_en = m2s_en = frame_en = gfx_flag = 0;
     sub_int = 0xff; mail_posted = false; main_stall = 0; motor = 0; motor_tested = false;

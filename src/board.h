@@ -16,7 +16,9 @@ extern bool board_vblank;
 extern int64_t board_ticks;                    /* 800 MHz */
 extern uint32_t board_frames;
 
-bool board_init(const char *rom_dir, const char *disk);
+bool board_init(const char *roms, const char *disk);        /* roms: MAME's zip or a folder; disk: the CHD or a raw image */
+extern char board_failure[400];                /* why it returned false */
+uint8_t board_motor(void);                     /* the steering motor: bits 0-3 the torque, bit 4 to the right */
 void board_reset(void);
 void board_nvram(const char *file, bool save);  /* the battery-backed memory */
 void board_frame(void);                        /* runs to the start of the next vblank */
@@ -47,6 +49,7 @@ void gfx_request(uint64_t v);
 uint32_t gfx_out_r(void);
 extern uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024];
 const uint32_t *gfx_shown(void);               /* the one on the screen */
+bool gfx_shows_front(void);
 extern uint32_t gfx_frames, gfx_tris;
 extern bool gfx_no_raster;                     /* counts the triangles without drawing them */
 
@@ -62,5 +65,6 @@ int sound_take(int16_t (**samples)[2]);        /* what was made since the last c
 uint32_t psac_r(uint32_t a, int size);
 void psac_w(uint32_t a, uint32_t v, int size);
 void psac_reset(void);
+bool psac_changed(void);                       /* since the last time this was asked */
 void psac_draw(uint32_t *dst, int pitch, int w, int h, bool front);
 #endif

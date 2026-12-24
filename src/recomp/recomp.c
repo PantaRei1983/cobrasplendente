@@ -217,6 +217,21 @@ static bool idle_loop(const Rec *r, uint32_t head, uint32_t end, char *cond, siz
     return cond[0] && !(written & bases);
 }
 
+/* "read the time base, take the start away, compare with the length, again if less": a delay. Its end is known, so the time in between is skipped,
+ * as far as this slice goes */
+static bool delay_loop(const Rec *r, uint32_t head, uint32_t last, char *cond, size_t n)
+{
+    if (last != head + 12) return false;
+    const uint32_t a = word(r, head), b = word(r, head + 4), c = word(r, head + 8), br = word(r, last);
+    const int ia = ppc_decode(a);
+    const uint32_t spr = (a >> 16 & 31) | (a >> 6 & 0x3e0);
+    if (!((ia == I_mftb && spr == 268) || (ia == I_mfspr && spr == 0x3dd)) || ppc_decode(b) != I_subf || (b & 0x401) || ppc_decode(c) != I_cmplw) return false;
+    const uint32_t t = a >> 21 & 31, s = b >> 16 & 31, d = b >> 21 & 31, len = c >> 11 & 31, f = c >> 23 & 7;
+    if ((b >> 11 & 31) != t || (c >> 16 & 31) != d || s == t || s == d || len == t || len == d || (br >> 21 & 31) != 12 || (br >> 16 & 31) != 4 * f) return false;
+    snprintf(cond, n, "ppc_delay(c, g->r[%u] + g->r[%u]); ", s, len);
+    return true;
+}
+
 static uint64_t hash(const Rec *r, const Fn *f) { uint64_t h = 0xcbf29ce484222325ull; for (uint32_t a = f->lo; a < f->end; a += 4) h = (h ^ word(r, a)) * 0x100000001b3ull; return h; }
 
 static void emit(const Rec *r, FILE *o, const Fn *f)
@@ -261,6 +276,7 @@ static void emit(const Rec *r, FILE *o, const Fn *f)
             fprintf(o, "    if (br_cond(g, 0x%08xu)) { ", last);
             if (last & 1) fprintf(o, "g->lr = 0x%08xu; ", e);
             if (t == a && !(last & 1) && (last >> 21 & 4) && idle_loop(r, a, p, cond, sizeof cond)) fprintf(o, "if (c->left > 0%s) c->left = 0; ", cond);
+            else if (t == a && !(last & 1) && delay_loop(r, a, p, cond, sizeof cond)) fputs(cond, o);
             go(o, f, t); fputs(" }\n", o);
             if (last & 1) fprintf(o, "    g->lr = 0x%08xu;\n", e);
         } else if (lid == I_bclr || lid == I_bcctr) {

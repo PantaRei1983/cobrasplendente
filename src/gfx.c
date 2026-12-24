@@ -1,24 +1,25 @@
 /* gfx.c -- the graphics chip: the command FIFO the 604 fills, its registers and texture memory, and a software rasteriser.
  * Command formats, registers and drawing rules come from MAME's cobra.cpp (BSD-3-Clause, copyright Ville Linde) and its Racing Jam DX work
  * (mamedev/mame pull request 17119); see THIRD_PARTY.md. */
-#include "board.h"
+#include "gfx.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-typedef struct { float x, y, z, w, u, v, r, g, b, a; } Vtx;            /* screen x, y; z = 1/Z; u, v over w */
-typedef struct { bool alpha_test, depth_write, textured; uint32_t zmode, blend, format, address; } Draw;
 enum { IN = 8192, OUT = 8192 };
 static uint32_t in_w[IN], in_n, in_r, out_w[OUT], out_r, out_n;
-static uint32_t gram[0x40000], tex[0x100000], texptr, regsel, status, word1, word2, words, fifo_no;
+uint32_t gfx_tex[0x100000];
+const GfxSink *gfx_sink;
+static uint32_t gram[0x40000], texptr, regsel, status, word1, word2, words, fifo_no;
 static uint64_t regs[0x3000], display;
 static bool busy, loopback;
 static uint8_t in_from[IN];
-bool gfx_no_raster;
+bool gfx_no_raster, gfx_both;
 uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024], gfx_frames, gfx_tris;
 static uint32_t zbuf[1024 * 1024], overlay[1024 * 1024], stencil[1024 * 1024];
 
+bool gfx_shows_front(void) { return display & 4; }
 const uint32_t *gfx_shown(void) { return display & 4 ? gfx_front : gfx_back; }
-void gfx_reset(void) { in_n = in_r = out_n = out_r = 0; busy = loopback = false; status = 0; }
+void gfx_reset(void) { in_n = in_r = out_n = out_r = 0; busy = loopback = false; status = 0; regsel = texptr = 0; display = 0; gfx_frames = gfx_tris = 0; memset(gram, 0, sizeof gram); memset(regs, 0, sizeof regs); }
 
 static uint32_t pop(void) { if (!in_n) return 0; const uint32_t v = in_w[in_r]; fifo_no = in_from[in_r]; in_r = (in_r + 1) % IN; in_n--; return v; }
 static float popf(void) { return bits_f(pop()); }
@@ -28,7 +29,7 @@ static void out(uint32_t v) { if (out_n < OUT) { out_w[(out_r + out_n) % OUT] = 
 static inline uint32_t texel(uint32_t addr, int u, int v, int w, int h, int fmt)       /* ARGB */
 {
     u &= w - 1; v &= h - 1;
-    const uint32_t t0 = tex[(addr + ((uint32_t)(v * w + u) >> 1)) & 0xfffff], t = u & 1 ? t0 & 0xffff : t0 >> 16;
+    const uint32_t t0 = gfx_tex[(addr + ((uint32_t)(v * w + u) >> 1)) & 0xfffff], t = u & 1 ? t0 & 0xffff : t0 >> 16;
     if (fmt == 6) return (t & 15) * 0x11000000u | (t & 0xf000) << 8 | (t & 0xf00) << 4 | (t & 0xf0);
     return ((t & 1) ? 0xff000000u : 0) | (t & 0xf800) << 8 | (t & 0x7c0) << 5 | (t & 0x3e) << 2;
 }
@@ -40,14 +41,18 @@ static inline uint32_t mix(uint32_t a, uint32_t b, uint32_t f)          /* f 0..
     return lo | (hi & 0xff00ff00);
 }
 
-static inline int factor(uint32_t code, int a, int other)
+/* factors, numbered as OpenGL's: 0 none, 1 all, 2 / 3 source colour, 4 / 5 source alpha, 6 / 7 destination colour, 8 / 9 destination alpha (which is
+ * always one: nothing here keeps it); odd = one minus. 0..256 */
+static inline int factor(uint32_t code, int a, int src, int dst)
 {
-    switch (code) { case 0: return 0; case 1: return 256; case 4: return a == 255 ? 256 : a; case 5: return 255 - a; default: return other; }
+    int f;
+    switch (code & 14) { case 0: return code ? 256 : 0; case 2: f = src; break; case 4: f = a; break; case 6: f = dst; break; default: f = 255; break; }
+    if (code & 1) f = 255 - f;
+    return f + (f >> 7);
 }
 
 static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
 {
-    gfx_tris++;
     if (gfx_no_raster) return;
     if (a->y > b->y) { const Vtx *t = a; a = b; b = t; }
     if (b->y > c->y) { const Vtx *t = b; b = c; c = t; }
@@ -93,11 +98,11 @@ static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
                 if (al == 0 && d->alpha_test) continue;
                 r = (int)(t >> 16 & 255) * r >> 8; gg = (int)(t >> 8 & 255) * gg >> 8; bb = (int)(t & 255) * bb >> 8;
             }
-            const int fs = factor(fsc, al, 256), fd = factor(fdc, al, 0);
-            if (fs != 256 || fd) {
+            if (fsc != 1 || fdc) {
                 const uint32_t o = fb[x];
-                r = (r * fs >> 8) + ((int)(o >> 16 & 255) * fd >> 8); gg = (gg * fs >> 8) + ((int)(o >> 8 & 255) * fd >> 8); bb = (bb * fs >> 8) + ((int)(o & 255) * fd >> 8);
-                r = r > 255 ? 255 : r; gg = gg > 255 ? 255 : gg; bb = bb > 255 ? 255 : bb;
+                const int or = o >> 16 & 255, og = o >> 8 & 255, ob = o & 255;
+                const int nr = (r * factor(fsc, al, r, or) >> 8) + (or * factor(fdc, al, r, or) >> 8), ng = (gg * factor(fsc, al, gg, og) >> 8) + (og * factor(fdc, al, gg, og) >> 8), nb = (bb * factor(fsc, al, bb, ob) >> 8) + (ob * factor(fdc, al, bb, ob) >> 8);
+                r = nr > 255 ? 255 : nr; gg = ng > 255 ? 255 : ng; bb = nb > 255 ? 255 : nb;
             }
             fb[x] = 0xff000000u | (uint32_t)r << 16 | (uint32_t)gg << 8 | (uint32_t)bb;
             if (d->depth_write) zb[x] = p[0];
@@ -120,7 +125,7 @@ static uint32_t gram_r(uint32_t a)
 {
     if (texwindow(a)) {                        /* texture memory read back */
         const uint32_t s = G(0xc3028), at = (a >> 2 & 0xff) * 2 + (a >> 14 & 1);
-        return tex[((s >> 9) * 0x800 + (a & 0x8000 ? 0x400 : 0) + (s & 0x100 ? 0x200 : 0) + at) & 0xfffff];
+        return gfx_tex[((s >> 9) * 0x800 + (a & 0x8000 ? 0x400 : 0) + (s & 0x100 ? 0x200 : 0) + at) & 0xfffff];
     }
     return gram[(a & 0xfffff) >> 2];
 }
@@ -137,6 +142,8 @@ static void reg_w(uint64_t v)
     if (regsel == 0x10 || regsel == 0) {       /* swaps the buffers: 0x10 Racing Jam DX, 0 Fighting Wu-Shu */
         display = v;
         gfx_frames++;
+        if (gfx_sink) gfx_sink->swap();
+        if (!gfx_sink || gfx_both)
         for (int y = 0; y < 400; y++) {
             memcpy(gfx_front + 1024 * y, gfx_back + 1024 * y, 512 * 4);
             for (int x = 0; x < 512; x++) gfx_back[1024 * y + x] = 0xff000000u;
@@ -192,6 +199,8 @@ static void draw(void)
     Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .textured = word2 >> 21 & 1 };
     d.depth_write = d.zmode != 7 && (G(0x80120) & 0xffff);
     const int kind = word1 >> 24 & 15;
+    gfx_tris += kind == 0 && n > 2 ? n - 2 : 0;
+    if (gfx_sink) { gfx_sink->draw(&d, v, n, kind); if (!gfx_both) return; }
     if (kind == 0) for (int i = 2; i < n; i++) triangle(&d, &v[i - 2], &v[i - 1], &v[i]);
     else if (kind == 2) { for (int i = 0; i < n; i++) if (v[i].x >= 0 && v[i].x < 512 && v[i].y >= 0 && v[i].y < 400) gfx_back[(int)v[i].y * 1024 + (int)v[i].x] = 0xffffffffu; }
     else for (int i = 0; i + 1 < n; i += 2) line(&v[i], &v[i + 1]);
@@ -239,7 +248,7 @@ static void run(void)
         case 0xd0: if (OUT - out_n < word2) return; for (uint32_t i = 0; i < word2; i++) out(gram_r(reg + 4 * i)); break;
         case 0xed:
             status |= 0x400;
-            while (words < word2 && in_n) { tex[texptr++ & 0xfffff] = pop(); words++; }
+            { const uint32_t from = texptr; while (words < word2 && in_n) { gfx_tex[texptr++ & 0xfffff] = pop(); words++; } if (gfx_sink && texptr != from) gfx_sink->tex(from & 0xfffff, texptr - from); }
             if (words < word2) return;
             break;
         default: board_log("gfx: unknown command %08x %08x (%u words waiting)", word1, word2, in_n); in_n = 0; break;

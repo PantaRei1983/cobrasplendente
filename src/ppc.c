@@ -126,6 +126,13 @@ void ppc_map(Cpu *c, uint32_t lo, uint32_t size, uint8_t *host, bool writable)
 void ppc_set_msr(Cpu *c, uint32_t v) { c->msr = v; c->fetch_tag = 1; set_tables(c); attn(c); }
 
 static uint64_t tb(Cpu *c) { return (uint64_t)((ppc_now(c) - c->tb_off) / c->tb_div); }
+void ppc_delay(Cpu *c, uint32_t until)
+{
+    const int32_t ticks = (int32_t)(until - (uint32_t)tb(c));
+    if (c->left <= 0 || ticks <= 0) return;
+    const int64_t cycles = (int64_t)(ticks - 1) * c->tb_div;
+    c->left = cycles >= c->left ? 0 : c->left - (int32_t)cycles;
+}
 static void set_tb(Cpu *c, uint64_t v) { c->tb_off = ppc_now(c) - (int64_t)v * c->tb_div; }
 uint64_t ppc_timebase(Cpu *c) { return tb(c); }
 
@@ -355,11 +362,14 @@ void ppc_init(Cpu *c, const char *name, int model, uint32_t hz, uint32_t tb_div)
 
 void ppc_reset(Cpu *c)
 {
+    const uint32_t pvr = c->spr[SPR_PVR];
+    memset(&c->g, 0, sizeof c->g); memset(c->spr, 0, sizeof c->spr); memset(c->sr, 0, sizeof c->sr);
+    c->spr[SPR_PVR] = pvr; c->tb_off = 0; c->reserve = 0;
+    if (c->nfuncs) memset(c->func_ok, 0, (size_t)c->nfuncs);
     c->msr = c->model == CPU_403 ? 0 : MSR_IP;
     c->pc = c->model == CPU_403 ? 0xfffffffcu : 0xfff00100u;
     c->dec_at = ppc_now(c) + ((int64_t)c->tb_div << 32);
     c->dec_pending = c->irq = c->reserved = false;
-    for (int i = SPR_IBAT0U; i < SPR_IBAT0U + 16; i++) c->spr[i] = 0;
     c->fetch_tag = 1; c->map_dirty = true;
     set_tables(c);
 }

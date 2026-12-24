@@ -1,0 +1,290 @@
+/* input.c -- see input.h. Keyboard, gamepad and mouse bindings are engine/eng_bind.c's; a wheel, a pedal set or a shifter (whatever SDL does not know
+ * as a gamepad) is bound here, by moving it: every action can have one axis half, button or hat direction of one such device. */
+#include "input.h"
+#include "../board.h"
+#include "eng_bind.h"
+#include "eng_cfg.h"
+#include "eng_ffb.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { A_LEFT, A_RIGHT, A_GAS, A_BRAKE, A_HAND, A_CLUTCH, A_UP, A_DOWN, A_G1, A_G2, A_G3, A_G4, A_G5, A_G6, A_VIEW, A_START, A_COIN, A_SERVICE, A_TEST, NACT };
+static const struct { const char *label, *key; SDL_Scancode k1, k2; const char *pad; bool analog; } act[NACT] = {
+    { "Steer left", "left", SDL_SCANCODE_LEFT, 0, "-leftx,dpleft", true }, { "Steer right", "right", SDL_SCANCODE_RIGHT, 0, "+leftx,dpright", true },
+    { "Gas", "gas", SDL_SCANCODE_UP, SDL_SCANCODE_X, "+righttrigger", true }, { "Brake", "brake", SDL_SCANCODE_DOWN, SDL_SCANCODE_S, "+lefttrigger", true },
+    { "Hand brake", "handbrake", SDL_SCANCODE_SPACE, 0, "a", true }, { "Clutch", "clutch", SDL_SCANCODE_C, 0, "", true },
+    { "Gear up", "gear_up", SDL_SCANCODE_Z, 0, "rightshoulder", false }, { "Gear down", "gear_down", SDL_SCANCODE_A, 0, "leftshoulder", false },
+    { "1st gear", "gear1", SDL_SCANCODE_KP_7, 0, "", false }, { "2nd gear", "gear2", SDL_SCANCODE_KP_1, 0, "", false }, { "3rd gear", "gear3", SDL_SCANCODE_KP_8, 0, "", false },
+    { "4th gear", "gear4", SDL_SCANCODE_KP_2, 0, "", false }, { "5th gear", "gear5", SDL_SCANCODE_KP_9, 0, "", false }, { "6th gear", "gear6", SDL_SCANCODE_KP_3, 0, "", false },
+    { "View change", "view", SDL_SCANCODE_V, 0, "y", false }, { "Start", "start", SDL_SCANCODE_RETURN, SDL_SCANCODE_1, "start", false }, { "Coin", "coin", SDL_SCANCODE_5, 0, "back", false },
+    { "Service", "service", SDL_SCANCODE_9, 0, "", false }, { "Test", "test", SDL_SCANCODE_F2, 0, "", false } };
+
+static eb_row bind[NACT];
+typedef struct { char guid[40]; int axes, buttons, kind, idx, dir, rest; } Raw;       /* kind 0 none, 1 axis, 2 button, 3 hat (dir = its mask); rest: where the axis stands untouched */
+static Raw raw[NACT];
+enum { MAXDEV = 12 };
+static struct { SDL_GameController *gc; SDL_Joystick *js; SDL_JoystickID id; char guid[40]; } dev[MAXDEV];       /* js: only a device that is no gamepad */
+static int steer_range = 100, steer_curve = 15, ffb = 60, auto_clutch = 1;
+static bool ffb_rev;
+static int rebinding = -1;
+
+/* ---- devices ------------------------------------------------------------------------------------------------------------------------------ */
+static void scan(void)
+{
+    for (int i = 0; i < MAXDEV; i++) {
+        if (dev[i].gc && !SDL_GameControllerGetAttached(dev[i].gc)) { SDL_GameControllerClose(dev[i].gc); dev[i].gc = NULL; }
+        if (dev[i].js && !SDL_JoystickGetAttached(dev[i].js)) { eng_ffb_forget(dev[i].id); SDL_JoystickClose(dev[i].js); dev[i].js = NULL; }
+    }
+    for (int j = 0; j < SDL_NumJoysticks(); j++) {
+        const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(j);
+        int slot = -1;
+        for (int i = MAXDEV - 1; i >= 0; i--) { if (!dev[i].gc && !dev[i].js) { if (slot != -2) slot = i; } else if (dev[i].id == id) slot = -2; }
+        if (slot < 0) continue;
+        dev[slot].id = id;
+        if (SDL_IsGameController(j)) { dev[slot].gc = SDL_GameControllerOpen(j); if (dev[slot].gc) fprintf(stderr, "[INPUT] gamepad: %s\n", SDL_GameControllerName(dev[slot].gc)); }
+        else if ((dev[slot].js = SDL_JoystickOpen(j))) {
+            SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(dev[slot].js), dev[slot].guid, sizeof dev[slot].guid);
+            fprintf(stderr, "[INPUT] wheel / joystick: %s, %d axes, %d buttons\n", SDL_JoystickName(dev[slot].js), SDL_JoystickNumAxes(dev[slot].js), SDL_JoystickNumButtons(dev[slot].js));
+        }
+    }
+}
+
+static SDL_Joystick *raw_js(const Raw *r)
+{
+    if (!r->kind) return NULL;
+    for (int i = 0; i < MAXDEV; i++)
+        if (dev[i].js && !strcmp(dev[i].guid, r->guid) && SDL_JoystickNumAxes(dev[i].js) == r->axes && SDL_JoystickNumButtons(dev[i].js) == r->buttons) return dev[i].js;
+    return NULL;
+}
+
+static float raw_value(int a)                  /* 0..1 */
+{
+    const Raw *r = &raw[a];
+    SDL_Joystick *js = raw_js(r);
+    if (!js) return 0;
+    if (r->kind == 2) return SDL_JoystickGetButton(js, r->idx);
+    if (r->kind == 3) return (SDL_JoystickGetHat(js, r->idx) & r->dir) != 0;
+    const float v = (float)(SDL_JoystickGetAxis(js, r->idx) - r->rest) * r->dir / (r->rest ? 65535.0f : 32767.0f);
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+static void raw_save(int a)
+{
+    char k[48], v[160] = "";
+    const Raw *r = &raw[a];
+    snprintf(k, sizeof k, "wheel_%s", act[a].key);
+    if (r->kind) snprintf(v, sizeof v, "%s %d %d %s %d %d %d", r->guid, r->axes, r->buttons, r->kind == 1 ? "axis" : r->kind == 2 ? "button" : "hat", r->idx, r->dir, r->rest);
+    eng_cfg_set(k, v);
+}
+static void raw_load(int a)
+{
+    char k[48], kind[16];
+    Raw r = { 0 };
+    snprintf(k, sizeof k, "wheel_%s", act[a].key);
+    const char *v = eng_cfg_get(k);
+    raw[a].kind = 0;
+    if (!v || sscanf(v, "%39s %d %d %15s %d %d %d", r.guid, &r.axes, &r.buttons, kind, &r.idx, &r.dir, &r.rest) != 7) return;
+    r.kind = !strcmp(kind, "axis") ? 1 : !strcmp(kind, "button") ? 2 : 3;
+    raw[a] = r;
+}
+
+/* ---- binding a wheel by moving it --------------------------------------------------------------------------------------------------------- */
+static int base[MAXDEV][32];
+static bool held[MAXDEV][128];
+static void capture_begin(int a)
+{
+    rebinding = a;
+    eb_capture_begin();
+    for (int i = 0; i < MAXDEV; i++) if (dev[i].js) {
+        for (int k = 0; k < SDL_JoystickNumAxes(dev[i].js) && k < 32; k++) base[i][k] = SDL_JoystickGetAxis(dev[i].js, k);
+        for (int k = 0; k < SDL_JoystickNumButtons(dev[i].js) && k < 128; k++) held[i][k] = SDL_JoystickGetButton(dev[i].js, k);
+    }
+}
+static void raw_take(int a, int i, int kind, int idx, int dir, int rest)
+{
+    Raw r = { .axes = SDL_JoystickNumAxes(dev[i].js), .buttons = SDL_JoystickNumButtons(dev[i].js), .kind = kind, .idx = idx, .dir = dir, .rest = rest };
+    memcpy(r.guid, dev[i].guid, sizeof r.guid);
+    raw[a] = r; raw_save(a);
+    if (kind == 1 && (a == A_LEFT || a == A_RIGHT)) { r.dir = -dir; raw[a ^ 1] = r; raw_save(a ^ 1); }        /* one axis steers both ways */
+}
+static void save(const char *k, const char *v) { eng_cfg_set(k, v); }
+
+static bool capture(const SDL_Event *e, void *u)
+{
+    (void)u;
+    const int a = rebinding;
+    if (!e) { rebinding = -1; return true; }
+    if (e->type == SDL_JOYAXISMOTION || e->type == SDL_JOYBUTTONDOWN || e->type == SDL_JOYBUTTONUP || e->type == SDL_JOYHATMOTION) {
+        const SDL_JoystickID id = e->type == SDL_JOYAXISMOTION ? e->jaxis.which : e->type == SDL_JOYHATMOTION ? e->jhat.which : e->jbutton.which;
+        for (int i = 0; i < MAXDEV; i++) if (dev[i].js && dev[i].id == id) {
+            if (e->type == SDL_JOYBUTTONUP) { if (e->jbutton.button < 128) held[i][e->jbutton.button] = false; return false; }
+            if (e->type == SDL_JOYBUTTONDOWN) { if (e->jbutton.button < 128 && held[i][e->jbutton.button]) return false; raw_take(a, i, 2, e->jbutton.button, 1, 0); rebinding = -1; return true; }
+            if (e->type == SDL_JOYHATMOTION) { if (!e->jhat.value) return false; raw_take(a, i, 3, e->jhat.hat, e->jhat.value & -e->jhat.value, 0); rebinding = -1; return true; }
+            if (e->jaxis.axis >= 32) return false;
+            const int b = base[i][e->jaxis.axis], d = e->jaxis.value - b;
+            if (abs(d) < 9000) return false;
+            const bool steer = a == A_LEFT || a == A_RIGHT;
+            raw_take(a, i, 1, e->jaxis.axis, d > 0 ? 1 : -1, steer ? 0 : b > 16000 ? 32767 : b < -16000 ? -32768 : 0);
+            rebinding = -1;
+            return true;
+        }
+    }
+    eb_got g;
+    const int r = eb_capture(e, &g);
+    if (!r) return false;
+    if (r > 0) eb_put(bind, NACT, a, g.dev, g.val, save);
+    rebinding = -1;
+    return true;
+}
+
+/* ---- the menu's Controls page ------------------------------------------------------------------------------------------------------------- */
+enum { R_FFB, R_FFBREV, R_CLUTCH, R_RANGE, R_CURVE, R_RESET, R_VIEW, R_ACT };
+static int pg_n(void) { return R_ACT + NACT; }
+static bool pg_val(int r) { return r != R_RESET; }
+static bool any_wheel(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].js && eng_ffb_capable(dev[i].js)) return true; return false; }
+static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
+{
+    *v = 0;
+    switch (r) {
+    case R_FFB: snprintf(l, ln, "Force feedback"); if (ffb) snprintf(v, vn, "%d%%%s", ffb, any_wheel() ? "" : " (no such wheel connected)"); else snprintf(v, vn, "OFF"); return;
+    case R_FFBREV: snprintf(l, ln, "Force feedback direction"); snprintf(v, vn, "%s", ffb_rev ? "reversed" : "normal"); return;
+    case R_CLUTCH: snprintf(l, ln, "Clutch"); snprintf(v, vn, "%s", auto_clutch ? "by itself with Gear up / down" : "always the player's"); return;
+    case R_RANGE: snprintf(l, ln, "Steering range"); snprintf(v, vn, "%d%% of the wheel's turn is full lock", steer_range); return;
+    case R_CURVE: snprintf(l, ln, "Stick steering"); snprintf(v, vn, "%s", steer_curve <= 10 ? "Linear" : steer_curve <= 15 ? "Medium" : steer_curve <= 20 ? "Smooth" : "Very smooth"); return;
+    case R_RESET: snprintf(l, ln, "Reset to defaults (keys, buttons, axes)"); return;
+    case R_VIEW: snprintf(l, ln, EB_VIEW_LABEL); snprintf(v, vn, "%s", eb_view_name()); return;
+    }
+    const int a = r - R_ACT;
+    snprintf(l, ln, "%s", act[a].label);
+    if (rebinding == a) { snprintf(v, vn, "%s", eb_prompt(act[a].analog)); return; }
+    eb_show(&bind[a], eb_view(), v, vn);
+    if (eb_view() == EB_GAMEPAD && raw[a].kind) {
+        char w[64];
+        snprintf(w, sizeof w, raw[a].kind == 1 ? "wheel axis %d%s" : raw[a].kind == 2 ? "wheel button %d" : "wheel hat %d", raw[a].idx, raw[a].dir > 0 ? " +" : " -");
+        const size_t n = strlen(v);
+        snprintf(v + n, vn - n, "%s%s%s", n ? " / " : "", w, raw_js(&raw[a]) ? "" : " (not connected)");
+    }
+}
+static int step(int v, int dir, int by, int lo, int hi) { v = dir ? v + dir * by : v >= hi ? lo : v + by; return v < lo ? lo : v > hi ? hi : v; }
+static void pg_change(int r, int dir)
+{
+    switch (r) {
+    case R_FFB: ffb = step(ffb, dir, 10, 0, 100); eng_cfg_set_int("ffb_strength", ffb); return;
+    case R_FFBREV: ffb_rev = !ffb_rev; eng_cfg_set_int("ffb_invert", ffb_rev); return;
+    case R_CLUTCH: auto_clutch = !auto_clutch; eng_cfg_set_int("auto_clutch", auto_clutch); return;
+    case R_RANGE: steer_range = step(steer_range, dir, 5, 10, 100); eng_cfg_set_int("steer_range", steer_range); return;
+    case R_CURVE: steer_curve = step(steer_curve, dir, 5, 10, 25); eng_cfg_set_int("stick_curve", steer_curve); return;
+    case R_RESET: if (dir) return; for (int a = 0; a < NACT; a++) { for (int d = 0; d < EB_NDEV; d++) if (eb_changed(&bind[a], d)) eb_put(bind, NACT, a, d, "", save); if (raw[a].kind) { raw[a].kind = 0; raw_save(a); } } return;
+    case R_VIEW: eb_view_step(dir); return;
+    }
+    const int a = r - R_ACT;
+    if (dir) {                                 /* Left clears, Right puts the defaults back */
+        if (eb_view() == EB_GAMEPAD && raw[a].kind) { raw[a].kind = 0; raw_save(a); }
+        eb_put(bind, NACT, a, eb_view(), dir < 0 ? "none" : "", save);
+        return;
+    }
+    capture_begin(a);
+    eng_ui_capture_input(capture, NULL);
+}
+static void pg_notes(void (*line)(const char *fmt, ...))
+{
+    eb_notes(line);
+    line("A wheel, pedals or a shifter: choose the row, press Enter and move it. Steer left and right share one axis; a pedal's rest is learned.");
+    line("Gear up / down work the gate for you; the six gears are for an H-pattern shifter (no gear held = neutral).");
+}
+static const eng_ui_page page = { "Controls", 560, 200, 24, pg_n, pg_val, NULL, pg_text, pg_change, pg_notes, 0 };
+const eng_ui_page *input_page(void) { return &page; }
+
+/* ---- every frame -------------------------------------------------------------------------------------------------------------------------- */
+static float pad_axis(int a) { int b = 0; for (int i = 0; i < MAXDEV; i++) if (dev[i].gc) { const int v = eb_pad_axis(&bind[a].pad, dev[i].gc); if (v > b) b = v; } return b > 32767 ? 1 : b / 32767.0f; }
+static bool pad_button(int a) { for (int i = 0; i < MAXDEV; i++) if (dev[i].gc && eb_pad_button(&bind[a].pad, dev[i].gc)) return true; return false; }
+static bool key(int a, uint32_t mouse) { const uint8_t *k = SDL_GetKeyboardState(NULL); for (int i = 0; i < EB_NKEY; i++) if (bind[a].key[i] && k[bind[a].key[i]]) return true; return (bind[a].mouse & mouse) != 0; }
+
+void input_init(void)
+{
+    memset(bind, 0, sizeof bind);
+    for (int a = 0; a < NACT; a++) { bind[a].name = act[a].key; bind[a].dkey[0] = act[a].k1; bind[a].dkey[1] = act[a].k2; eb_pad_parse(&bind[a].dpad, act[a].pad); raw_load(a); }
+    eb_load(bind, NACT, eng_cfg_get);
+    ffb = eng_cfg_int("ffb_strength", 60); ffb_rev = eng_cfg_int("ffb_invert", 0); auto_clutch = eng_cfg_int("auto_clutch", 1);
+    steer_range = eng_cfg_int("steer_range", 100); steer_curve = eng_cfg_int("stick_curve", 15);
+    if (steer_range < 10 || steer_range > 100) steer_range = 100;
+    scan();
+    input_neutral();
+}
+
+void input_event(const SDL_Event *e)
+{
+    eb_event(e); eb_pad_event(e);
+    if (e->type == SDL_JOYDEVICEADDED || e->type == SDL_JOYDEVICEREMOVED || e->type == SDL_CONTROLLERDEVICEADDED) scan();
+}
+
+static float wheel, pedal[4];                  /* -1..1; gas, brake, hand brake, clutch 0..1 */
+static int gear, shifting; static bool gate_used;
+
+void input_neutral(void)
+{
+    memset(&inputs, 0, sizeof inputs);
+    inputs.wheel = 0x200; wheel = 0; memset(pedal, 0, sizeof pedal);
+    eng_ffb_force_f(0, ffb, false);
+}
+
+static float ramp(float v, float to, float by) { return v < to ? (v + by > to ? to : v + by) : (v - by < to ? to : v - by); }
+
+void input_update(void)
+{
+    const uint32_t mouse = eb_mouse_state();
+    bool on[NACT], fall[NACT]; float an[NACT];
+    static bool before[NACT];
+    for (int a = 0; a < NACT; a++) {
+        const bool dig = key(a, mouse) || pad_button(a);
+        an[a] = pad_axis(a);
+        const float r = raw_value(a);
+        on[a] = dig || an[a] > 0.37f || r > 0.5f;
+        fall[a] = on[a] && !before[a]; before[a] = on[a];
+    }
+    /* steering: a wheel's axis goes straight through; a stick has a deadzone, a curve and a top speed; keys ramp */
+    if (raw_js(&raw[A_LEFT]) || raw_js(&raw[A_RIGHT])) { wheel = (raw_value(A_RIGHT) - raw_value(A_LEFT)) * 100 / steer_range; }
+    else {
+        const float s = an[A_RIGHT] - an[A_LEFT], dz = 0.12f, m = fabsf(s) <= dz ? 0 : (fabsf(s) - dz) / (1 - dz);
+        const bool kl = key(A_LEFT, mouse) || pad_button(A_LEFT), kr = key(A_RIGHT, mouse) || pad_button(A_RIGHT);
+        if (kl != kr) wheel = ramp(wheel, kr ? 1 : -1, 0.045f);
+        else if (m > 0) wheel = ramp(wheel, copysignf(powf(m > 1 ? 1 : m, steer_curve / 10.0f), s), 0.16f);
+        else wheel = ramp(wheel, 0, 0.09f);
+    }
+    wheel = wheel < -1 ? -1 : wheel > 1 ? 1 : wheel;
+    static const int pa[4] = { A_GAS, A_BRAKE, A_HAND, A_CLUTCH };
+    for (int i = 0; i < 4; i++) {
+        const int a = pa[i];
+        const float r = raw_value(a), x = an[a] > r ? an[a] : r;
+        const bool dig = key(a, mouse) || pad_button(a);
+        pedal[i] = dig ? ramp(pedal[i], 1, 0.12f) : x > 0.02f ? x : ramp(pedal[i], 0, 0.2f);
+        if (pedal[i] > 1) pedal[i] = 1;
+    }
+    /* the gate: a real one says which gear is in; the two buttons walk through it, with the clutch down on the way */
+    int h = 0;
+    for (int g = 0; g < 6; g++) if (on[A_G1 + g]) h = g + 1;
+    if (h) { gate_used = true; gear = h; } else if (gate_used) gear = 0;
+    if (fall[A_UP] && gear < 6) { gate_used = false; gear++; shifting = 14; }
+    if (fall[A_DOWN] && gear > 0) { gate_used = false; gear--; shifting = 14; }
+    if (shifting) shifting--;
+    const int in = shifting > 9 ? 0 : gear;    /* neutral for a moment between two gears */
+    Inputs n = { .start = on[A_START], .view = on[A_VIEW], .coin = on[A_COIN], .service = on[A_SERVICE], .test = on[A_TEST] };
+    n.gear_left = in == 1 || in == 2; n.gear_right = in == 5 || in == 6; n.gear_up = in & 1; n.gear_down = in && !(in & 1);
+    n.wheel = (uint16_t)(0x200 + wheel * 0x1ff); n.gas = (uint16_t)(pedal[0] * 0x3ff); n.brake = (uint16_t)(pedal[1] * 0x3ff); n.handbrake = (uint16_t)(pedal[2] * 0x3ff);
+    n.clutch = (uint16_t)((shifting && auto_clutch ? 1 : pedal[3]) * 0x3ff);
+    inputs = n;
+
+    SDL_Joystick *cand[MAXDEV + 1]; int nc = 0;
+    SDL_Joystick *w = raw_js(&raw[A_LEFT]) ? raw_js(&raw[A_LEFT]) : raw_js(&raw[A_RIGHT]);
+    if (w) cand[nc++] = w;
+    for (int i = 0; i < MAXDEV; i++) if (dev[i].js && dev[i].js != w && w && !strcmp(dev[i].guid, raw[A_LEFT].guid)) cand[nc++] = dev[i].js;
+    if (ffb && eng_ffb_device_from(cand, nc)) {
+        const uint8_t m = board_motor();
+        const double f = (m & 15) / 15.0;
+        eng_ffb_force_f(m & 0x10 ? -f : f, ffb, (raw[A_LEFT].dir > 0) != ffb_rev);
+    }
+}
+
+void input_close(void) { eng_ffb_close(); }

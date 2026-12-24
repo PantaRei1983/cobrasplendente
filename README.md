@@ -12,7 +12,8 @@ Work in progress: there is no launcher and no window yet.
 - The three CPUs (interpreter), the FIFOs, shared memory, 403 peripherals, disk, graphics chip (software) and tilemaps work: Racing Jam DX passes
   its boot tests, loads from the disk and runs its attract mode and test menu.
 - The recompiler translates the three programs to C (`./build.sh ROM_DIR DISK_IMAGE` builds `build/headless_rec`), and the sound chip plays.
-- Missing: the Windows program and its launcher.
+- `build/racingjam` is the game in a window (SDL2, OpenGL 3): run it with the ROM zip and the CHD in a `roms` folder beside it.
+- Missing: the Windows build and its launcher.
 
 `./build.sh` builds `build/headless`, a test program for Linux without a window:
 

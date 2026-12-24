@@ -1,10 +1,10 @@
-/* ata.c -- the hard disk: a raw image read through a small ATA register model (PIO only). Writes stay in memory: the image is never touched. */
+/* ata.c -- the hard disk: the image read through a small ATA register model (PIO only). Writes stay in memory: the image is never touched. */
 #include "board.h"
-#include <stdio.h>
+#include "files.h"
 #include <stdlib.h>
 
 enum { ST_ERR = 1, ST_DRQ = 8, ST_SEEK = 0x10, ST_RDY = 0x40, ST_BSY = 0x80 };
-static struct { FILE *f; uint32_t sectors; uint8_t status, error, feature, count, sector, cyl_l, cyl_h, dev, ctl, cmd; uint8_t buf[512 * 256]; uint32_t pos, len, lba, left, multiple, block; bool irq, write; int64_t at; } A;
+static struct { Disk *disk; uint32_t sectors; uint8_t status, error, feature, count, sector, cyl_l, cyl_h, dev, ctl, cmd; uint8_t buf[512 * 256]; uint32_t pos, len, lba, left, multiple, block; bool irq, write; int64_t at; } A;
 typedef struct Dirty { struct Dirty *next; uint32_t lba; uint8_t d[512]; } Dirty;
 static Dirty *dirty[256];
 enum { SECTOR_TICKS = 48000, COMMAND_TICKS = 40000, SEEK_TICKS = 1600000 };    /* 60 us a sector, 50 us a command, 2 ms to go elsewhere, on the 800 MHz clock.
@@ -12,10 +12,9 @@ enum { SECTOR_TICKS = 48000, COMMAND_TICKS = 40000, SEEK_TICKS = 1600000 };    /
 
 bool ata_open(const char *image)
 {
-    A.f = fopen(image, "rb");
-    if (!A.f) return false;
-    fseeko(A.f, 0, SEEK_END);
-    A.sectors = (uint32_t)(ftello(A.f) / 512);
+    A.disk = disk_open(image);
+    if (!A.disk) return false;
+    A.sectors = (uint32_t)(disk_size(A.disk) / 512);
     return A.sectors > 0;
 }
 
@@ -30,7 +29,7 @@ void ata_reset(void)
 static void read_sector(uint32_t lba, uint8_t *d)
 {
     for (const Dirty *w = dirty[lba & 255]; w; w = w->next) if (w->lba == lba) { memcpy(d, w->d, 512); return; }
-    if (lba >= A.sectors || fseeko(A.f, (off_t)lba * 512, SEEK_SET) || fread(d, 1, 512, A.f) != 512) memset(d, 0, 512);
+    if (lba >= A.sectors || !disk_read(A.disk, (uint64_t)lba * 512, d, 512)) memset(d, 0, 512);
 }
 
 static void write_sector(uint32_t lba, const uint8_t *d)

@@ -112,6 +112,7 @@ void ppc_stop_slice(Cpu *c);                                                    
 uint32_t ppc_mfspr(Cpu *c, int n);
 void ppc_mtspr(Cpu *c, int n, uint32_t v);
 void ppc_set_msr(Cpu *c, uint32_t v);
+void ppc_delay(Cpu *c, uint32_t until);                                             /* lets time go by to that low half of the time base, or to the end of the slice */
 void ppc_code_changed(Cpu *c, uint32_t ea);                                         /* icbi, or a board wrote code */
 void ppc_dump(Cpu *c);
 extern void (*ppc_fatal)(void);                                                     /* called before the program ends on a CPU error */

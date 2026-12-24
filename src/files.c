@@ -1,0 +1,154 @@
+/* files.c -- see files.h. CHDs through libchdr, zips through the miniz inside it (third_party/libchdr) */
+#include "files.h"
+#include <stdlib.h>
+#include <string.h>
+#include "libchdr/chd.h"
+#include "miniz.h"
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dirent.h>
+#endif
+
+FILE *file_open(const char *path, const char *mode)
+{
+#ifdef _WIN32
+    wchar_t p[1024], m[8];
+    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, p, 1024) || !MultiByteToWideChar(CP_UTF8, 0, mode, -1, m, 8)) return NULL;
+    return _wfopen(p, m);
+#else
+    return fopen(path, mode);
+#endif
+}
+
+enum { CACHE = 64 };
+struct Disk { FILE *f; chd_file *chd; uint64_t size; uint32_t hunk; uint8_t *data; uint32_t have[CACHE], used[CACHE], clock; char sha1[41]; };
+
+Disk *disk_open(const char *path)
+{
+    Disk *d = calloc(1, sizeof *d);
+    if (!d) return NULL;
+    char magic[8] = "";
+    d->f = file_open(path, "rb");
+    if (!d->f) { free(d); return NULL; }
+    if (fread(magic, 1, 8, d->f) == 8 && !memcmp(magic, "MComprHD", 8)) {
+        fseeko(d->f, 0, SEEK_SET);
+        if (chd_open_file(d->f, CHD_OPEN_READ, NULL, &d->chd) != CHDERR_NONE) { fclose(d->f); free(d); return NULL; }
+        const chd_header *h = chd_get_header(d->chd);
+        d->size = h->logicalbytes; d->hunk = h->hunkbytes;
+        d->data = malloc((size_t)CACHE * d->hunk);
+        for (int i = 0; i < 20; i++) snprintf(d->sha1 + 2 * i, 3, "%02x", h->sha1[i]);
+        for (int i = 0; i < CACHE; i++) d->have[i] = 0xffffffffu;
+        if (!d->data) { disk_close(d); return NULL; }
+    } else { fseeko(d->f, 0, SEEK_END); d->size = (uint64_t)ftello(d->f); }
+    return d;
+}
+
+void disk_close(Disk *d) { if (!d) return; if (d->chd) chd_close(d->chd); if (d->f) fclose(d->f); free(d->data); free(d); }
+uint64_t disk_size(const Disk *d) { return d->size; }
+const char *disk_sha1(const Disk *d) { return d->sha1; }
+
+static const uint8_t *hunk(Disk *d, uint32_t n)
+{
+    int old = 0;
+    for (int i = 0; i < CACHE; i++) { if (d->have[i] == n) { d->used[i] = ++d->clock; return d->data + (size_t)i * d->hunk; } if (d->used[i] < d->used[old]) old = i; }
+    uint8_t *p = d->data + (size_t)old * d->hunk;
+    d->have[old] = 0xffffffffu;
+    if (chd_read(d->chd, n, p) != CHDERR_NONE) return NULL;
+    d->have[old] = n; d->used[old] = ++d->clock;
+    return p;
+}
+
+bool disk_read(Disk *d, uint64_t at, void *buf, uint32_t n)
+{
+    if (at + n > d->size) return false;
+    if (!d->chd) return !fseeko(d->f, (off_t)at, SEEK_SET) && fread(buf, 1, n, d->f) == n;
+    for (uint8_t *o = buf; n; ) {
+        const uint8_t *p = hunk(d, (uint32_t)(at / d->hunk));
+        const uint32_t off = (uint32_t)(at % d->hunk), k = d->hunk - off < n ? d->hunk - off : n;
+        if (!p) return false;
+        memcpy(o, p + off, k);
+        o += k; at += k; n -= k;
+    }
+    return true;
+}
+
+/* ---- the ROMs ---------------------------------------------------------------------------------------------------------------------------- */
+enum { ROM = 0x80000 };
+static const struct { const char *name; uint32_t crc; } want[3] = { { "676a01.33d", 0x1e6238f1 }, { "676a02.24r", 0x371978ed }, { "676a03.u17", 0x66f77cbd } };
+
+static size_t zip_read(void *u, mz_uint64 at, void *b, size_t n) { FILE *f = u; return fseeko(f, (off_t)at, SEEK_SET) ? 0 : fread(b, 1, n, f); }
+
+bool roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uint8_t *rom_gfx, char *why, int whyn)
+{
+    uint8_t *const to[3] = { rom_main, rom_sub, rom_gfx };
+    bool got[3] = { false };
+    FILE *f = file_open(path, "rb");
+    char magic[4] = "";
+    if (f && fread(magic, 1, 4, f) == 4 && !memcmp(magic, "PK", 2)) {
+        mz_zip_archive z;
+        memset(&z, 0, sizeof z);
+        z.m_pRead = zip_read; z.m_pIO_opaque = f;
+        fseeko(f, 0, SEEK_END);
+        if (mz_zip_reader_init(&z, (mz_uint64)ftello(f), 0)) {
+            for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); i++) {
+                mz_zip_archive_file_stat st;
+                if (!mz_zip_reader_file_stat(&z, i, &st) || st.m_uncomp_size != ROM) continue;
+                for (int k = 0; k < 3; k++) if (st.m_crc32 == want[k].crc) got[k] = mz_zip_reader_extract_to_mem(&z, i, to[k], ROM, 0);
+            }
+            mz_zip_reader_end(&z);
+        }
+    } else for (int k = 0; k < 3; k++) {       /* a folder with the three files */
+        char p[1200];
+        snprintf(p, sizeof p, "%s/%s", path, want[k].name);
+        FILE *r = file_open(p, "rb");
+        if (!r) continue;
+        got[k] = fread(to[k], 1, ROM, r) == ROM && mz_crc32(MZ_CRC32_INIT, to[k], ROM) == want[k].crc;
+        fclose(r);
+    }
+    if (f) fclose(f);
+    if (got[0] && got[1] && got[2]) return true;
+    if (why) snprintf(why, (size_t)whyn, "missing or different: %s%s%s", got[0] ? "" : "676a01.33d ", got[1] ? "" : "676a02.24r ", got[2] ? "" : "676a03.u17");
+    return false;
+}
+
+static void look(const char *path, char *roms, int romsn, char *disk, int diskn)
+{
+    const size_t n = strlen(path);
+    if (n < 4) return;
+    const char *e = path + n - 4;
+    if (!strcmp(e, ".zip") || !strcmp(e, ".ZIP")) {
+        uint8_t *t = *roms ? NULL : malloc(3 * ROM);
+        if (t && roms_load(path, t, t + ROM, t + 2 * ROM, NULL, 0)) snprintf(roms, (size_t)romsn, "%s", path);
+        free(t);
+    } else if ((!strcmp(e, ".chd") || !strcmp(e, ".CHD")) && !*disk) {
+        Disk *d = disk_open(path);
+        if (d && !strcmp(disk_sha1(d), DISK_SHA1)) snprintf(disk, (size_t)diskn, "%s", path);
+        disk_close(d);
+    }
+}
+
+void files_find(const char *dir, char *roms, int romsn, char *disk, int diskn)
+{
+    char p[2048];
+#ifdef _WIN32
+    wchar_t w[1024];
+    WIN32_FIND_DATAW f;
+    snprintf(p, sizeof p, "%s\\*", *dir ? dir : ".");
+    if (!MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 1024)) return;
+    const HANDLE h = FindFirstFileW(w, &f);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        char name[1024];
+        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || !WideCharToMultiByte(CP_UTF8, 0, f.cFileName, -1, name, sizeof name, NULL, NULL)) continue;
+        snprintf(p, sizeof p, "%s\\%s", *dir ? dir : ".", name);
+        look(p, roms, romsn, disk, diskn);
+    } while (FindNextFileW(h, &f));
+    FindClose(h);
+#else
+    DIR *d = opendir(*dir ? dir : ".");
+    if (!d) return;
+    for (struct dirent *e; (e = readdir(d)); ) { snprintf(p, sizeof p, "%s/%s", *dir ? dir : ".", e->d_name); look(p, roms, romsn, disk, diskn); }
+    closedir(d);
+#endif
+}

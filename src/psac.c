@@ -4,6 +4,8 @@
 #include <stdlib.h>
 
 static uint32_t reg[64], tiles[0x8000], pal[0x2000];
+static bool changed = true;
+bool psac_changed(void) { const bool c = changed; changed = false; return c; }
 static uint8_t chr[2][0x80000];                /* [front, back] pixels in the order they are shown */
 
 void psac_reset(void) { memset(reg, 0, sizeof reg); memset(tiles, 0, sizeof tiles); memset(chr, 0, sizeof chr); memset(pal, 0, sizeof pal); }
@@ -37,9 +39,9 @@ void psac_w(uint32_t a, uint32_t v, int size)
 {
     const int sh = 8 * (4 - size - (a & 3));
     const uint32_t m = size == 4 ? 0xffffffffu : (size == 2 ? 0xffffu : 0xffu) << sh, d = size == 4 ? v : v << sh;
-    if ((a & 0xfffff) >= 0x40000) { int b; uint8_t *p = pix(a, &b); if (m & 0xff000000u) p[0] = d >> 24; if (m & 0xff00) p[1] = d >> 8 & 0xff; return; }
+    if ((a & 0xfffff) >= 0x40000) { int b; uint8_t *p = pix(a, &b); if (m & 0xff000000u && p[0] != d >> 24) { p[0] = d >> 24; changed = true; } if (m & 0xff00 && p[1] != (d >> 8 & 0xff)) { p[1] = d >> 8 & 0xff; changed = true; } return; }
     uint32_t *w = word(a);
-    if (w) *w = (*w & ~m) | (d & m);
+    if (w && (*w & m) != (d & m)) { *w = (*w & ~m) | (d & m); changed = true; }
 }
 
 static inline uint32_t texel(bool front, int x, int y, int size)       /* palette index */
@@ -70,7 +72,7 @@ void psac_draw(uint32_t *dst, int pitch, int w, int h, bool front)     /* screen
         uint32_t cx = sx, cy = sy;
         for (int x = 0; x < w; x++, cx += xx, cy += xy) {
             const uint32_t p = texel(front, (((cx >> 16) + 40) & mx) + ox, ((cy >> 16) + 31) & my, size);
-            if (!front || (p & 0xff)) dst[x] = pal[p] >> 8;
+            if (!front || (p & 0xff)) dst[x] = 0xff000000u | pal[p] >> 8;
         }
     }
 }

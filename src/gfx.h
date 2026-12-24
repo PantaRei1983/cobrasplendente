@@ -1,0 +1,18 @@
+/* gfx.h -- what the graphics chip draws, for a renderer that takes the place of the software one (src/host/render_gl.c) */
+#ifndef GFX_H
+#define GFX_H
+#include "board.h"
+
+typedef struct { float x, y, z, w, u, v, r, g, b, a; } Vtx;    /* x, y on the 512x400 screen; z = 1 / distance; u, v over w (0..1 = the texture once); colours 0..255 */
+typedef struct { bool alpha_test, depth_write, textured; uint32_t zmode, blend, format, address; } Draw;
+/* format: bits 28-31 / 24-27 the texture's width / height (1 << n), 2-4 the texel format (6 = 4444, else 5551); address: in 32-bit words of gfx_tex.
+ * blend: source factor in bits 20-23, destination in 12-15 (0 = not set: the alpha of textures). zmode 7 always passes; the others nearer or equal */
+typedef struct {
+    void (*draw)(const Draw *d, const Vtx *v, int n, int kind);        /* kind 0 triangle strip, 2 points, 3 lines */
+    void (*swap)(void);                                                /* the picture is finished */
+    void (*tex)(uint32_t word, uint32_t count);                        /* texture memory changed */
+} GfxSink;
+extern const GfxSink *gfx_sink;                /* NULL: the software rasteriser */
+extern bool gfx_both;                          /* tests: the software rasteriser draws too */
+extern uint32_t gfx_tex[0x100000];
+#endif
