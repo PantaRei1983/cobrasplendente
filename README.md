@@ -31,6 +31,15 @@ an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd` in `roms
 
 MIT. Parts derive from MAME (BSD-3-Clause): see `THIRD_PARTY.md`.
 
+## Widescreen
+
+Every frame the game writes a list of OpenGL-like commands (perspective, viewport, orthographic view, objects) and the function at `80e0` carries it out.
+`src/wide.c` gives that function a copy with a wider aspect for the views that fill the screen, and the windows and 2D figures narrowed to match; the renderer
+draws the result at its real width. The tilemaps (K001604) stand in the middle; in a race their left and right parts go to the screen's edges.
+
+The game asks the graphics chip for half the screen's width (register 0x90) when it starts. It must read 256.0: with 0 it never sets a viewport, and the
+windows' sizes have to be guessed, the scene is 400 lines high instead of 384 and the mirror does not mirror.
+
 ## Timing
 
 - The graphics program shows a picture as soon as it is drawn if the vertical blank has not ended, else at the next one. The blank is therefore short here

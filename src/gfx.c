@@ -19,7 +19,9 @@ static uint32_t zbuf[1024 * 1024], overlay[1024 * 1024], stencil[1024 * 1024];
 
 bool gfx_shows_front(void) { return display & 4; }
 const uint32_t *gfx_shown(void) { return display & 4 ? gfx_front : gfx_back; }
-void gfx_reset(void) { in_n = in_r = out_n = out_r = 0; busy = loopback = false; status = 0; regsel = texptr = 0; display = 0; gfx_frames = gfx_tris = 0; memset(gram, 0, sizeof gram); memset(regs, 0, sizeof regs); }
+void gfx_reset(void) { in_n = in_r = out_n = out_r = 0; busy = loopback = false; status = 0; regsel = texptr = 0; display = 0; gfx_frames = gfx_tris = 0; memset(gram, 0, sizeof gram); memset(regs, 0, sizeof regs);
+    gram[0x90 >> 2] = f_bits(256.0f);               /* half the screen's width: the game asks the chip for it at the start, and refuses to set any window without */
+}
 
 static uint32_t pop(void) { if (!in_n) return 0; const uint32_t v = in_w[in_r]; fifo_no = in_from[in_r]; in_r = (in_r + 1) % IN; in_n--; return v; }
 static float popf(void) { return bits_f(pop()); }
@@ -176,12 +178,6 @@ static void draw(void)
     static Vtx v[256];
     const int n = word1 & 0xff;
     float vw = bits_f(G(0x90)), vh = bits_f(G(0xa4)), cx = bits_f(G(0x9c)), cy = bits_f(G(0xac));
-    const uint32_t c0 = G(0x40160), c1 = G(0x40164);
-    if (vw == 0.0f && c0) {                    /* a window: the mirror, the course map, the views of the select screens (sizes found by MAME) */
-        const int x0 = (int32_t)(c0 << 4) >> 20, y0 = c0 & 0xfff, y1 = c1 & 0xfff;
-        const float half = (y1 - y0 + 1) * 0.5f, hw = y0 == 16 && y1 == 63 ? 100.0f : y1 - y0 == 127 ? (x0 == 8 ? 64.0f : 112.0f) : half * 4 / 3;
-        vw = hw; cx = x0 + hw; vh = -half; cy = y0 + half;
-    }
     if (vw == 0.0f) { vw = 256; cx = 256; }
     if (vh == 0.0f) { vh = -200; cy = 200; }
     for (int i = 0; i < n; i++) {

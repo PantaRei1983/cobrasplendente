@@ -5,6 +5,7 @@
 #include "eng_gl.h"
 #include "../gfx.h"
 #include "render_gl.h"
+#include "../wide.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -15,7 +16,7 @@ enum { FB = 0x8D40, READ_FB = 0x8CA8, DRAW_FB = 0x8CA9, COLOR0 = 0x8CE0, DEPTH_A
 #define FUNCS(F) F(GLuint, CreateShader, (GLenum)) F(void, ShaderSource, (GLuint, GLsizei, const char *const *, const GLint *)) F(void, CompileShader, (GLuint)) \
     F(void, GetShaderiv, (GLuint, GLenum, GLint *)) F(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei *, char *)) F(GLuint, CreateProgram, (void)) F(void, AttachShader, (GLuint, GLuint)) \
     F(void, BindAttribLocation, (GLuint, GLuint, const char *)) F(void, LinkProgram, (GLuint)) F(void, GetProgramiv, (GLuint, GLenum, GLint *)) F(void, UseProgram, (GLuint)) \
-    F(GLint, GetUniformLocation, (GLuint, const char *)) F(void, Uniform1i, (GLint, GLint)) F(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint)) F(void, Uniform2f, (GLint, GLfloat, GLfloat)) \
+    F(GLint, GetUniformLocation, (GLuint, const char *)) F(void, Uniform1i, (GLint, GLint)) F(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint)) F(void, Uniform2f, (GLint, GLfloat, GLfloat)) F(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
     F(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) F(void, EnableVertexAttribArray, (GLuint)) F(void, DisableVertexAttribArray, (GLuint)) \
     F(void, ActiveTexture, (GLenum)) F(void, GenFramebuffers, (GLsizei, GLuint *)) F(void, BindFramebuffer, (GLenum, GLuint)) F(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
     F(GLenum, CheckFramebufferStatus, (GLenum)) F(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) F(void, BindBuffer, (GLenum, GLuint))
@@ -60,7 +61,8 @@ static const char *const fs_text =
     "  o = k; gl_FragDepth = iz / (1.0 + iz);\n"
     "}\n";
 /* a finished layer over the picture; enlarged, its pixels keep their shape with edges one screen pixel wide */
-static const char *const vs_flat = "#version 130\nin vec3 pos; out vec2 tc; void main() { gl_Position = vec4(pos.xy * 2.0 - 1.0, 0.0, 1.0); tc = vec2(pos.x, 1.0 - pos.y); }\n";
+static const char *const vs_flat = "#version 130\nin vec3 pos; uniform vec4 part; uniform vec2 rows; out vec2 tc;\n"
+    "void main() { float y = mix(rows.x, rows.y, pos.y); gl_Position = vec4((part.x + pos.x * part.y) * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); tc = vec2(part.z + pos.x * part.w, y); }\n";
 static const char *const fs_flat =
     "#version 130\nuniform sampler2D pic; uniform vec2 screen; in vec2 tc; out vec4 o;\n"
     "void main() { vec2 p = tc * screen, w = max(fwidth(p), vec2(1e-5)), f = floor(p - 0.5) + 0.5; o = texture(pic, (f + clamp((p - f - 0.5) / w + 0.5, 0.0, 1.0)) / screen); }\n";
@@ -68,7 +70,7 @@ static const char *const fs_flat =
 int rgl_filter, rgl_drawcalls, rgl_lines = 384;
 #define BELOW (ch - (int)(ch * (int64_t)rgl_lines / 400))        /* of the picture's own lines, those under the last one shown */
 static GLuint prog, flat, memtex, layer_tex, fbo[3], color[3], depth;    /* 0 back, 1 front (two buffers that change places), 2 the finished picture */
-static GLint u_screen, u_tex, u_mode, u_flat_screen;
+static GLint u_screen, u_tex, u_mode, u_flat_screen, u_part, u_rows;
 static int cw, ch, want_w = 512, want_h = 400, back;
 static bool front_valid;
 static uint32_t dirty_lo = 0, dirty_hi = 0x100000;
@@ -218,7 +220,7 @@ bool rgl_init(void)
     vb = malloc(MAXV * sizeof *vb);
     prog = program(vs_text, fs_text); flat = program(vs_flat, fs_flat);
     if (!vb || !prog || !flat) return false;
-    u_screen = pGetUniformLocation(prog, "screen"); u_tex = pGetUniformLocation(prog, "tex"); u_mode = pGetUniformLocation(prog, "mode"); u_flat_screen = pGetUniformLocation(flat, "screen");
+    u_screen = pGetUniformLocation(prog, "screen"); u_tex = pGetUniformLocation(prog, "tex"); u_mode = pGetUniformLocation(prog, "mode"); u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
     pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "mem"), 0); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
     memtex = texture(R16UI, 2048, 1024, RED_INT, GL_UNSIGNED_SHORT, GL_NEAREST);
     layer_tex = texture(GL_RGBA8, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
@@ -234,18 +236,25 @@ bool rgl_init(void)
 void rgl_size(int w, int h) { h = (h * 400 + rgl_lines / 2) / rgl_lines; want_w = w < 64 ? 64 : w > 8192 ? 8192 : w; want_h = h < 50 ? 50 : h > 8192 ? 8192 : h; }
 void rgl_begin(void) { rgl_drawcalls = 0; targets(); set_up(); }
 
-static void quad(GLuint t, bool mix)           /* a 512x400 layer over the whole picture */
+/* Part of a 512x400 layer over the picture. On a wider one it stands in the middle, at its own shape */
+static void part(int x0, int x1, int y0, int y1, float shift)
 {
-    static const float p[12] = { 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0 };
-    pUseProgram(flat); pUniform2f(u_flat_screen, 512, 400);
-    glBindTexture(GL_TEXTURE_2D, t);
-    if (mix) { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); } else glDisable(GL_BLEND);
-    pEnableVertexAttribArray(0); pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, p);
+    pUniform4f(u_part, (256 + (x0 + shift - 256) / wide_k) / 512, (x1 - x0) / wide_k / 512, x0 / 512.0f, (x1 - x0) / 512.0f);
+    pUniform2f(u_rows, y0 / 400.0f, y1 / 400.0f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    pDisableVertexAttribArray(0); pUseProgram(0); glBindTexture(GL_TEXTURE_2D, 0);
 }
+
+/* In a race its left and right parts go out to the screen's edges, row of tiles by row of tiles: one with something across the border between two parts stays whole */
+enum { EDGE_L = 146, EDGE_R = 352, ROWS = 50 };
+static bool whole[ROWS];
+static void find_whole(const uint32_t *p)
+{
+    for (int r = 0; r < ROWS; r++) { whole[r] = false; for (int y = 8 * r; y < 8 * r + 8; y++) for (int e = 0; e < 2; e++) { const uint32_t *q = p + 512 * y + (e ? EDGE_R : EDGE_L); if (q[-1] >> 24 && q[0] >> 24) whole[r] = true; } }
+}
+
 static void layer(bool front, bool redraw)
 {
+    static const float unit[12] = { 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0 };
     static uint32_t p[512 * 400];
     static bool was;
     if (redraw || was != front) {
@@ -254,9 +263,23 @@ static void layer(bool front, bool redraw)
         for (int i = 0; i < 512 * 400; i++) p[i] = __builtin_bswap32(p[i]) >> 8 | (p[i] & 0xff000000u);      /* ARGB -> RGBA in memory */
         glBindTexture(GL_TEXTURE_2D, layer_tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, p);
+        find_whole(p);
         was = front;
     }
-    quad(layer_tex, true);
+    pUseProgram(flat); pUniform2f(u_flat_screen, 512, 400);
+    glBindTexture(GL_TEXTURE_2D, layer_tex);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    pEnableVertexAttribArray(0); pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, unit);
+    if (wide_k == 1 || !front || !wide_edges || !wide_race()) part(0, 512, 0, 400, 0);
+    else {
+        const float d = 256 * (wide_k - 1);
+        for (int r = 0, e; r < ROWS; r = e) {
+            for (e = r + 1; e < ROWS && whole[e] == whole[r]; ) e++;
+            if (whole[r]) part(0, 512, 8 * r, 8 * e, 0);
+            else { part(0, EDGE_L, 8 * r, 8 * e, -d); part(EDGE_L, EDGE_R, 8 * r, 8 * e, 0); part(EDGE_R, 512, 8 * r, 8 * e, d); }
+        }
+    }
+    pDisableVertexAttribArray(0); pUseProgram(0); glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void rgl_compose(void)

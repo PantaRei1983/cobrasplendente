@@ -23,6 +23,7 @@
 #include "post_gl.h"
 #include "gl_warn.h"
 #include "render_gl.h"
+#include "../wide.h"
 #include "input.h"
 #include "../gfx.h"
 #include "../files.h"
@@ -49,15 +50,14 @@ static int m_n(void) { return 5; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     if (r == 0) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
-    else if (r == 2) { snprintf(l, ln, "Bottom edge"); snprintf(v, vn, "%s", rgl_lines == 384 ? "hidden (as on the monitor)" : "shown (16 more lines)"); }
-    else if (r == 3) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
-    else if (r == 4) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", low_lag ? "ON" : "OFF"); }
+    else if (r == 2) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
+    else if (r == 3) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", low_lag ? "ON" : "OFF"); }
+    else if (r == 4) { snprintf(l, ln, "Widescreen: time, map, dials"); snprintf(v, vn, "%s", g_eng_disp.hud_edges ? "at the edges" : "in the middle"); }
     else { snprintf(l, ln, "Quick start"); snprintf(v, vn, "%s", fast_start ? "ON (the start-up tests at full speed)" : "OFF (as the arcade: over a minute)"); }
 }
-static void m_change(int r, int dir) { (void)dir; if (r == 0) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == 2) { rgl_lines = rgl_lines == 384 ? 400 : 384; eng_cfg_set_int("lines", rgl_lines); } else if (r == 3) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == 4) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
+static void m_change(int r, int dir) { (void)dir; if (r == 0) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == 2) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == 3) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == 4) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
 static void m_notes(void (*line)(const char *fmt, ...))
 {
-    line("Bottom edge: the last 16 lines, which the game's own screens leave black.");
     line("Speed: the arcade ran at about 55.2 frames a second, 8 %% slower than 60. Only a G-Sync / FreeSync display shows that evenly; on others 60 is smoother.");
     line("Low input lag: the driver may not keep finished pictures waiting (with vsync). Turns itself off if the PC cannot keep up.");
     line("The machine's own settings are in its service mode: press Test (F2) while the demo runs; Up / Down choose, Start changes.");
@@ -69,7 +69,8 @@ static void size_now(void)
 {
     int w, h;
     eng_disp_render_size(&w, &h);
-    if (g_eng_disp.res_h == 384) w = 512, h = rgl_lines;
+    if (g_eng_disp.res_h == 384) w = ((int)(512.0 * w / h * 0.75 + 0.5) + 1) & ~1, h = rgl_lines;
+    wide_set((float)w / (float)h * (h == rgl_lines && h == 400 ? 400 / 384.0f : 1) * 0.75f, g_eng_disp.hud_edges);
     rgl_size(w, h);
 }
 
@@ -279,9 +280,9 @@ int main(int argc, char **argv)
     eng_ffb_start();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER)) { fail(SDL_GetError()); return 1; }
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
-    g_eng_disp_native_default = 1; g_eng_disp_no_wide = true; g_eng_disp_adjust = true;
+    g_eng_disp_native_default = 1; g_eng_disp_adjust = true;
     eng_disp_load("racingjam.cfg", window, full);
-    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); rgl_lines = eng_cfg_int("lines", 384) == 400 ? 400 : 384; board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1);
+    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1);
 
     if (a_roms) snprintf(roms, sizeof roms, "%s", a_roms);
     if (a_disk) snprintf(disk, sizeof disk, "%s", a_disk);
