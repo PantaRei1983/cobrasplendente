@@ -292,6 +292,10 @@ static void bp_check(Cpu *c, uint32_t pc)
 #endif
 
 /* one basic block at most: up to a branch, an instruction that wants attention or n instructions */
+#ifdef PROFILE_INT
+void *prof_h;
+__attribute__((destructor)) static void prof_show(void) { struct { uint32_t pc; int cpu; uint64_t n; } *h = prof_h; for (int i = 0; h && i < 65536; i++) if (h[i].n > 2000) printf("int %c %08x %llu\n", h[i].cpu, h[i].pc, (unsigned long long)h[i].n); }
+#endif
 static void interpret(Cpu *c)
 {
     static void *const go[I_count] = {
@@ -322,6 +326,11 @@ L_bad:  illegal(c, pc, op);
 taken:  c->left--;
 out:    c->pc = pc;
 done:   c->n_int += (pc - start) / 4 < 1024 ? (pc - start) / 4 + 1 : 1;
+#ifdef PROFILE_INT                             /* which addresses the interpreter is entered at, how often, and whether the recompiled code was there but differs */
+    { static struct { uint32_t pc; int cpu; uint64_t n; } h[65536];
+      const int cpu = c->name[0]; uint32_t i = (start >> 2 ^ start >> 15 ^ (uint32_t)cpu * 977) & 65535; while (h[i].n && (h[i].pc != start || h[i].cpu != cpu)) i = (i + 1) & 65535;
+      h[i].pc = start; h[i].cpu = cpu; h[i].n++; extern void *prof_h; prof_h = h; }
+#endif
 }
 
 int32_t ppc_run(Cpu *c, int32_t cycles)

@@ -140,11 +140,14 @@ static void gram_w(uint32_t a, uint32_t mask, uint32_t v)
     gram[a] = (gram[a] & ~mask) | (v & mask);
 }
 
+static bool shown;                             /* a picture in this vblank */
+void gfx_vblank(void) { shown = false; }
+
 static void reg_w(uint64_t v)
 {
     if (regsel == 0x10 || regsel == 0) {       /* swaps the buffers: 0x10 Racing Jam DX, 0 Fighting Wu-Shu */
         display = v;
-        gfx_frames++;
+        gfx_frames++; shown = true;
         if (gfx_sink) gfx_sink->swap();
         if (!gfx_sink || gfx_both)
         for (int y = 0; y < 400; y++) {
@@ -279,9 +282,9 @@ void gfx_request(uint64_t v)                   /* what the CPU wants to read nex
 }
 
 static uint32_t last_fifo;
-uint64_t gfx_status_r(uint32_t pa, int size)   /* 0xffff0000: ready and vblank, FIFO test */
+uint64_t gfx_status_r(uint32_t pa, int size)   /* 0xffff0000: ready and time to show a picture (one per vblank), FIFO test */
 {
-    const uint8_t b[8] = { (uint8_t)(0x78 | (board_vblank ? 0 : 3)), 0, 0x7f, 0, (uint8_t)(last_fifo & 3), 0, 0, 0 };
+    const uint8_t b[8] = { (uint8_t)(0x78 | (board_vblank && !shown ? 0 : 3)), 0, 0x7f, 0, (uint8_t)(last_fifo & 3), 0, 0, 0 };
     uint64_t v = 0;
     for (int i = 0; i < size; i++) v = v << 8 | b[(pa + i) & 7];
     return v;

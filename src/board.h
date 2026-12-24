@@ -2,12 +2,16 @@
 #ifndef BOARD_H
 #define BOARD_H
 #include "ppc.h"
+#include "games.h"
 
+typedef struct { bool up, down, left, right, button[6], start, service; } Pad;
 typedef struct {                               /* 1 = pressed; analog values 0..0x3ff */
     bool start, view, coin, service, test, gear_left, gear_right, gear_up, gear_down;
     uint16_t wheel, gas, brake, handbrake, clutch;
+    Pad pad[2]; bool coin2;                    /* on JVS; with coin and test */
 } Inputs;
 
+extern const Game *game;                       /* the one board_init found */
 extern Cpu cpu_main, cpu_sub, cpu_gfx;
 extern Inputs inputs;
 extern uint8_t main_ram[0x800000], sub_ram[0x400000], gfx_ram0[0x400000], gfx_ram1[0x400000];
@@ -20,6 +24,7 @@ extern uint32_t board_frames;
 #define BOARD_FRAME_TICKS 14490000             /* 644 * 450 * 50 ticks of 800 MHz */
 extern bool board_original;
 
+void board_which(void);                        /* finds which game this program was made for: game is right from here on */
 bool board_init(const char *roms, const char *disk);        /* roms: MAME's zip or a folder; disk: the CHD or a raw image */
 extern char board_failure[400];                /* why it returned false */
 bool board_car(float *kmh, float *slide);     /* in a race: the car's speed, and how many degrees it slides (about; > 0 with the nose too far right). false: no race */
@@ -28,7 +33,6 @@ uint8_t board_motor(void);                     /* the steering motor: bits 0-3 t
 void board_reset(void);
 void board_nvram(const char *file, bool save);  /* the battery-backed memory */
 void board_frame(void);                        /* runs to the start of the next vblank */
-void board_jvs(uint8_t b);
 void board_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* p403.c */
@@ -37,6 +41,13 @@ void p403_tick(Cpu *c);
 void p403_irq(Cpu *c, uint32_t mask, bool on);
 uint8_t p403_spu_r(Cpu *c, int reg);
 void p403_spu_w(Cpu *c, int reg, uint8_t v);
+void p403_spu_receive(uint8_t b);              /* a byte arrives on the serial port */
+
+/* jvs.c */
+void jvs_reset(void);
+bool jvs_addressed(void);                      /* the sense line */
+void jvs_coins(void);
+void board_jvs(uint8_t b);
 
 /* ata.c */
 bool ata_open(const char *image);
@@ -48,6 +59,7 @@ void board_ata_irq(bool on);
 
 /* gfx.c */
 void gfx_reset(void);
+void gfx_vblank(void);                         /* one begins */
 void gfx_fifo_push(const uint32_t *w, int n, int fifo);      /* what the graphics CPU stores to the chip's window, 8 words at a time */
 uint64_t gfx_status_r(uint32_t pa, int size);
 void gfx_status_w(uint32_t pa, uint64_t v, int size);

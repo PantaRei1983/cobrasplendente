@@ -14,7 +14,7 @@ typedef struct { uint32_t lo, end; } Fn;
 typedef struct {
     const RecCpu *cpu;
     Fn *fn; int nfn, cap;
-    uint8_t *mark[4];                          /* per word: 1 = in a function, 2 = reached by following, 4 = block start, 8 = loop head */
+    uint8_t *mark[4];                          /* per word: 1 = in a function, 2 = reached by following, 4 = block start, 8 = loop head, 16 = called */
 } Rec;
 
 static uint32_t be(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
@@ -64,6 +64,18 @@ static void from_tracebacks(Rec *r)
 typedef struct { uint32_t *a; int n, cap; } Stack;
 static void push(Stack *s, uint32_t a) { if (s->n == s->cap) s->a = realloc(s->a, (size_t)(s->cap = s->cap ? 2 * s->cap : 1024) * 4); s->a[s->n++] = a; }
 
+static bool whole(const Rec *r, uint32_t a)    /* only instructions from here to the next end, with branches that stay in the program */
+{
+    for (int i = 0; i < 0x1000; i++, a += 4) {
+        const uint32_t op = word(r, a);
+        const int id = ppc_decode(op);
+        uint32_t t;
+        if (!op || id == I_bad || (target(op, a, id, &t) && (region_of(r, t) < 0 || ppc_decode(word(r, t)) == I_bad))) return false;
+        if (ends(op, id)) return true;
+    }
+    return false;
+}
+
 static void follow(Rec *r)                     /* code without a traceback table: assembly, start-up code, vectors */
 {
     Stack s = { 0 };
@@ -76,12 +88,20 @@ static void follow(Rec *r)                     /* code without a traceback table
             if (t & 3 || region_of(r, t) < 0 || t < 0x100 || *mark(r, t) & 1 || (*mark(r, o + g->lo) & 1)) continue;
             const uint32_t before = word(r, t - 4), first = word(r, t);
             if (!first || ppc_decode(first) == I_bad || (before && before != 0x4e800020 && before != 0x4e800420 && before != 0x4c000064)) continue;
-            push(&s, t);
+            push(&s, t); *mark(r, t) |= 16;
         }
     }
-    for (int k = 0; k < r->cpu->nregions; k++) {                       /* some functions have only a zero word behind them: the next one starts after it */
+    for (int k = 0; k < r->cpu->nregions; k++) {                       /* Fighting Wu-Shu's have no tables: a function begins where another ends, perhaps after zeros */
         const Region *g = &r->cpu->region[k];
-        for (uint32_t o = 8; o + 4 <= g->size; o += 4) if (!be(g->image + o - 4) && be(g->image + o)) { const uint32_t w = be(g->image + o - 8); if (w && ends(w, ppc_decode(w)) && ppc_decode(w) != I_bad) push(&s, g->lo + o); }
+        bool code = false;                     /* the last word that is not zero ends a function */
+        for (uint32_t o = 0; o + 4 <= g->size; o += 4) {
+            const uint32_t w = be(g->image + o);
+            if (!w) continue;
+            if (code && !(r->mark[k][o >> 2] & 1) && whole(r, g->lo + o)) push(&s, g->lo + o);
+            const int id = ppc_decode(w);
+            uint32_t t;
+            code = id != I_bad && ends(w, id) && (!target(w, g->lo + o, id, &t) || region_of(r, t) >= 0);
+        }
     }
     while (s.n) {
         uint32_t a = s.a[--s.n];
@@ -91,7 +111,7 @@ static void follow(Rec *r)                     /* code without a traceback table
             uint32_t t;
             if (id == I_bad || !op) break;
             *mark(r, a) |= 2;
-            if (target(op, a, id, &t)) push(&s, t);
+            if (target(op, a, id, &t)) { push(&s, t); if (op & 1) *mark(r, t) |= 16; }
             if (ends(op, id)) { if (id == I_bcctr) push(&s, a + 4); break; }              /* the cases of a switch lie behind its jump */
             a += 4;
         }
@@ -102,7 +122,7 @@ static void follow(Rec *r)                     /* code without a traceback table
         for (uint32_t o = 0; o < g->size; ) {
             if (!(r->mark[k][o >> 2] & 2)) { o += 4; continue; }
             const uint32_t b = o;
-            while (o < g->size && r->mark[k][o >> 2] & 2 && o - b < 0x4000) o += 4;
+            do o += 4; while (o < g->size && r->mark[k][o >> 2] & 2 && !(r->mark[k][o >> 2] & 16) && o - b < 0x4000);
             add_fn(r, g->lo + b, g->lo + o);
         }
     }
@@ -316,6 +336,7 @@ int recompile(const RecCpu *cpu, const char *dir, int files, int *instructions)
     FILE *o = fopen(path, "w");
     if (!o) return -1;
     fputs("/* written by the recompiler: do not edit, do not distribute */\n#include \"ppc.h\"\n", o);
+    if (cpu->game) fprintf(o, "const char rec_game[] = \"%s\";\n", cpu->game);
     for (int i = 0; i < r.nfn; i++) fprintf(o, "uint32_t f_%s_%08x(Cpu *, uint32_t);\n", cpu->name, r.fn[i].lo);
     for (int i = 0; i < r.nfn; i++) { fprintf(o, "static const uint32_t e_%d[] = {", i); for (uint32_t a = r.fn[i].lo; a < r.fn[i].end; a += 4) if (entry(&r, a)) fprintf(o, "0x%xu,", a); fputs("};\n", o); }
     fprintf(o, "const RecFunc rec_%s[] = {\n", cpu->name);

@@ -55,6 +55,12 @@ static void keys(uint32_t frame)              /* COBRA_KEYS=100-110:test,300-320
         char *q = strchr(n, '='); const int v = q ? atoi(q + 1) : 1; if (q) *q = 0;
         const struct { const char *n; bool *b; uint16_t *w; } t[] = { { "start", &inputs.start }, { "view", &inputs.view }, { "coin", &inputs.coin }, { "service", &inputs.service }, { "test", &inputs.test }, { "gl", &inputs.gear_left }, { "gr", &inputs.gear_right },
             { "gu", &inputs.gear_up }, { "gd", &inputs.gear_down }, { "wheel", 0, &inputs.wheel }, { "gas", 0, &inputs.gas }, { "brake", 0, &inputs.brake }, { "hand", 0, &inputs.handbrake }, { "clutch", 0, &inputs.clutch } };
+        if (n[0] == '1' || n[0] == '2') {      /* 1up, 1down, 1left, 1right, 1a..1f, 1start, 1service; 2... */
+            Pad *pad = &inputs.pad[n[0] - '1'];
+            const struct { const char *n; bool *b; } u[] = { { "up", &pad->up }, { "down", &pad->down }, { "left", &pad->left }, { "right", &pad->right }, { "start", &pad->start }, { "service", &pad->service },
+                { "a", &pad->button[0] }, { "b", &pad->button[1] }, { "c", &pad->button[2] }, { "d", &pad->button[3] }, { "e", &pad->button[4] }, { "f", &pad->button[5] } };
+            for (unsigned i = 0; i < sizeof u / sizeof *u; i++) if (!strcmp(u[i].n, n + 1)) *u[i].b = true;
+        }
         for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(t[i].n, n)) { if (t[i].b) *t[i].b = v; else *t[i].w = (uint16_t)v; }
     }
 }
