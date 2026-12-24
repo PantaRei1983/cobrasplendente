@@ -1,0 +1,70 @@
+/* headless.c -- runs the board without a window, for tests: headless ROM_DIR DISK FRAMES [picture every N frames] [output prefix] */
+#include "board.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+static void picture(const char *name)
+{
+    static uint32_t p[512 * 400];
+    memset(p, 0, sizeof p);
+    psac_draw(p, 512, 512, 400, false);
+    for (int y = 0; y < 400; y++) for (int x = 0; x < 512; x++) if (gfx_front[y * 1024 + x] & 0xffffff) p[y * 512 + x] = gfx_front[y * 1024 + x];
+    psac_draw(p, 512, 512, 400, true);
+    FILE *f = fopen(name, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n512 400\n255\n");
+    for (int i = 0; i < 512 * 400; i++) { fputc(p[i] >> 16 & 255, f); fputc(p[i] >> 8 & 255, f); fputc(p[i] & 255, f); }
+    fclose(f);
+}
+void board_dac(uint32_t s) { (void)s; }
+
+static void dump(void)                         /* COBRA_RAM=prefix: the memories at the end, for inspection */
+{
+    const char *p = getenv("COBRA_RAM");
+    if (!p) return;
+    const struct { const char *n; const void *d; size_t s; } m[] = { { "main", main_ram, sizeof main_ram }, { "sub", sub_ram, sizeof sub_ram }, { "gfx0", gfx_ram0, sizeof gfx_ram0 }, { "gfx1", gfx_ram1, sizeof gfx_ram1 } };
+    for (int i = 0; i < 4; i++) { char n[512]; snprintf(n, sizeof n, "%s_%s.bin", p, m[i].n); FILE *f = fopen(n, "wb"); if (f) { fwrite(m[i].d, 1, m[i].s, f); fclose(f); } }
+}
+
+static void keys(uint32_t frame)              /* COBRA_KEYS=100-110:test,300-320:start,...  analog: 400-900:gas=1023 */
+{
+    static char *e; static bool got;
+    if (!got) { got = true; e = getenv("COBRA_KEYS"); }
+    const uint16_t wheel = 0x200;
+    memset(&inputs, 0, sizeof inputs); inputs.wheel = wheel;
+    for (const char *p = e; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : NULL) {
+        unsigned a, b; char n[32] = "";
+        if (sscanf(p, "%u-%u:%31[^,]", &a, &b, n) != 3 || frame < a || frame > b) continue;
+        char *q = strchr(n, '='); const int v = q ? atoi(q + 1) : 1; if (q) *q = 0;
+        const struct { const char *n; bool *b; uint16_t *w; } t[] = { { "start", &inputs.start }, { "view", &inputs.view }, { "coin", &inputs.coin }, { "service", &inputs.service }, { "test", &inputs.test }, { "gl", &inputs.gear_left }, { "gr", &inputs.gear_right },
+            { "gu", &inputs.gear_up }, { "gd", &inputs.gear_down }, { "wheel", 0, &inputs.wheel }, { "gas", 0, &inputs.gas }, { "brake", 0, &inputs.brake }, { "hand", 0, &inputs.handbrake }, { "clutch", 0, &inputs.clutch } };
+        for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(t[i].n, n)) { if (t[i].b) *t[i].b = v; else *t[i].w = (uint16_t)v; }
+    }
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 4) { fprintf(stderr, "headless ROM_DIR DISK FRAMES [N] [prefix]\n"); return 2; }
+    const int frames = atoi(argv[3]), every = argc > 4 ? atoi(argv[4]) : 0;
+    const char *prefix = argc > 5 ? argv[5] : "shot";
+    inputs.wheel = 0x200;
+    ppc_fatal = dump;
+    if (!board_init(argv[1], argv[2])) return 1;
+    board_nvram(getenv("COBRA_NVRAM"), false);
+    const clock_t t = clock();
+    for (int i = 1; i <= frames; i++) {
+        keys(i);
+        board_frame();
+        if (every && i % every == 0) {
+            char n[512];
+            snprintf(n, sizeof n, "%s_%05d.ppm", prefix, i);
+            picture(n);
+            fprintf(stderr, "frame %d: %u swaps, %u triangles; main %08x sub %08x gfx %08x; %.1f fps\n", i, gfx_frames, gfx_tris, cpu_main.pc, cpu_sub.pc, cpu_gfx.pc, i / ((double)(clock() - t) / CLOCKS_PER_SEC));
+        }
+    }
+    if (getenv("COBRA_DUMP")) { ppc_dump(&cpu_main); ppc_dump(&cpu_sub); ppc_dump(&cpu_gfx); }
+    dump();
+    board_nvram(getenv("COBRA_NVRAM"), true);
+    return 0;
+}

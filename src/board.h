@@ -1,0 +1,57 @@
+/* board.h -- the Cobra board: three CPUs, their shared memory and FIFOs, disk, sound, LAN board (tilemaps, switches, wheel). */
+#ifndef BOARD_H
+#define BOARD_H
+#include "ppc.h"
+
+typedef struct {                               /* 1 = pressed; analog values 0..0x3ff */
+    bool start, view, coin, service, test, gear_left, gear_right, gear_up, gear_down;
+    uint16_t wheel, gas, brake, handbrake, clutch;
+} Inputs;
+
+extern Cpu cpu_main, cpu_sub, cpu_gfx;
+extern Inputs inputs;
+extern uint8_t main_ram[0x800000], sub_ram[0x400000], gfx_ram0[0x400000], gfx_ram1[0x400000];
+extern uint8_t rom_main[0x80000], rom_sub[0x80000], rom_gfx[0x80000];
+extern bool board_vblank;
+extern int64_t board_ticks;                    /* 800 MHz */
+extern uint32_t board_frames;
+
+bool board_init(const char *rom_dir, const char *disk);
+void board_reset(void);
+void board_nvram(const char *file, bool save);  /* the battery-backed memory */
+void board_frame(void);                        /* runs to the start of the next vblank */
+void board_dac(uint32_t sample);               /* 16-bit left, right */
+void board_jvs(uint8_t b);
+void board_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* p403.c */
+void p403_reset(Cpu *c);
+void p403_tick(Cpu *c);
+void p403_irq(Cpu *c, uint32_t mask, bool on);
+uint8_t p403_spu_r(Cpu *c, int reg);
+void p403_spu_w(Cpu *c, int reg, uint8_t v);
+
+/* ata.c */
+bool ata_open(const char *image);
+void ata_reset(void);
+uint32_t ata_r(int cs, int reg, int size);     /* reg 0: 16-bit data in disk byte order */
+void ata_w(int cs, int reg, uint32_t v, int size);
+void ata_tick(int64_t now);
+void board_ata_irq(bool on);
+
+/* gfx.c */
+void gfx_reset(void);
+void gfx_fifo_push(const uint32_t *w, int n, int fifo);      /* what the graphics CPU stores to the chip's window, 8 words at a time */
+uint64_t gfx_status_r(uint32_t pa, int size);
+void gfx_status_w(uint32_t pa, uint64_t v, int size);
+void gfx_request(uint64_t v);
+uint32_t gfx_out_r(void);
+extern uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024];
+extern uint32_t gfx_frames, gfx_tris;
+
+/* psac.c: K001604 tilemaps on the LAN board */
+uint32_t psac_r(uint32_t a, int size);
+void psac_w(uint32_t a, uint32_t v, int size);
+void psac_reset(void);
+void psac_draw(uint32_t *dst, int pitch, int w, int h, bool front);
+#endif

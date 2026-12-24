@@ -1,0 +1,15 @@
+# nothing taken from the game goes into the repository: ROMs, disk images, generated C, executables
+/build/
+/roms/
+/game/
+/cache/
+/tools/
+*.chd
+*.img
+*.zip
+*.exe
+*.o
+*.obj
+*.ppm
+*.bin
+*.nv
