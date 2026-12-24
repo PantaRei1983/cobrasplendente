@@ -30,3 +30,13 @@ an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd` in `roms
 ## Licence
 
 MIT. Parts derive from MAME (BSD-3-Clause): see `THIRD_PARTY.md`.
+
+## Timing
+
+- The graphics program shows a picture as soon as it is drawn if the vertical blank has not ended, else at the next one. The blank is therefore short here
+  (5 % of a frame, as on a monitor), so that every picture appears at the start of a frame.
+- One emulated cycle runs one instruction. The 603 and the 604 did better than that, so they get 2 and 3 times the cycles (the time base is unchanged);
+  with less, busy scenes lose pictures. `COBRA_SPEED=main,gfx` tries other values.
+- The machine runs at 60 Hz. The game's own race clock counts exactly 1/56 s per frame, whatever the refresh rate, so the cabinet's monitor probably ran
+  at about 56 Hz: at 60 the game is some 7 % faster than it was there. The monitor's real rate has not been measured.
+- `racingjam.log` gets a `[PACE]` line every 1800 frames: time between frames, late ones, computing time, frames without a new picture.

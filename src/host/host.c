@@ -185,6 +185,25 @@ static void frame(void)                        /* one 60th of a second of the ma
     if (!booting) eng_audio_push(&s[0][0], n);
 }
 
+/* what the display got, every 30 seconds in the log: the time between two frames, how long the machine took to compute one, how many brought no new picture */
+static uint64_t pace_last; static double pace_sum, pace_worst, pace_work, pace_work_max; static unsigned pace_n, pace_late, pace_old;
+static void pace_reset(void) { pace_last = 0; }
+static void pace(double work, bool fresh)
+{
+    const uint64_t now = SDL_GetPerformanceCounter();
+    const double ms = 1000.0 / (double)SDL_GetPerformanceFrequency();
+    if (pace_last) {
+        const double d = (double)(now - pace_last) * ms;
+        pace_n++; pace_sum += d; if (d > pace_worst) pace_worst = d; if (d > 25) pace_late++;
+        pace_work += work; if (work > pace_work_max) pace_work_max = work;
+        pace_old += !fresh;
+    }
+    pace_last = now;
+    if (pace_n < 1800) return;
+    fprintf(stderr, "[PACE] %u frames, %.2f ms each, %u late (worst %.1f ms); computing %.1f ms, at most %.1f; %u without a new picture\n", pace_n, pace_sum / pace_n, pace_late, pace_worst, pace_work / pace_n, pace_work_max, pace_old);
+    pace_sum = pace_worst = pace_work = pace_work_max = 0; pace_n = pace_late = pace_old = 0;
+}
+
 static bool saved_nv(void) { FILE *f = file_open(nv_file, "rb"); if (f) fclose(f); return f != NULL; }
 
 /* The very first start: the machine finds its settings memory empty, and asks twice for its Test switch to fill it. This does it, and switches it off
@@ -287,15 +306,17 @@ int main(int argc, char **argv)
     board_nvram(nv_file, false);
     booting = fast_start;
     eng_vsync_resync(&vs);
+    SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);                       /* one thread does it all and sleeps most of the time: other programs should not delay it */
 
     while (frames_left) {
         if (!pump()) break;
         const int cursor = !g_eng_disp.winmode || eng_ui_is_open() ? SDL_ENABLE : SDL_DISABLE;
         if (SDL_ShowCursor(SDL_QUERY) != cursor) SDL_ShowCursor(cursor);
-        if (paused || eng_ui_is_open()) { present(); if (!vs.vsync) SDL_Delay(12); eng_vsync_resync(&vs); continue; }
+        if (paused || eng_ui_is_open()) { present(); if (!vs.vsync) SDL_Delay(12); eng_vsync_resync(&vs); pace_reset(); continue; }
         size_now();
         rgl_filter = g_eng_disp.tex_filter;
-        const uint32_t t0 = SDL_GetTicks();
+        const uint32_t t0 = SDL_GetTicks(), pictures = gfx_frames;
+        const uint64_t w0 = SDL_GetPerformanceCounter();
         do {                                   /* starting up: as many frames as fit between two pictures */
             input_update(); coins();
             if (test_keys) { input_neutral(); script(board_frames); }
@@ -303,10 +324,11 @@ int main(int argc, char **argv)
             if (booting && gfx_frames >= 45) { booting = false; fprintf(stderr, "[HOST] started: machine frame %u\n", board_frames); }
             if (frames_left > 0) frames_left--;
         } while (booting && frames_left && SDL_GetTicks() - t0 < 14);
+        const double work = (double)(SDL_GetPerformanceCounter() - w0) * 1000 / (double)SDL_GetPerformanceFrequency();
         if (booting) eng_ui_set_hint("Starting the machine...", 2);
         eng_vsync_want(&vs, g_eng_disp.fps);
         if (eng_vsync_show(&vs)) present();
-        if (!booting) eng_vsync_after_frame(&vs, win); else eng_vsync_resync(&vs);
+        if (!booting) { eng_vsync_after_frame(&vs, win); pace(work, gfx_frames != pictures); } else eng_vsync_resync(&vs);
         if (board_frames % 1800 == 0) board_nvram(nv_file, true);
     }
 end:

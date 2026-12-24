@@ -18,8 +18,13 @@ uint8_t rom_main[0x80000], rom_sub[0x80000], rom_gfx[0x80000];
 bool board_vblank;
 int64_t board_ticks;
 uint32_t board_frames;
+/* The 603 and the 604 finish more than one instruction per cycle; here one cycle is one instruction, so they get more cycles than the 100 MHz of
+ * their clocks (the time base runs as it should). With one per cycle busy scenes take longer than a 60th of a second to draw and pictures are lost */
+int board_main_x = 2, board_gfx_x = 3;
 
 #define TICKS 800000000ll                      /* master clock: 8 ticks per main / graphics cycle, 25 per sub cycle */
+#define VBLANK_PERCENT 5                       /* of a 60th: some 20 lines of 420. The programs show a picture at once when this has not ended yet, else at the next one, so a long
+                                                * one (MAME's is 61 %, from a screen size that is only a placeholder) makes pictures come early or a frame late */
 #define SLICE 14400                            /* 18 us: the CPUs take turns */
 enum { INT_M2S = 1, INT_S2M = 2, INT_VBLANK = 4, INT_FRAME = 8 };
 enum { MAILBOX = 0x3f7ffc };                   /* in the graphics board's second RAM bank */
@@ -361,10 +366,12 @@ static void nvram_default(void)
 
 void board_nvram(const char *file, bool save)
 {
+    static uint8_t kept[sizeof nvram]; static bool have;                      /* what the file holds: it is only written when that changes */
+    if (save && have && !memcmp(kept, nvram, sizeof nvram)) return;
     FILE *f = file ? fopen(file, save ? "wb" : "rb") : NULL;
     if (!f) return;
-    if (save) fwrite(nvram, 1, sizeof nvram, f);
-    else { static uint8_t t[sizeof nvram]; if (fread(t, 1, sizeof t, f) == sizeof t) memcpy(nvram, t, sizeof t); }
+    if (save) { have = fwrite(nvram, 1, sizeof nvram, f) == sizeof nvram; memcpy(kept, nvram, sizeof kept); }
+    else { static uint8_t t[sizeof nvram]; if (fread(t, 1, sizeof t, f) == sizeof t) { memcpy(nvram, t, sizeof t); memcpy(kept, t, sizeof t); have = true; } }
     fclose(f);
 }
 
@@ -379,11 +386,13 @@ bool board_init(const char *roms, const char *disk)
     for (int i = 0; i < COUNT(patch_rom_sub); i++) rom_patch(rom_sub, patch_rom_sub[i], 0x60000);
     for (int i = 0; i < COUNT(patch_rom_gfx); i++) rom_patch(rom_gfx, patch_rom_gfx[i], 0);
     nvram_default();
-    ppc_init(&cpu_main, "main", CPU_603, 100000000, 6);
-    ppc_init(&cpu_gfx, "gfx", CPU_604, 100000000, 6);
+    if (getenv("COBRA_SPEED")) sscanf(getenv("COBRA_SPEED"), "%d,%d", &board_main_x, &board_gfx_x);
+    ppc_init(&cpu_main, "main", CPU_603, 100000000u * board_main_x, 6 * board_main_x);
+    ppc_init(&cpu_gfx, "gfx", CPU_604, 100000000u * board_gfx_x, 6 * board_gfx_x);
     ppc_init(&cpu_sub, "sub", CPU_403, 32000000, 1);
     cpu_main.io_r = main_io_r; cpu_main.io_w = main_io_w; cpu_main.dcbst = main_dcbst;
     cpu_sub.io_r = sub_io_r; cpu_sub.io_w = sub_io_w;
+    cpu_gfx.still = 0xffff0000u;               /* the status with the vblank bits, which it waits for before showing a picture */
     cpu_gfx.io_r = gfx_io_r; cpu_gfx.io_w = gfx_io_w; cpu_gfx.dcbst = gfx_dcbst;
     ppc_map(&cpu_main, 0, sizeof main_ram, main_ram, true);
     ppc_map(&cpu_main, 0x07c00000u, 0x400000, main_ram + 0x400000, true);
@@ -427,13 +436,13 @@ void board_reset(void)                         /* the power switch */
 static void slice(int64_t until)
 {
     /* a stopped main CPU only lets time go by, and wakes up as soon as the reason is over */
-    if (main_stall > board_ticks) { const int64_t w = main_stall < until ? main_stall : until; const int64_t n = w / 8 - cpu_main.t0; if (n > 0) cpu_main.t0 += n; }
-    const int64_t m = until / 8 - cpu_main.t0;
+    if (main_stall > board_ticks) { const int64_t w = main_stall < until ? main_stall : until; const int64_t n = w * board_main_x / 8 - cpu_main.t0; if (n > 0) cpu_main.t0 += n; }
+    const int64_t m = until * board_main_x / 8 - cpu_main.t0;
     if (m > 0) ppc_run(&cpu_main, (int32_t)m);
     p403_tick(&cpu_sub);
     const int64_t s = until / 25 - cpu_sub.t0;
     if (s > 0) ppc_run(&cpu_sub, (int32_t)s);
-    const int64_t g = until / 8 - cpu_gfx.t0;
+    const int64_t g = until * board_gfx_x / 8 - cpu_gfx.t0;
     if (g > 0) ppc_run(&cpu_gfx, (int32_t)g);
     board_ticks = until;
     ata_tick(until);
@@ -450,7 +459,7 @@ void board_frame(void)
         if (until >= next_vblank) break;
     }
     board_vblank = true;
-    vblank_end = next_vblank + TICKS / 60 * 624 / 1024;
+    vblank_end = next_vblank + TICKS / 60 * VBLANK_PERCENT / 100;
     next_vblank = TICKS * (board_frames + 2) / 60;
     board_frames++;
     sub_int &= ~0x20;

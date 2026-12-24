@@ -72,8 +72,15 @@ int main(int argc, char **argv)
     const clock_t t = clock();
     for (int i = 1; i <= frames; i++) {
         keys(i);
+        const uint32_t swaps = gfx_frames, tris = gfx_tris;
+        const uint64_t was[3] = { cpu_main.n_int, cpu_sub.n_int, cpu_gfx.n_int };
+        struct timespec a, b; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &a);
         board_frame();
         wave();
+        if (getenv("COBRA_PACE")) {                        /* this 60th: new pictures, triangles, time it took here, interpreted instructions */
+            clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &b);
+            printf("%d %u %u %.2f %u %u %u\n", i, gfx_frames - swaps, gfx_tris - tris, (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6, (unsigned)(cpu_main.n_int - was[0]), (unsigned)(cpu_sub.n_int - was[1]), (unsigned)(cpu_gfx.n_int - was[2]));
+        }
         if (every && i % every == 0) {
             char n[512];
             snprintf(n, sizeof n, "%s_%05d.ppm", prefix, i);

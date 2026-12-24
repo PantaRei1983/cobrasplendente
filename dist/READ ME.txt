@@ -10,6 +10,8 @@ card with OpenGL 3, about 1 GB free while the game is built.
    programs and compiles them: a few minutes. At the end it asks whether to delete the temporary files.
 4. Press Play. From then on RacingJamDX.exe can be started by itself; it reads the two files where they are, so keep them.
 
+A NEW VERSION: unpack it over the old folder, start cobrasplendente.exe and press "Update the game".
+
 The very first start fills the machine's settings memory and takes a little longer.
 
 KEYS (all of them can be changed: Esc, Controls)
@@ -22,6 +24,6 @@ GAMEPAD
 WHEEL, PEDALS, SHIFTER
   Esc, Controls, "Set up controls for: Gamepad / wheel": choose a row, press Enter and move the wheel or pedal.
 
-Something wrong? racingjam.log beside the game says what happened.
+Something wrong? racingjam.log beside the game says what happened; its [PACE] lines say how regular the pictures were.
 
 Nothing of the game is in this package. Licences: the licenses folder.

@@ -67,6 +67,7 @@ struct Cpu {
     uint32_t fetch_tag; const uint8_t *fetch_ptr; /* the interpreter's code page */
     uint64_t n_int, n_rec;                       /* instructions run by the interpreter / recompiled (statistics) */
     uint32_t trace_pc[64]; unsigned trace_n;
+    uint32_t still;                              /* eight bytes of registers which only change between slices and may be read any number of times (0 = none) */
 };
 
 /* a recompiled function: its code, where it lies, the entries it can be called at */
@@ -93,6 +94,9 @@ AINL void ST8(Cpu *c, uint32_t a, uint32_t v)  { uint8_t *p = c->wr[a >> 16]; if
 AINL void ST16(Cpu *c, uint32_t a, uint32_t v) { uint8_t *p = c->wr[a >> 16]; if (LIKELY(p && (a & 0xffff) <= 0xfffe)) pbe16(p + (a & 0xffff), (uint16_t)v); else ppc_slow_w(c, a, (uint16_t)v, 2); }
 AINL void ST32(Cpu *c, uint32_t a, uint32_t v) { uint8_t *p = c->wr[a >> 16]; if (LIKELY(p && (a & 0xffff) <= 0xfffc)) pbe32(p + (a & 0xffff), v); else ppc_slow_w(c, a, v, 4); }
 AINL void ST64(Cpu *c, uint32_t a, uint64_t v) { uint8_t *p = c->wr[a >> 16]; if (LIKELY(p && (a & 0xffff) <= 0xfff8)) pbe64(p + (a & 0xffff), v); else ppc_slow_w(c, a, v, 8); }
+
+/* can polling here be cut short? What this address holds stays as it is until the end of the slice */
+AINL bool ppc_still(const Cpu *c, uint32_t a) { return c->rd[a >> 16] || (c->still && (a & ~7u) == c->still); }
 
 AINL double bits_d(uint64_t b) { double d; memcpy(&d, &b, 8); return d; }
 AINL uint64_t d_bits(double d) { uint64_t b; memcpy(&b, &d, 8); return b; }

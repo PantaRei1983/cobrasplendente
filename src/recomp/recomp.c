@@ -195,7 +195,7 @@ static void save_load(FILE *o, const Uses *u, bool save)
 static void go(FILE *o, const Fn *f, uint32_t t) { if (t >= f->lo && t < f->end) fprintf(o, "goto L_%08x;", t); else fprintf(o, "{ np = 0x%08xu; goto out; }", t); }
 
 /* A loop of one block that only reads memory and compares spins until another CPU or an interrupt changes something, and neither can within this
- * slice: the rest of the slice is given up. Only for real memory: reading a register can matter. */
+ * slice: the rest of the slice is given up. Only for real memory and Cpu.still: reading another register can matter. */
 static bool idle_loop(const Rec *r, uint32_t head, uint32_t end, char *cond, size_t n)
 {
     uint32_t written = 0, bases = 0;
@@ -205,8 +205,8 @@ static bool idle_loop(const Rec *r, uint32_t head, uint32_t end, char *cond, siz
         char t[96] = "";
         switch (ppc_decode(op)) {
         case I_nop: case I_cmpwi: case I_cmplwi: case I_cmpw: case I_cmplw: break;
-        case I_lwz: case I_lbz: case I_lhz: case I_lha: snprintf(t, sizeof t, " && c->rd[(%s + %du) >> 16]", ra ? "g->r[%u]" : "0u", (int)(int16_t)op); { char u[96]; snprintf(u, sizeof u, t, ra); strcpy(t, u); } bases |= ra ? 1u << ra : 0; written |= 1u << d; break;
-        case I_lwzx: case I_lbzx: case I_lhzx: if (ra) snprintf(t, sizeof t, " && c->rd[(g->r[%u] + g->r[%u]) >> 16]", ra, rb); else snprintf(t, sizeof t, " && c->rd[g->r[%u] >> 16]", rb); bases |= (ra ? 1u << ra : 0) | 1u << rb; written |= 1u << d; break;
+        case I_lwz: case I_lbz: case I_lhz: case I_lha: snprintf(t, sizeof t, " && ppc_still(c, %s + %du)", ra ? "g->r[%u]" : "0u", (int)(int16_t)op); { char u[96]; snprintf(u, sizeof u, t, ra); strcpy(t, u); } bases |= ra ? 1u << ra : 0; written |= 1u << d; break;
+        case I_lwzx: case I_lbzx: case I_lhzx: if (ra) snprintf(t, sizeof t, " && ppc_still(c, g->r[%u] + g->r[%u])", ra, rb); else snprintf(t, sizeof t, " && ppc_still(c, g->r[%u])", rb); bases |= (ra ? 1u << ra : 0) | 1u << rb; written |= 1u << d; break;
         case I_andi: case I_rlwinm: case I_extsb: case I_extsh: written |= 1u << ra; break;
         case I_mtcrf: break;
         default: return false;
