@@ -177,7 +177,7 @@ void eng_disp_load(const char *cfg_path, int scale, bool fullscreen)
 {
     eng_cfg_load(cfg_path);
     eng_display_t *d = &g_eng_disp;
-    d->wide = eng_cfg_int("widescreen", 0) != 0 && !g_eng_disp_no_wide;
+    d->wide = eng_cfg_int("widescreen", 1) != 0 && !g_eng_disp_no_wide;
     d->winmode = eng_cfg_int("window_mode", eng_cfg_int("fullscreen", 0) ? 1 : 0);
     if (d->winmode < 0 || d->winmode > 2) d->winmode = 0;
     d->scale = eng_cfg_int("window_scale", 2);

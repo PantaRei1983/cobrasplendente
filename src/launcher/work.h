@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define GAME_EXE "RacingJamDX.exe"
-#define VERSION "0.7"                          /* a game built by another version is offered to be built again */
+#define VERSION "0.8"                          /* a game built by another version is offered to be built again */
 
 enum { S_FILES, S_TOOLS, S_TRANSLATE, S_COMPILE, S_LINK, S_COUNT };
 typedef struct {

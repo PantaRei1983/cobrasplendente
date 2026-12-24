@@ -34,7 +34,7 @@ THE CAR SLIDES WITH A GAMEPAD OR THE KEYS?
   against a slide.
 
 WIDESCREEN
-  Esc, Display, Widescreen: more of the scene at the sides, nothing stretched. The select screens stay 4:3 in the middle. Where the
+  On from the start: more of the scene at the sides, nothing stretched. Esc, Display, Widescreen turns it off. The select screens stay 4:3 in the middle. Where the
   time, the map and the dials go: Esc, Machine.
 
 SPEED

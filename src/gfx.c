@@ -96,11 +96,12 @@ static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
                 const int u = (int)iu, v = (int)iv, lu = (int)((tu - iu) * 255), lv = (int)((tv - iv) * 255);
                 const uint32_t t = mix(mix(texel(d->address, u, v, tw, th, fmt), texel(d->address, u + 1, v, tw, th, fmt), lu),
                                        mix(texel(d->address, u, v + 1, tw, th, fmt), texel(d->address, u + 1, v + 1, tw, th, fmt), lu), lv);
-                al = t >> 24;
-                if (al == 0 && d->alpha_test) continue;
+                if (t >> 24 == 0 && d->alpha_test) continue;
+                if (!d->fog) al = (int)(t >> 24) * (al + 1) >> 8;
                 r = (int)(t >> 16 & 255) * r >> 8; gg = (int)(t >> 8 & 255) * gg >> 8; bb = (int)(t & 255) * bb >> 8;
             }
-            if (fsc != 1 || fdc) {
+            if (d->fog) { r = (r * al + (int)(d->fog >> 16 & 255) * (255 - al)) / 255; gg = (gg * al + (int)(d->fog >> 8 & 255) * (255 - al)) / 255; bb = (bb * al + (int)(d->fog & 255) * (255 - al)) / 255; }
+            else if (fsc != 1 || fdc) {
                 const uint32_t o = fb[x];
                 const int or = o >> 16 & 255, og = o >> 8 & 255, ob = o & 255;
                 const int nr = (r * factor(fsc, al, r, or) >> 8) + (or * factor(fdc, al, r, or) >> 8), ng = (gg * factor(fsc, al, gg, og) >> 8) + (og * factor(fdc, al, gg, og) >> 8), nb = (bb * factor(fsc, al, bb, ob) >> 8) + (ob * factor(fdc, al, bb, ob) >> 8);
@@ -193,6 +194,7 @@ static void draw(void)
     }
     const int t = G(0x400f4) >> 29;
     Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .textured = word2 >> 21 & 1 };
+    if (d.blend & 0x08000000) { d.fog = 0xff000000u | (G(0x80040) >> 7 & 0xff) << 16 | (G(0x80044) >> 7 & 0xff) << 8 | (G(0x80048) >> 7 & 0xff); d.blend = 0x00100000; }       /* the sky and what lies far behind */
     d.depth_write = d.zmode != 7 && (G(0x80120) & 0xffff);
     const int kind = word1 >> 24 & 15;
     gfx_tris += kind == 0 && n > 2 ? n - 2 : 0;

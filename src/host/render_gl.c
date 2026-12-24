@@ -28,10 +28,10 @@ static const char *const vs_text =
     "#version 130\n"
     "in vec3 pos; in vec3 uvw; in vec4 col; out vec3 tc; out vec4 c; out float iz; uniform vec2 screen;\n"
     "void main() { gl_Position = vec4(pos.x / screen.x * 2.0 - 1.0, 1.0 - pos.y / screen.y * 2.0, 0.0, 1.0); tc = uvw; c = col; iz = pos.z; }\n";
-/* tex: width, height, address in texels, format; mode: textured, alpha test, samples along the footprint */
+/* tex: width, height, address in texels, format; mode: textured, alpha test, samples along the footprint, fog */
 static const char *const fs_text =
     "#version 130\n"
-    "uniform usampler2D mem; uniform ivec4 tex; uniform ivec4 mode; in vec3 tc; in vec4 c; in float iz; out vec4 o;\n"
+    "uniform usampler2D mem; uniform ivec4 tex; uniform ivec4 mode; uniform vec4 fog; in vec3 tc; in vec4 c; in float iz; out vec4 o;\n"
     "vec4 texel(int u, int v) {\n"
     "  int a = (tex.z + (v & (tex.y - 1)) * tex.x + (u & (tex.x - 1))) & 0x1fffff;\n"
     "  int t = int(texelFetch(mem, ivec2(a & 2047, a >> 11), 0).r);\n"
@@ -56,8 +56,9 @@ static const char *const fs_text =
     "      t /= float(nx * ny);\n"
     "    } else t = bil(p);\n"
     "    if (mode.y != 0 && t.a < 0.004) discard;\n"
-    "    k = vec4(t.rgb * k.rgb, t.a);\n"
+    "    k *= t;\n"
     "  }\n"
+    "  if (mode.w != 0) k = vec4(mix(fog.rgb, k.rgb, clamp(c.a, 0.0, 1.0)), 1.0);\n"
     "  o = k; gl_FragDepth = iz / (1.0 + iz);\n"
     "}\n";
 /* a finished layer over the picture; enlarged, its pixels keep their shape with edges one screen pixel wide */
@@ -70,7 +71,7 @@ static const char *const fs_flat =
 int rgl_filter, rgl_drawcalls, rgl_lines = 384;
 #define BELOW (ch - (int)(ch * (int64_t)rgl_lines / 400))        /* of the picture's own lines, those under the last one shown */
 static GLuint prog, flat, memtex, layer_tex, fbo[3], color[3], depth;    /* 0 back, 1 front (two buffers that change places), 2 the finished picture */
-static GLint u_screen, u_tex, u_mode, u_flat_screen, u_part, u_rows;
+static GLint u_screen, u_tex, u_mode, u_fog, u_flat_screen, u_part, u_rows;
 static int cw, ch, want_w = 512, want_h = 400, back;
 static bool front_valid;
 static uint32_t dirty_lo = 0, dirty_hi = 0x100000;
@@ -154,7 +155,8 @@ static void flush(void)
     glDepthFunc(d->zmode == 7 ? GL_ALWAYS : GL_GEQUAL);
     glDepthMask(d->depth_write);
     pUniform4i(u_tex, 1 << (d->format >> 28), 1 << (d->format >> 24 & 15), (int)(d->address << 1 & 0x1fffff), d->format >> 2 & 7);
-    pUniform4i(u_mode, d->textured, d->alpha_test, rgl_filter && d->zmode != 7, 0);
+    pUniform4i(u_mode, d->textured, d->alpha_test, rgl_filter && d->zmode != 7, d->fog != 0);
+    if (d->fog) pUniform4f(u_fog, (d->fog >> 16 & 255) / 255.0f, (d->fog >> 8 & 255) / 255.0f, (d->fog & 255) / 255.0f, 1);
     pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->c);
     glDrawArrays(cur_line ? GL_LINES : GL_TRIANGLES, 0, nv);
     rgl_drawcalls++;
@@ -167,7 +169,7 @@ static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
 {
     const bool line = kind != 0;
     Draw k = *d;
-    if (line) { k.textured = false; k.blend = 0x00100000; k.depth_write = false; k.zmode = 7; }
+    if (line) { k.textured = false; k.blend = 0x00100000; k.depth_write = false; k.zmode = 7; k.fog = 0; }
     if (!k.textured) { k.format = k.address = 0; k.alpha_test = false; }
     if (!have || line != cur_line || memcmp(&k, &cur, sizeof k) || nv + 3 * n + 4 > MAXV) { flush(); cur = k; cur_line = line; have = true; }
     if (kind == 0) for (int i = 2; i < n; i++) { add(&v[i - 2]); add(&v[i - 1]); add(&v[i]); }
@@ -220,7 +222,7 @@ bool rgl_init(void)
     vb = malloc(MAXV * sizeof *vb);
     prog = program(vs_text, fs_text); flat = program(vs_flat, fs_flat);
     if (!vb || !prog || !flat) return false;
-    u_screen = pGetUniformLocation(prog, "screen"); u_tex = pGetUniformLocation(prog, "tex"); u_mode = pGetUniformLocation(prog, "mode"); u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
+    u_screen = pGetUniformLocation(prog, "screen"); u_tex = pGetUniformLocation(prog, "tex"); u_mode = pGetUniformLocation(prog, "mode"); u_fog = pGetUniformLocation(prog, "fog"); u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
     pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "mem"), 0); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
     memtex = texture(R16UI, 2048, 1024, RED_INT, GL_UNSIGNED_SHORT, GL_NEAREST);
     layer_tex = texture(GL_RGBA8, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);

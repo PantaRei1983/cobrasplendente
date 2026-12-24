@@ -4,9 +4,10 @@
 #include "board.h"
 
 typedef struct { float x, y, z, w, u, v, r, g, b, a; } Vtx;    /* x, y on the 512x400 screen; z = 1 / distance; u, v over w (0..1 = the texture once); colours 0..255 */
-typedef struct { bool alpha_test, depth_write, textured; uint32_t zmode, blend, format, address; } Draw;
+typedef struct { bool alpha_test, depth_write, textured; uint32_t zmode, blend, format, address, fog; } Draw;
 /* format: bits 28-31 / 24-27 the texture's width / height (1 << n), 2-4 the texel format (6 = 4444, else 5551); address: in 32-bit words of gfx_tex.
- * blend: source factor in bits 20-23, destination in 12-15 (0 = not set: the alpha of textures). zmode 7 always passes; the others nearer or equal */
+ * blend: source factor in bits 20-23, destination in 12-15 (0 = not set: the alpha of textures); the alpha is the
+ * texture's times the vertex's. fog: 0 or 0xff000000 | RGB, the colour seen where the vertex's alpha (then the fog's factor) is 0, with nothing else blended. zmode 7 always passes; the others nearer or equal */
 typedef struct {
     void (*draw)(const Draw *d, const Vtx *v, int n, int kind);        /* kind 0 triangle strip, 2 points, 3 lines */
     void (*swap)(void);                                                /* the picture is finished */
