@@ -38,7 +38,7 @@ static int eng_res_build(SDL_Window *w, eng_res_t *l)
         { 1280, 800 }, { 1920, 1200 }, { 2560, 1080 }, { 3440, 1440 },
     };
     int n = 0;
-    l[n].w = 512; l[n].h = 400; n++;
+    l[n].w = 512; l[n].h = 384; n++;
     l[n].w = 0; l[n].h = 0; n++;
     for (size_t i = 0; i < sizeof preset / sizeof preset[0]; i++) eng_res_add(l, &n, preset[i].w, preset[i].h);
     if (SDL_WasInit(SDL_INIT_VIDEO)) {

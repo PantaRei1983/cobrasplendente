@@ -78,8 +78,9 @@ void ppc_stop_slice(Cpu *c) { c->attn = 1; c->slice -= c->left + c->hold; c->lef
 
 static void bad_access(Cpu *c, uint32_t ea, int size, bool write, const char *why)
 {
-    static int n;
-    if (n++ < 60) fprintf(stderr, "[%s] %s %s%d %08x at pc %08x lr %08x\n", c->name, why, write ? "write" : "read", size * 8, ea, c->pc, c->g.lr);
+    static int n, on = -1;
+    if (on < 0) on = getenv("COBRA_VERBOSE") != NULL;           /* the main boot ROM does some of these for nothing */
+    if ((on || size == 4 && !strcmp(why, "code fetch")) && n++ < 60) fprintf(stderr, "[%s] %s %s%d %08x at pc %08x lr %08x\n", c->name, why, write ? "write" : "read", size * 8, ea, c->pc, c->g.lr);
 }
 
 uint64_t ppc_slow_r(Cpu *c, uint32_t ea, int size)

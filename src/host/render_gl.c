@@ -65,7 +65,8 @@ static const char *const fs_flat =
     "#version 130\nuniform sampler2D pic; uniform vec2 screen; in vec2 tc; out vec4 o;\n"
     "void main() { vec2 p = tc * screen, w = max(fwidth(p), vec2(1e-5)), f = floor(p - 0.5) + 0.5; o = texture(pic, (f + clamp((p - f - 0.5) / w + 0.5, 0.0, 1.0)) / screen); }\n";
 
-int rgl_filter, rgl_drawcalls;
+int rgl_filter, rgl_drawcalls, rgl_lines = 384;
+#define BELOW (ch - (int)(ch * (int64_t)rgl_lines / 400))        /* of the picture's own lines, those under the last one shown */
 static GLuint prog, flat, memtex, layer_tex, fbo[3], color[3], depth;    /* 0 back, 1 front (two buffers that change places), 2 the finished picture */
 static GLint u_screen, u_tex, u_mode, u_flat_screen;
 static int cw, ch, want_w = 512, want_h = 400, back;
@@ -230,7 +231,7 @@ bool rgl_init(void)
     return true;
 }
 
-void rgl_size(int w, int h) { want_w = w < 64 ? 64 : w > 8192 ? 8192 : w; want_h = h < 50 ? 50 : h > 8192 ? 8192 : h; }
+void rgl_size(int w, int h) { h = (h * 400 + rgl_lines / 2) / rgl_lines; want_w = w < 64 ? 64 : w > 8192 ? 8192 : w; want_h = h < 50 ? 50 : h > 8192 ? 8192 : h; }
 void rgl_begin(void) { rgl_drawcalls = 0; targets(); set_up(); }
 
 static void quad(GLuint t, bool mix)           /* a 512x400 layer over the whole picture */
@@ -276,19 +277,20 @@ void rgl_show(int ww, int wh, int x, int y, int w, int h, bool sharp)
     pBindFramebuffer(FB, 0);
     glDisable(GL_SCISSOR_TEST); glViewport(0, 0, ww, wh); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
     pBindFramebuffer(READ_FB, fbo[2]); pBindFramebuffer(DRAW_FB, 0);
-    pBlitFramebuffer(0, 0, cw, ch, x, wh - y - h, x + w, wh - y, GL_COLOR_BUFFER_BIT, sharp || (w == cw && h == ch) ? GL_NEAREST : GL_LINEAR);
+    pBlitFramebuffer(0, BELOW, cw, ch, x, wh - y - h, x + w, wh - y, GL_COLOR_BUFFER_BIT, sharp || (w == cw && h == ch - BELOW) ? GL_NEAREST : GL_LINEAR);
     pBindFramebuffer(FB, 0);
 }
 
-void rgl_picture_size(int *w, int *h) { *w = cw; *h = ch; }
+void rgl_picture_size(int *w, int *h) { *w = cw; *h = ch - BELOW; }
 bool rgl_read(unsigned char *rgb)
 {
-    unsigned char *t = malloc((size_t)cw * ch * 3);
+    const int h = ch - BELOW;
+    unsigned char *t = malloc((size_t)cw * h * 3);
     if (!t) return false;
     pBindFramebuffer(FB, fbo[2]);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, cw, ch, GL_RGB, GL_UNSIGNED_BYTE, t);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, BELOW, cw, h, GL_RGB, GL_UNSIGNED_BYTE, t);
     pBindFramebuffer(FB, 0);
-    for (int y = 0; y < ch; y++) memcpy(rgb + (size_t)y * cw * 3, t + (size_t)(ch - 1 - y) * cw * 3, (size_t)cw * 3);
+    for (int y = 0; y < h; y++) memcpy(rgb + (size_t)y * cw * 3, t + (size_t)(h - 1 - y) * cw * 3, (size_t)cw * 3);
     free(t);
     return true;
 }

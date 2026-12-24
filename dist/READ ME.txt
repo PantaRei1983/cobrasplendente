@@ -15,7 +15,7 @@ The very first start fills the machine's settings memory and takes a little long
 KEYS (all of them can be changed: Esc, Controls)
   Arrows           steer, gas, brake           Space   hand brake       C   clutch
   Z / A            gear up / down              V       view             5   coin       Enter   start
-  Numeric pad      the six gears of the gate   F2      test menu        9   service
+  Numeric pad      7 8 9 / 1 2 3 = gears 1 3 5 / 2 4 R           F2  test menu    9   service
   Esc  menu        F11  full screen            F12     screenshot       P   pause
 GAMEPAD
   Left stick steers, RT gas, LT brake, A hand brake, RB / LB gear up / down, Y view, Start, Back = coin, R3 = menu

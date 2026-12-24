@@ -29,7 +29,7 @@ void eng_disp_res_get(int i, int *w, int *h) { const eng_res_t *l; const int n =
 void eng_disp_res_label(int w, int h, char *out, size_t n)
 {
     if (h <= 0) snprintf(out, n, "Native (window size)");
-    else if (w == 512 && h == 400) snprintf(out, n, "512 x 400  (arcade)");
+    else if (w == 512 && h == 384) snprintf(out, n, "512 x 384  (arcade)");
     else snprintf(out, n, "%d x %d", w, h);
 }
 const char *eng_disp_winmode_name(int m) { return winmode_name[m < 0 ? 0 : m > 2 ? 2 : m]; }

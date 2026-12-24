@@ -10,14 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { A_LEFT, A_RIGHT, A_GAS, A_BRAKE, A_HAND, A_CLUTCH, A_UP, A_DOWN, A_G1, A_G2, A_G3, A_G4, A_G5, A_G6, A_VIEW, A_START, A_COIN, A_SERVICE, A_TEST, NACT };
+enum { A_LEFT, A_RIGHT, A_GAS, A_BRAKE, A_HAND, A_CLUTCH, A_UP, A_DOWN, A_G1, A_G2, A_G3, A_G4, A_G5, A_REV, A_VIEW, A_START, A_COIN, A_SERVICE, A_TEST, NACT };
 static const struct { const char *label, *key; SDL_Scancode k1, k2; const char *pad; bool analog; } act[NACT] = {
     { "Steer left", "left", SDL_SCANCODE_LEFT, 0, "-leftx,dpleft", true }, { "Steer right", "right", SDL_SCANCODE_RIGHT, 0, "+leftx,dpright", true },
     { "Gas", "gas", SDL_SCANCODE_UP, SDL_SCANCODE_X, "+righttrigger", true }, { "Brake", "brake", SDL_SCANCODE_DOWN, SDL_SCANCODE_S, "+lefttrigger", true },
     { "Hand brake", "handbrake", SDL_SCANCODE_SPACE, 0, "a", true }, { "Clutch", "clutch", SDL_SCANCODE_C, 0, "", true },
     { "Gear up", "gear_up", SDL_SCANCODE_Z, 0, "rightshoulder", false }, { "Gear down", "gear_down", SDL_SCANCODE_A, 0, "leftshoulder", false },
     { "1st gear", "gear1", SDL_SCANCODE_KP_7, 0, "", false }, { "2nd gear", "gear2", SDL_SCANCODE_KP_1, 0, "", false }, { "3rd gear", "gear3", SDL_SCANCODE_KP_8, 0, "", false },
-    { "4th gear", "gear4", SDL_SCANCODE_KP_2, 0, "", false }, { "5th gear", "gear5", SDL_SCANCODE_KP_9, 0, "", false }, { "6th gear", "gear6", SDL_SCANCODE_KP_3, 0, "", false },
+    { "4th gear", "gear4", SDL_SCANCODE_KP_2, 0, "", false }, { "5th gear", "gear5", SDL_SCANCODE_KP_9, 0, "", false }, { "Reverse", "reverse", SDL_SCANCODE_KP_3, 0, "", false },
     { "View change", "view", SDL_SCANCODE_V, 0, "y", false }, { "Start", "start", SDL_SCANCODE_RETURN, SDL_SCANCODE_1, "start", false }, { "Coin", "coin", SDL_SCANCODE_5, 0, "back", false },
     { "Service", "service", SDL_SCANCODE_9, 0, "", false }, { "Test", "test", SDL_SCANCODE_F2, 0, "", false } };
 
@@ -192,7 +192,7 @@ static void pg_notes(void (*line)(const char *fmt, ...))
 {
     eb_notes(line);
     line("A wheel, pedals or a shifter: choose the row, press Enter and move it. Steer left and right share one axis; a pedal's rest is learned.");
-    line("Gear up / down work the gate for you; the six gears are for an H-pattern shifter (no gear held = neutral).");
+    line("Gear up / down work the gate for you; the gears one by one are for an H-pattern shifter (none held = neutral).");
 }
 static const eng_ui_page page = { "Controls", 560, 200, 24, pg_n, pg_val, NULL, pg_text, pg_change, pg_notes, 0 };
 const eng_ui_page *input_page(void) { return &page; }
@@ -262,14 +262,15 @@ void input_update(void)
         pedal[i] = dig ? ramp(pedal[i], 1, 0.12f) : x > 0.02f ? x : ramp(pedal[i], 0, 0.2f);
         if (pedal[i] > 1) pedal[i] = 1;
     }
-    /* the gate: a real one says which gear is in; the two buttons walk through it, with the clutch down on the way */
+    /* the gate (1 3 5 over 2 4 R): a real one says which gear is in; the two buttons walk through R, N, 1 .. 5 with the clutch down on the way */
     int h = 0;
-    for (int g = 0; g < 6; g++) if (on[A_G1 + g]) h = g + 1;
+    for (int g = 0; g < 5; g++) if (on[A_G1 + g]) h = g + 1;
+    if (on[A_REV]) h = -1;
     if (h) { gate_used = true; gear = h; } else if (gate_used) gear = 0;
-    if (fall[A_UP] && gear < 6) { gate_used = false; gear++; shifting = 14; }
-    if (fall[A_DOWN] && gear > 0) { gate_used = false; gear--; shifting = 14; }
+    if (fall[A_UP] && gear < 5) { gate_used = false; gear++; shifting = 14; }
+    if (fall[A_DOWN] && gear > -1) { gate_used = false; gear--; shifting = 14; }
     if (shifting) shifting--;
-    const int in = shifting > 9 ? 0 : gear;    /* neutral for a moment between two gears */
+    const int in = shifting > 9 ? 0 : gear < 0 ? 6 : gear;       /* neutral for a moment between two gears */
     Inputs n = { .start = on[A_START], .view = on[A_VIEW], .coin = on[A_COIN], .service = on[A_SERVICE], .test = on[A_TEST] };
     n.gear_left = in == 1 || in == 2; n.gear_right = in == 5 || in == 6; n.gear_up = in & 1; n.gear_down = in && !(in & 1);
     n.wheel = (uint16_t)(0x200 + wheel * 0x1ff); n.gas = (uint16_t)(pedal[0] * 0x3ff); n.brake = (uint16_t)(pedal[1] * 0x3ff); n.handbrake = (uint16_t)(pedal[2] * 0x3ff);
