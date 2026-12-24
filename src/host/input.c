@@ -26,7 +26,7 @@ typedef struct { char guid[40]; int axes, buttons, kind, idx, dir, rest; } Raw; 
 static Raw raw[NACT];
 enum { MAXDEV = 12 };
 static struct { SDL_GameController *gc; SDL_Joystick *js; SDL_JoystickID id; char guid[40]; } dev[MAXDEV];       /* js: only a device that is no gamepad */
-static int steer_range = 100, steer_curve = 15, stick_speed = 1, stick_lock = 100, stick_dead = 12, ffb = 60, auto_clutch = 1;
+static int steer_range = 100, steer_curve = 15, stick_speed = 1, stick_lock = 100, stick_dead = 12, stick_help = 1, ffb = 60, auto_clutch = 1;
 static bool ffb_rev;
 static int rebinding = -1;
 
@@ -140,7 +140,7 @@ static bool capture(const SDL_Event *e, void *u)
 }
 
 /* ---- the menu's Controls page ------------------------------------------------------------------------------------------------------------- */
-enum { R_FFB, R_FFBREV, R_CLUTCH, R_RANGE, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RESET, R_VIEW, R_ACT };
+enum { R_FFB, R_FFBREV, R_CLUTCH, R_RANGE, R_HELP, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RESET, R_VIEW, R_ACT };
 static int pg_n(void) { return R_ACT + NACT; }
 static bool pg_val(int r) { return r != R_RESET; }
 static bool any_wheel(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].js && eng_ffb_capable(dev[i].js)) return true; return false; }
@@ -153,6 +153,7 @@ static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
     case R_CLUTCH: snprintf(l, ln, "Clutch"); snprintf(v, vn, "%s", auto_clutch ? "by itself with Gear up / down" : "always the player's"); return;
     case R_RANGE: snprintf(l, ln, "Steering range"); snprintf(v, vn, "%d%% of the wheel's turn is full lock", steer_range); return;
     case R_CURVE: snprintf(l, ln, "Stick steering"); snprintf(v, vn, "%s", steer_curve <= 10 ? "Linear" : steer_curve <= 15 ? "Medium" : steer_curve <= 20 ? "Smooth" : "Very smooth"); return;
+    case R_HELP: snprintf(l, ln, "Stick / keys: steering help"); snprintf(v, vn, "%s", stick_help == 0 ? "OFF" : stick_help == 1 ? "Normal" : "Strong"); return;
     case R_SPEED: snprintf(l, ln, "Stick steering speed"); snprintf(v, vn, "%s", stick_speed == 0 ? "Slow" : stick_speed == 1 ? "Medium" : "Fast"); return;
     case R_LOCK: snprintf(l, ln, "Stick / keys: most steering"); snprintf(v, vn, "%d%% of full lock", stick_lock); return;
     case R_DEAD: snprintf(l, ln, "Stick deadzone"); snprintf(v, vn, "%d%%", stick_dead); return;
@@ -179,6 +180,7 @@ static void pg_change(int r, int dir)
     case R_CLUTCH: auto_clutch = !auto_clutch; eng_cfg_set_int("auto_clutch", auto_clutch); return;
     case R_RANGE: steer_range = step(steer_range, dir, 5, 10, 100); eng_cfg_set_int("steer_range", steer_range); return;
     case R_CURVE: steer_curve = step(steer_curve, dir, 5, 10, 25); eng_cfg_set_int("stick_curve", steer_curve); return;
+    case R_HELP: stick_help = dir < 0 ? (stick_help + 2) % 3 : (stick_help + 1) % 3; eng_cfg_set_int("stick_help", stick_help); return;
     case R_SPEED: stick_speed = dir < 0 ? (stick_speed + 2) % 3 : (stick_speed + 1) % 3; eng_cfg_set_int("stick_speed", stick_speed); return;
     case R_LOCK: stick_lock = step(stick_lock, dir, 5, 30, 100); eng_cfg_set_int("stick_lock", stick_lock); return;
     case R_DEAD: stick_dead = step(stick_dead, dir, 2, 4, 40); eng_cfg_set_int("stick_deadzone", stick_dead); return;
@@ -198,6 +200,7 @@ static void pg_notes(void (*line)(const char *fmt, ...))
 {
     eb_notes(line);
     line("A wheel, pedals or a shifter: choose the row, press Enter and move it. Steer left and right share one axis; a pedal's rest is learned.");
+    line("Steering help: less steering the faster the car goes, all of it with the hand brake or against a slide. A real wheel is never touched.");
     line("Gear up / down work the gate for you; the gears one by one are for an H-pattern shifter (none held = neutral).");
 }
 static const eng_ui_page page = { "Controls", 560, 200, 24, pg_n, pg_val, NULL, pg_text, pg_change, pg_notes, 0 };
@@ -216,6 +219,7 @@ void input_init(void)
     ffb = eng_cfg_int("ffb_strength", 60); ffb_rev = eng_cfg_int("ffb_invert", 0); auto_clutch = eng_cfg_int("auto_clutch", 1);
     steer_range = eng_cfg_int("steer_range", 100); steer_curve = eng_cfg_int("stick_curve", 15);
     stick_speed = eng_cfg_int("stick_speed", 1); if (stick_speed < 0 || stick_speed > 2) stick_speed = 1;
+    stick_help = eng_cfg_int("stick_help", 1); if (stick_help < 0 || stick_help > 2) stick_help = 1;
     stick_lock = eng_cfg_int("stick_lock", 100); if (stick_lock < 30 || stick_lock > 100) stick_lock = 100;
     stick_dead = eng_cfg_int("stick_deadzone", 12); if (stick_dead < 4 || stick_dead > 40) stick_dead = 12;
     if (steer_range < 10 || steer_range > 100) steer_range = 100;
@@ -239,6 +243,19 @@ void input_neutral(void)
     eng_ffb_force_f(0, ffb, false);
 }
 
+/* Steering help: what of full lock a stick or a key may give. The game wants an arcade wheel, which is hardly turned at speed: at 150 km/h full lock turns
+ * the nose 46 degrees in a third of a second and the car round. So the most is 100% up to about 40 km/h and falls as the speed rises. All of it with the hand
+ * brake pulled; and the more the car slides, the more is given against the slide */
+static float help(float to)
+{
+    static const float at[3] = { 0, 42, 30 };
+    float kmh, slide;
+    if (!stick_help || !board_car(&kmh, &slide) || pedal[2] > 0.3f || kmh <= at[stick_help]) return to;
+    float most = at[stick_help] / kmh;
+    if (to * slide < 0) most += fabsf(slide) / 20;
+    return most >= 1 ? to : to * most;
+}
+
 static float ramp(float v, float to, float by) { return v < to ? (v + by > to ? to : v + by) : (v - by < to ? to : v - by); }
 
 void input_update(void)
@@ -260,8 +277,8 @@ void input_update(void)
         static const float fast[3] = { 0.045f, 0.075f, 0.16f };              /* of full lock in a 60th: the arcade's wheel takes a third of a second to get there */
         const float m = fabsf(s) <= dz ? 0 : (fabsf(s) - dz) / (1 - dz);
         const bool kl = key(A_LEFT, mouse) || pad_button(A_LEFT), kr = key(A_RIGHT, mouse) || pad_button(A_RIGHT);
-        if (kl != kr) wheel = ramp(wheel, kr ? most : -most, 0.045f);
-        else if (m > 0) wheel = ramp(wheel, copysignf(most * powf(m > 1 ? 1 : m, steer_curve / 10.0f), s), fast[stick_speed]);
+        if (kl != kr) wheel = ramp(wheel, help(kr ? most : -most), 0.045f);
+        else if (m > 0) wheel = ramp(wheel, help(copysignf(most * powf(m > 1 ? 1 : m, steer_curve / 10.0f), s)), fast[stick_speed]);
         else wheel = ramp(wheel, 0, 0.09f);
     }
     wheel = wheel < -1 ? -1 : wheel > 1 ? 1 : wheel;

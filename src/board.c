@@ -191,6 +191,15 @@ static uint32_t switches(void)                 /* LAN board, active low; bits 4-
 }
 
 uint8_t board_motor(void) { return motor; }
+bool board_car(float *kmh, float *slide)       /* Racing Jam DX: fixed point, 16.16; the sideways motion's scale was measured from the car's path */
+{
+    const float v = fabsf((float)(int32_t)be32(main_ram + 0x1b7680)) / 65536 / 17.4f, side = (float)(int32_t)be32(main_ram + 0x1b740c) / 65536 / 17.4f;
+    *kmh = *slide = 0;
+    if (main_ram[0x18d878] != 4) return false;
+    *kmh = v;
+    if (v > 20) { const float s = side / v / 3.35f; *slide = (s > 1 ? 1 : s < -1 ? -1 : s) * 57.3f; }
+    return true;
+}
 bool board_service(void) { return main_ram[0x18d878] == 0x64 && main_ram[0x18d8bc] == 1; }        /* Racing Jam DX: the mode the game is in, and a flag set with it */
 
 static uint32_t adc_value(int ch)

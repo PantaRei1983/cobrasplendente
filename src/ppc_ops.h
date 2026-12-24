@@ -127,7 +127,9 @@ OP(stwcxr) { const uint32_t a = EA_X; const bool ok = c->reserved && c->reserve 
 #define FB g->f[RB]
 #define FC g->f[RCF]
 #define LDFS(a) ((double)bits_f(LD32(c, a)))
-#define STFS(a) ST32(c, a, f_bits((float)FD))
+/* storing a single does not round: the double's extra bits are dropped (checked against QEMU, like the rest) */
+AINL uint32_t f_store(double d) { const uint64_t b = d_bits(d); const uint32_t e = b >> 52 & 0x7ff; return LIKELY(e > 896 || !(b << 1)) ? (uint32_t)(b >> 32 & 0xc0000000u) | (uint32_t)(b >> 29 & 0x3fffffffu) : f_bits((float)d); }
+#define STFS(a) ST32(c, a, f_store(FD))
 OP(lfs)  { FD = LDFS(EA_D); } OP(lfsu) { const uint32_t a = EA_DU; FD = LDFS(a); g->r[RA] = a; } OP(lfsx) { FD = LDFS(EA_X); } OP(lfsux) { const uint32_t a = EA_XU; FD = LDFS(a); g->r[RA] = a; }
 OP(lfd)  { FD = bits_d(LD64(c, EA_D)); } OP(lfdu) { const uint32_t a = EA_DU; FD = bits_d(LD64(c, a)); g->r[RA] = a; } OP(lfdx) { FD = bits_d(LD64(c, EA_X)); } OP(lfdux) { const uint32_t a = EA_XU; FD = bits_d(LD64(c, a)); g->r[RA] = a; }
 OP(stfs) { STFS(EA_D); } OP(stfsu) { const uint32_t a = EA_DU; STFS(a); g->r[RA] = a; } OP(stfsx) { STFS(EA_X); } OP(stfsux) { const uint32_t a = EA_XU; STFS(a); g->r[RA] = a; }
