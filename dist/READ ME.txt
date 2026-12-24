@@ -29,8 +29,9 @@ SERVICE MODE (the machine's own settings: coins, courses, difficulty)
   Leave a page with SAVE AND EXIT, the I/O check with Up held + Start, the service mode with GAME MODE.
 
 THE CAR SLIDES WITH A GAMEPAD OR THE KEYS?
-  The game wants a wheel, hardly turned at speed. "Stick / keys: steering help" (Esc, Controls) gives less steering the faster the car
-  goes: try Strong if it still slides, OFF for the bare game. All the steering is there with the hand brake and against a slide.
+  The game wants a wheel, hardly turned at speed. Esc, Controls, "Stick / keys: steering help": Light or Strong keep the stick's last
+  part from steering further the faster the car goes. Small movements stay as they are. All of it is there with the hand brake and
+  against a slide.
 
 SPEED
   The arcade ran at about 55.2 frames a second. Here it is 60, which most monitors show best; with a G-Sync or FreeSync monitor
