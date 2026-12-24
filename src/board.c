@@ -192,14 +192,23 @@ static uint32_t switches(void)                 /* LAN board, active low; bits 4-
 }
 
 uint8_t board_motor(void) { return motor; }
-bool board_car(float *kmh, float *slide)       /* Racing Jam DX: fixed point, 16.16; the sideways motion's scale was measured from the car's path */
+bool board_car(CarState *c)                    /* Racing Jam DX: fixed point, 16.16. Its physics are at 2a900-2f800 of the main program */
 {
-    const float v = fabsf((float)(int32_t)be32(main_ram + 0x1b7680)) / 65536 / 17.4f, side = (float)(int32_t)be32(main_ram + 0x1b740c) / 65536 / 17.4f;
-    *kmh = *slide = 0;
+    *c = (CarState){ 0 };
     if (main_ram[0x18d878] != 4) return false;
-    *kmh = v;
-    if (v > 20) { const float s = side / v / 3.35f; *slide = (s > 1 ? 1 : s < -1 ? -1 : s) * 57.3f; }
+    c->race = true;
+    c->kmh = fabsf((float)(int32_t)be32(main_ram + 0x1b7680)) / 65536 / 17.4f;
+    c->quick = be16(main_ram + 0x1b742c) != 0;
+    c->turn = -(float)(int32_t)be32(main_ram + 0x1b73e8) / 65536 * (0x5d20 / 8) / 65536 * 360 / 65536 * 60;
+    const float ahead = (float)(int32_t)be32(main_ram + 0x1b73fc), side = (float)(int32_t)be32(main_ram + 0x1b7408);
+    c->forward = ahead >= 0;
+    if (c->kmh > 5 && ahead > 0) c->slide = atan2f(side, ahead) * 57.3f;
     return true;
+}
+void board_car_quick(void)                     /* what 2b440-2b454 does when the car gets fast */
+{
+    uint8_t *p = main_ram + 0x1b73c0;
+    pbe16(p + 0x6c, 1); pbe16(p + 0x6e, 0); pbe16(p + 0x70, 0); pbe32(p + 0x74, 0); pbe32(p + 0x78, 0);
 }
 bool board_service(void) { return main_ram[0x18d878] == 0x64 && main_ram[0x18d8bc] == 1; }        /* Racing Jam DX: the mode the game is in, and a flag set with it */
 

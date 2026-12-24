@@ -143,7 +143,7 @@ static bool frame(void)                        /* false: the window closes */
             if (button(40, 526, 300, 48, "Play", true, idle) && work_play()) stay = false;
             if (button(356, 526, 170, 48, "Build again", false, idle && files)) work_start();
         } else if (button(40, 526, 300, 48, work_present() ? "Update the game" : "Build the game", true, idle && files)) work_start();
-        text(560, 548, 200, f_small, c_line, 2, "cobrasplendente " VERSION);
+        text(560, 548, 200, f_small, c_line, 2, "cobrasplendente v" VERSION);
         if (ask_tidy) {
             nk_fill_rect(cv, R(0, 0, 800, 600), 0, nk_rgba(0, 0, 0, 170));
             nk_fill_rect(cv, R(130, 200, 540, 210), 12 * ui, c_card);

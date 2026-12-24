@@ -22,7 +22,10 @@ extern bool board_original;
 
 bool board_init(const char *roms, const char *disk);        /* roms: MAME's zip or a folder; disk: the CHD or a raw image */
 extern char board_failure[400];                /* why it returned false */
-bool board_car(float *kmh, float *slide);     /* in a race: the car's speed, and how many degrees it slides (about; > 0 with the nose too far right). false: no race */
+typedef struct { bool race, quick, forward; float kmh, slide, turn; } CarState;       /* quick: moved by the game's second physics (steer.c); degrees it slides, about, > 0
+                                                  with the nose too far right; degrees a second it turns, > 0 to the right */
+bool board_car(CarState *c);                   /* the player's car in a race; false: no race */
+void board_car_quick(void);                    /* the second physics for the next frame, whatever the speed: without this the game uses it over 75 km/h */
 bool board_service(void);                      /* the game's service (test) mode is on the screen */
 uint8_t board_motor(void);                     /* the steering motor: bits 0-3 the torque, bit 4 to the right */
 void board_reset(void);

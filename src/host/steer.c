@@ -1,31 +1,37 @@
 /* steer.c -- see steer.h.
  *
- * Measured in Racing Jam DX (RX-7, day circuit): the car turns in proportion to the wheel and at once, and at every speed only the first part of the
- * wheel's turn is of use. More only makes it slide and lose speed: from 40 % of the lock at 60 km/h, 50 % at 100, 35 % at 140, 30 % at 180. On the arcade's
- * wheel that is a movement of the arms; on a stick it was a touch of the thumb. So here the whole stick is about 1.7 times what the tyres hold at the
- * speed the car has: two thirds of it for the bends, the rest to make it slide on purpose. Against a slide, or with the hand brake, there is more. And the
- * wheel has some weight: it follows the stick in a tenth of a second instead of jumping. */
+ * Racing Jam DX moves its cars in two ways, measured in the game and found the same, bit for bit, when QEMU runs its code:
+ *   - up to 75 km/h the car has weight: it takes a third of a second to turn in, and turns on for as long after the wheel is straight;
+ *   - faster, it turns at once, by 1.5 to 1.7 degrees a second for each hundredth of the lock. But when the wheel is turned far, or for more than half a
+ *     second, it slides, and then turns on by itself, up to 120 degrees a second, with the wheel straight, until the driver steers against it.
+ * With a wheel, a driver's hands do that all the time. A thumb cannot. So here the stick does not say where the wheel is but how fast the car shall turn, and
+ * the wheel goes where that needs it: further to turn in, against the turn to stop it. The car and its limits stay the game's own. */
 #include <math.h>
-#include <stdbool.h>
 #include "steer.h"
 
-float steer_most(const SteerCar *c, float sensitivity, float to)
+static float at(const float (*t)[2], int n, float x)
 {
-    static const float at[5][2] = { { 35, 1 }, { 60, 0.85f }, { 100, 0.76f }, { 140, 0.62f }, { 180, 0.53f } };
-    if (!c->race || c->handbrake) return 1;
-    float m = at[4][1];
-    if (c->kmh <= at[0][0]) m = 1;
-    else for (int i = 1; i < 5; i++) if (c->kmh < at[i][0]) { m = at[i][1] + (at[i - 1][1] - at[i][1]) * (at[i][0] - c->kmh) / (at[i][0] - at[i - 1][0]); break; }
-    m *= sensitivity;
-    if (to * c->slide < 0) m += fabsf(c->slide) / 15;
-    return m > 1 ? 1 : m;
+    if (x <= t[0][0]) return t[0][1];
+    for (int i = 1; i < n; i++) if (x < t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (x - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
+    return t[n - 1][1];
 }
+static float clamp(float v, float m) { return v > m ? m : v < -m ? -m : v; }
 
-float steer_pad(float wheel, float stick, const SteerCar *c, float sensitivity)
+float steer_pad(Steer *s, float stick, bool keys, bool handbrake, const CarState *c, float sensitivity)
 {
-    const float m = fabsf(stick) > 1 ? 1 : fabsf(stick), to = copysignf(steer_most(c, sensitivity, stick) * powf(m, 1.1f), stick);
-    const bool out = fabsf(to) > fabsf(wheel) && to * wheel >= 0;              /* away from the middle; back to it, or to the other side, is quicker */
-    const float fast = out ? 0.065f : 0.10f, by = (to - wheel) * 0.4f;
-    if (fabsf(to - wheel) < 0.004f) return to;
-    return wheel + (by > fast ? fast : by < -fast ? -fast : by);
+    static const float most[][2] = { { 20, 75 }, { 40, 95 }, { 80, 105 }, { 110, 82 }, { 150, 62 }, { 200, 46 }, { 260, 36 } };      /* km/h: degrees a second with the whole stick */
+    static const float gain[][2] = { { 80, 170 }, { 110, 156 }, { 150, 146 }, { 260, 130 } };                                      /* the same with the wheel at the lock, over 75 km/h */
+    const bool back = fabsf(stick) < fabsf(s->stick) || stick * s->stick < 0;
+    s->stick += clamp(stick - s->stick, back ? 0.34f : keys ? 0.085f : 0.25f);
+    float to;
+    if (!c->race || handbrake || !c->forward || c->kmh < 12) { to = s->stick; s->hold = 0; }
+    else {
+        const float want = copysignf(powf(fabsf(s->stick), 1.2f), s->stick) * at(most, 7, c->kmh) * sensitivity;
+        const float k = c->quick ? at(gain, 4, c->kmh) : 3.6f * c->kmh, e = (want - c->turn) / k;
+        if (c->quick) { s->hold = clamp(s->hold * 0.98f + 0.22f * e, 1); to = want / k + s->hold + 0.25f * e; }
+        else { s->hold *= 0.8f; to = want / k + 2.2f * e; }
+        to = clamp(to, 1);
+    }
+    s->wheel += clamp(to - s->wheel, 0.2f);    /* hands need a twelfth of a second from the middle to the lock */
+    return s->wheel;
 }

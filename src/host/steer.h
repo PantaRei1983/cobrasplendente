@@ -2,7 +2,7 @@
 #ifndef STEER_H
 #define STEER_H
 #include <stdbool.h>
-typedef struct { float kmh, slide; bool race, handbrake; } SteerCar;           /* slide in degrees, its sign the side the nose has turned to */
-float steer_most(const SteerCar *c, float sensitivity, float to);              /* how much of full lock the whole stick gives */
-float steer_pad(float wheel, float stick, const SteerCar *c, float sensitivity);       /* the wheel a 60th later; stick -1..1 without its deadzone, wheel -1 .. 1 = the lock */
+#include "../board.h"
+typedef struct { float wheel, stick, hold; } Steer;                            /* the wheel, -1 .. 1 = the lock; the stick as followed; what is held against a slide */
+float steer_pad(Steer *s, float stick, bool keys, bool handbrake, const CarState *c, float sensitivity);       /* a 60th later; stick -1..1 without its deadzone. Returns the wheel */
 #endif
