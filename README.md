@@ -10,7 +10,7 @@ translates the game's three programs to C, compiles them and leaves an executabl
 Work in progress: there is no launcher and no window yet.
 
 - The three CPUs (interpreter), the FIFOs, shared memory, 403 peripherals, disk, graphics chip (software) and tilemaps work: Racing Jam DX passes
-  its boot tests, loads from the disk and reaches its title screen and test menu.
+  its boot tests, loads from the disk and runs its attract mode and test menu.
 - Missing: sound, the recompiler, the Windows program.
 
 `./build.sh` builds `build/headless`, a test program for Linux without a window:

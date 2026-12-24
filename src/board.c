@@ -89,6 +89,12 @@ static void loaded(void)
     patch(sub_ram, 0x246c, 0x48001a0d, 0x60000000, "sub: external interrupt setup");
     patch(sub_ram, 0x2510, 0x419e0014, 0x48000014, "sub: LAN setup");
     patch(sub_ram, 0x2090, 0x3860ffff, 0x38600000, "sub: interrupt without a source");
+    /* the disk's request queue has 32 places and starts again from the first only when it empties; at boot it goes one past the end, over the
+     * ATA driver's data, and a file is then not read. The two indices wrap instead (the idea and the code are MAME's) */
+    static const uint32_t q[8][3] = {
+        { 0x105d8, 0x91240018, 0x553b06fe }, { 0x105dc, 0x83640018, 0x93640018 }, { 0x10790, 0x40820014, 0x40820010 }, { 0x10798, 0x801f0018, 0x901f001c },
+        { 0x1079c, 0x901f001c, 0x48000014 }, { 0x107a0, 0x48000010, 0x801f001c }, { 0x107a4, 0x801f001c, 0x30000001 }, { 0x107a8, 0x30000001, 0x540006fe } };
+    for (int i = 0; i < 8; i++) patch(sub_ram, q[i][0], q[i][1], q[i][2], "sub: disk queue");
     patch(gfx_ram0, 0x386354, be32(gfx_ram0 + 0x386354), 0x38600000, "gfx: check_one_scene");
 }
 
