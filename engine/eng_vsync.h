@@ -12,6 +12,8 @@
  *                                    other one, 24 = 3:2 pull-down), above it a picture is shown again at the extra ticks (120 = each
  *                                    twice, evenly spaced) -- re-shown from a copy of the finished picture, so no game state moves.
  *   eng_vsync_want(&v, fps)         the menu's choice, every frame (ignored while ENG_FPS forces one).
+ *   eng_vsync_game(&v, ns)          the length of a game frame, every frame. Anything but 1/60 s: a timer starts each frame, the picture goes out once,
+ *                                    swapped at the display's vblank -- what a variable-refresh display (G-Sync, FreeSync) follows exactly.
  *   eng_vsync_show(&v)               per game frame, before swapping: false = no picture this frame (do not swap).
  *   eng_vsync_capture(&v, win)       just before the frame's SDL_GL_SwapWindow (also marks the frame as shown).
  *   eng_vsync_after_frame(&v, win)   after the frame (swapped or not): the extra pictures, then the wait to the next game frame.
@@ -38,7 +40,7 @@
 #include "eng_gl.h"                                 /* <GL/gl.h>, with <windows.h> first on Windows */
 #include "eng_timing.h"                             /* N22_TIMING=classic: 0.4.0's pacer (see there) */
 
-#define ENG_FRAME_NS 16666667ull                    /* 1 / 60 s: the Cobra runs at 60 Hz */
+#define ENG_FRAME_NS 16666667ull                    /* 1 / 60 s: the Cobra's rate here, unless eng_vsync_game says otherwise */
 
 static const int eng_vsync_rates[] = { 0, 24, 30, 50, 60, 75, 90, 120, 144, 165, 240 };   /* 0 = Auto, the default (the display's rate; 60 on a 60 Hz display) */
 #define ENG_VSYNC_60 60                             /* one picture per game frame */
@@ -49,6 +51,7 @@ typedef struct {
     bool vsync, auto_vsync;                          /* vsync on now; what AUTO chose at init */
     int mult;                                        /* > 1: the display runs at mult x 60 Hz and paces the game, each picture swapped mult times */
     int hz, vs_frames, lock, choice;                 /* display Hz; the block check; 0 = one picture per game frame (60) else pictures/s; the menu's choice */
+    uint64_t frame_ns, lead;                         /* a game frame; timer: when in it the picture goes out (the longest recent computing time) */
     uint64_t vs_t0, next_ns;                         /* the block check; the current game frame's start (its end in AUTO-vsync) */
     uint64_t tp, pnext;                              /* locked: the picture period and the next picture tick */
     bool shown;                                      /* this game frame's picture was swapped */
@@ -72,7 +75,9 @@ static inline const char *eng_vsync_mode(const eng_vsync *v)
     if (v->classic) return v->vsync ? "vsync (classic timing)" : "timer-paced at 60 Hz (classic timing)";
     if (v->mult > 1) { snprintf(b, sizeof b, "vsync, every picture %d times (%d Hz)", v->mult, v->hz); return b; }
     if (v->lock) { snprintf(b, sizeof b, "%s %d pictures/s%s (game 60 Hz)", v->choice == 0 ? "Auto: the display's" : "locked at", v->lock, v->vsync ? ", vsync" : ""); return b; }
-    return v->vsync ? "vsync" : "timer-paced at 60 Hz";
+    static char t[64];
+    if (v->vsync) return "vsync";
+    snprintf(t, sizeof t, "timer-paced at %.2f Hz", 1e9 / (double)v->frame_ns); return t;
 }
 
 /* the label of a choice, for the menus */
@@ -107,8 +112,10 @@ static inline void eng_vsync_set_lock(eng_vsync *v, int fps)
     v->choice = fps;
     int lock; bool want_vsync;
     const int times = (v->hz + 30) / 60;
-    v->mult = fps == 0 && times > 1 && abs(v->hz - 60 * times) <= 1 && !v->no_mult ? times : 0;
-    if (v->mult) { lock = 0; want_vsync = true; }
+    const bool own = v->frame_ns != ENG_FRAME_NS;    /* a rate no display has: the timer */
+    v->mult = !own && fps == 0 && times > 1 && abs(v->hz - 60 * times) <= 1 && !v->no_mult ? times : 0;
+    if (own && (fps == 0 || fps == ENG_VSYNC_60)) { lock = 0; want_vsync = false; }
+    else if (v->mult) { lock = 0; want_vsync = true; }
     else if (fps == ENG_VSYNC_60 || (fps == 0 && (v->hz <= 0 || (v->hz >= 59 && v->hz <= 61)))) {
         lock = 0; want_vsync = v->auto_vsync;        /* 60, and Auto on a 60 Hz display: one picture per game frame, vsync while it blocks */
     } else if (fps == 0) {
@@ -117,9 +124,11 @@ static inline void eng_vsync_set_lock(eng_vsync *v, int fps)
         lock = fps; want_vsync = false;             /* a fixed rate: the timer */
     }
     v->lock = lock;
-    v->tp = lock ? 1000000000ull / (uint64_t)lock : ENG_FRAME_NS;
+    v->tp = lock ? 1000000000ull / (uint64_t)lock : v->frame_ns;
     v->vsync = want_vsync && SDL_GL_SetSwapInterval(1) == 0;
     if (!v->vsync) { SDL_GL_SetSwapInterval(0); if (v->mult) { v->mult = 0; v->lock = lock = v->hz; v->tp = 1000000000ull / (uint64_t)v->hz; } }
+    if (own && !lock) SDL_GL_SetSwapInterval(1);
+    v->lead = 0;
     v->log_t0 = 0;
     eng_vsync_resync(v);
     fprintf(stderr, "[HOST] pictures: %s\n", eng_vsync_mode(v));
@@ -143,7 +152,7 @@ static inline void eng_vsync_init(eng_vsync *v, SDL_Window *win, const char *for
     v->vsync = v->auto_vsync;
     if (v->vsync && SDL_GL_SetSwapInterval(1) != 0) v->vsync = v->auto_vsync = false;
     if (!v->vsync) SDL_GL_SetSwapInterval(0);
-    v->tp = ENG_FRAME_NS;
+    v->tp = v->frame_ns = ENG_FRAME_NS;
     v->choice = -1;                                  /* nothing chosen yet: the first eng_vsync_want applies */
     v->log_on = getenv("ENG_FPSLOG") != NULL;
     v->check = getenv("ENG_VSYNC_CHECK") ? -1 : 0;
@@ -152,6 +161,7 @@ static inline void eng_vsync_init(eng_vsync *v, SDL_Window *win, const char *for
 }
 
 /* the menu's choice (called every frame; a no-op unless it changed) */
+static inline void eng_vsync_game(eng_vsync *v, uint64_t ns) { if (ns != v->frame_ns) { const int c = v->choice; v->frame_ns = ns; v->choice = -1; eng_vsync_set_lock(v, c < 0 ? 0 : c); } }
 static inline void eng_vsync_want(eng_vsync *v, int fps) { if (!v->forced) eng_vsync_set_lock(v, fps); }
 
 /* this game frame: is a picture due? (AUTO: always) */
@@ -159,7 +169,7 @@ static inline bool eng_vsync_show(eng_vsync *v)
 {
     v->shown = false;
     if (!v->lock) return true;
-    return v->tp <= ENG_FRAME_NS || v->pnext < v->next_ns + ENG_FRAME_NS;        /* 60 or more: every frame has its picture, also when the clocks lag behind */
+    return v->tp <= v->frame_ns || v->pnext < v->next_ns + v->frame_ns;          /* as fast as the game: every frame has its picture, also when the clocks lag behind */
 }
 
 static inline void eng_vsync_samples(eng_vsync *v, int w, int h, unsigned char out[16][4])
@@ -174,8 +184,14 @@ static inline void eng_vsync_wait(uint64_t until);
 static inline void eng_vsync_capture(eng_vsync *v, SDL_Window *win)
 {
     v->shown = true;
-    if (v->lock && v->pnext < v->next_ns + ENG_FRAME_NS) eng_vsync_wait(v->pnext);   /* the picture goes out ON its tick: even spacing */
-    if (v->mult < 2 && (!v->lock || v->tp >= ENG_FRAME_NS)) return;  /* nothing to show twice */
+    if (v->lock && v->pnext < v->next_ns + v->frame_ns) eng_vsync_wait(v->pnext);   /* the picture goes out ON its tick: even spacing */
+    if (!v->lock && !v->vsync && v->mult < 2) {      /* timer: always the same time after the frame's start, however long this one took to compute */
+        const uint64_t t = eng_vsync_ns(), work = t > v->next_ns ? t - v->next_ns : 0;
+        const uint64_t most = v->frame_ns * 3 / 4;                         /* a later one goes out at once */
+        if (work > v->lead) v->lead = work < most ? work : most; else v->lead -= (v->lead - work) / 128;
+        eng_vsync_wait(v->next_ns + v->lead);
+    }
+    if (v->mult < 2 && (!v->lock || v->tp >= v->frame_ns)) return;  /* nothing to show twice */
     int w, h; SDL_GL_GetDrawableSize(win, &w, &h);
     if (w <= 0 || h <= 0) return;
     unsigned tw = 1, th = 1; while (tw < (unsigned)w) tw <<= 1; while (th < (unsigned)h) th <<= 1;
@@ -274,7 +290,7 @@ static inline void eng_vsync_after_frame(eng_vsync *v, SDL_Window *win)
             }
         }
         if (!v->vsync) {
-            v->next_ns += ENG_FRAME_NS;
+            v->next_ns += v->frame_ns;
             const uint64_t now = eng_vsync_ns();
             if (v->next_ns > now) eng_vsync_wait(v->next_ns);
             else if (now - v->next_ns > 100000000ull) v->next_ns = now;
@@ -283,7 +299,7 @@ static inline void eng_vsync_after_frame(eng_vsync *v, SDL_Window *win)
         return;
     }
     /* LOCKED: this game frame is [next_ns, next_ns + frame); picture ticks every tp from pnext */
-    const uint64_t end = v->next_ns + ENG_FRAME_NS;
+    const uint64_t end = v->next_ns + v->frame_ns;
     { const uint64_t t = eng_vsync_ns();                         /* ticks missed during a slow frame are dropped, not shown in a burst */
       if (t > v->pnext + v->tp) v->pnext += (t - v->pnext) / v->tp * v->tp; }
     if (v->shown) v->log_pics++;

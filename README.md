@@ -37,6 +37,8 @@ MIT. Parts derive from MAME (BSD-3-Clause): see `THIRD_PARTY.md`.
   (5 % of a frame, as on a monitor), so that every picture appears at the start of a frame.
 - One emulated cycle runs one instruction. The 603 and the 604 did better than that, so they get 2 and 3 times the cycles (the time base is unchanged);
   with less, busy scenes lose pictures. `COBRA_SPEED=main,gfx` tries other values.
-- The machine runs at 60 Hz. The game's own race clock counts exactly 1/56 s per frame, whatever the refresh rate, so the cabinet's monitor probably ran
-  at about 56 Hz: at 60 the game is some 7 % faster than it was there. The monitor's real rate has not been measured.
+- The game programs the display chip (K001604) with 644 x 450 points a frame, as its NWK-TR version does (MAME: 64 MHz / 4 / 644 / 450). With the same
+  16 MHz point clock that is 55.21 Hz; the Cobra's own crystal has not been seen, but the race clock agrees: it counts 1/56 s per frame, whatever the rate.
+  The default is 60 Hz, 8.7 % faster than that, because most displays can only show 60 evenly. Machine > Speed gives the original one, for G-Sync and
+  FreeSync displays: a timer starts every frame and the display follows.
 - `racingjam.log` gets a `[PACE]` line every 1800 frames: time between frames, late ones, computing time, frames without a new picture.

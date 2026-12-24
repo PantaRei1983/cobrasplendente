@@ -65,6 +65,7 @@ int main(int argc, char **argv)
     const char *prefix = argc > 5 ? argv[5] : "shot";
     inputs.wheel = 0x200;
     ppc_fatal = dump;
+    board_original = getenv("COBRA_ORIGINAL") != NULL;
     gfx_no_raster = getenv("COBRA_NORASTER") != NULL;
     if (!board_init(argv[1], argv[2])) return 1;
     board_nvram(getenv("COBRA_NVRAM"), false);

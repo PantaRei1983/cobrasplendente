@@ -15,6 +15,10 @@ extern uint8_t rom_main[0x80000], rom_sub[0x80000], rom_gfx[0x80000];
 extern bool board_vblank;
 extern int64_t board_ticks;                    /* 800 MHz */
 extern uint32_t board_frames;
+/* The game sets the display chip to 644 x 450 points a frame (and so does its NWK-TR version); with that board's 16 MHz they make 55.21 frames a second.
+ * Its race clock counts 1/56 s per frame. Off, the machine runs at 60 for the PC's monitors. May change at any time */
+#define BOARD_FRAME_TICKS 14490000             /* 644 * 450 * 50 ticks of 800 MHz */
+extern bool board_original;
 
 bool board_init(const char *roms, const char *disk);        /* roms: MAME's zip or a folder; disk: the CHD or a raw image */
 extern char board_failure[400];                /* why it returned false */

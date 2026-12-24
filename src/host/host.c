@@ -44,17 +44,19 @@ static uint32_t shots[64]; static int nshots; static const char *shot_prefix = "
 static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv("COBRA_QUIET")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, TITLE, what, win); }
 
 /* ---- the menu's Machine page -------------------------------------------------------------------------------------------------------------- */
-static int m_n(void) { return 3; }
+static int m_n(void) { return 4; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     if (r == 0) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
     else if (r == 2) { snprintf(l, ln, "Bottom edge"); snprintf(v, vn, "%s", rgl_lines == 384 ? "hidden (as on the monitor)" : "shown (16 more lines)"); }
+    else if (r == 3) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
     else { snprintf(l, ln, "Quick start"); snprintf(v, vn, "%s", fast_start ? "ON (the start-up tests at full speed)" : "OFF (as the arcade: over a minute)"); }
 }
-static void m_change(int r, int dir) { (void)dir; if (r == 0) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == 2) { rgl_lines = rgl_lines == 384 ? 400 : 384; eng_cfg_set_int("lines", rgl_lines); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
+static void m_change(int r, int dir) { (void)dir; if (r == 0) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == 2) { rgl_lines = rgl_lines == 384 ? 400 : 384; eng_cfg_set_int("lines", rgl_lines); } else if (r == 3) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
 static void m_notes(void (*line)(const char *fmt, ...))
 {
     line("Bottom edge: the last 16 lines, which the game's own screens leave black.");
+    line("Speed: the arcade ran at about 55.2 frames a second, 8 %% slower than 60. Only a G-Sync / FreeSync display shows that evenly; on others 60 is smoother.");
     line("The machine's own settings (coins, difficulty, courses) are in its test menu: press Test (F2) while the demo runs.");
 }
 static const eng_ui_page machine_page = { "Machine", 520, 170, 0, m_n, NULL, NULL, m_text, m_change, m_notes, 0 };
@@ -251,7 +253,7 @@ int main(int argc, char **argv)
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
     g_eng_disp_native_default = 1; g_eng_disp_no_wide = true; g_eng_disp_adjust = true;
     eng_disp_load("racingjam.cfg", window, full);
-    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); rgl_lines = eng_cfg_int("lines", 384) == 400 ? 400 : 384;
+    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); rgl_lines = eng_cfg_int("lines", 384) == 400 ? 400 : 384; board_original = eng_cfg_int("original_speed", 0);
 
     if (a_roms) snprintf(roms, sizeof roms, "%s", a_roms);
     if (a_disk) snprintf(disk, sizeof disk, "%s", a_disk);
@@ -326,6 +328,7 @@ int main(int argc, char **argv)
         } while (booting && frames_left && SDL_GetTicks() - t0 < 14);
         const double work = (double)(SDL_GetPerformanceCounter() - w0) * 1000 / (double)SDL_GetPerformanceFrequency();
         if (booting) eng_ui_set_hint("Starting the machine...", 2);
+        eng_vsync_game(&vs, board_original ? BOARD_FRAME_TICKS * 5ull / 4 : ENG_FRAME_NS);
         eng_vsync_want(&vs, g_eng_disp.fps);
         if (eng_vsync_show(&vs)) present();
         if (!booting) { eng_vsync_after_frame(&vs, win); pace(work, gfx_frames != pictures); } else eng_vsync_resync(&vs);

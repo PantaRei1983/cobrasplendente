@@ -35,7 +35,8 @@ static uint8_t comram[2][0x40000], nvram[0x2000];
 static int page;
 static uint8_t main_int, m2s_mode, s2m_mode, vblank_en, s2m_en, m2s_en, frame_en, gfx_flag, sub_int;
 static bool mail_posted;
-static int64_t main_stall, vblank_end, next_vblank;
+static int64_t main_stall, vblank_end, next_vblank, rate_from; static uint32_t rate_n; static bool rate_was;
+bool board_original;
 static uint8_t motor; static bool motor_tested;
 static struct { int cycle, adr, di, clk, out; uint32_t data; int64_t done; } adc;       /* ADC1038 */
 static uint32_t gfx_win[0x200]; static int gfx_win_no;
@@ -425,7 +426,7 @@ void board_reset(void)                         /* the power switch */
     page = 0; main_int = m2s_mode = s2m_mode = vblank_en = s2m_en = m2s_en = frame_en = gfx_flag = 0;
     sub_int = 0xff; mail_posted = false; main_stall = 0; motor = 0; motor_tested = false;
     memset(&adc, 0, sizeof adc);
-    board_ticks = 0; board_frames = 0; board_vblank = false; vblank_end = 0; next_vblank = TICKS / 60;
+    board_ticks = 0; board_frames = 0; board_vblank = false; vblank_end = 0; next_vblank = TICKS / 60; rate_from = 0; rate_n = 1; rate_was = false;
     ppc_map(&cpu_main, 0xfff80000u, 0x40000, comram[0], true);
     ppc_map(&cpu_sub, 0x70000000u, 0x40000, comram[1], true);
     cpu_main.t0 = cpu_sub.t0 = cpu_gfx.t0 = 0;
@@ -460,7 +461,9 @@ void board_frame(void)
     }
     board_vblank = true;
     vblank_end = next_vblank + TICKS / 60 * VBLANK_PERCENT / 100;
-    next_vblank = TICKS * (board_frames + 2) / 60;
+    if (board_original != rate_was) { rate_was = board_original; rate_from = next_vblank; rate_n = 0; }
+    rate_n++;
+    next_vblank = rate_from + (rate_was ? (int64_t)BOARD_FRAME_TICKS * rate_n : TICKS * rate_n / 60);
     board_frames++;
     sub_int &= ~0x20;
     p403_irq(&cpu_sub, 1, true);

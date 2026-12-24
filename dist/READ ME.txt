@@ -24,6 +24,10 @@ GAMEPAD
 WHEEL, PEDALS, SHIFTER
   Esc, Controls, "Set up controls for: Gamepad / wheel": choose a row, press Enter and move the wheel or pedal.
 
+SPEED
+  The arcade ran at about 55.2 frames a second. Here it is 60, which most monitors show best; with a G-Sync or FreeSync monitor
+  try Esc, Machine, Speed: original.
+
 Something wrong? racingjam.log beside the game says what happened; its [PACE] lines say how regular the pictures were.
 
 Nothing of the game is in this package. Licences: the licenses folder.
