@@ -2,7 +2,6 @@
  * Hardware facts and the glue's behaviour come from MAME's cobra.cpp (BSD-3-Clause, copyright Ville Linde) and its Racing Jam DX work
  * (mamedev/mame pull request 17119); see THIRD_PARTY.md. */
 #include "board.h"
-#include "patches.h"
 #include "files.h"
 #include "wide.h"
 #include <stdarg.h>
@@ -11,8 +10,15 @@
 
 Cpu cpu_main, cpu_sub, cpu_gfx;
 #ifdef RECOMPILED
-extern const RecFunc rec_main[], rec_sub[], rec_gfx[]; extern const int rec_main_n, rec_sub_n, rec_gfx_n;
+extern const RecFunc rec_main[], rec_sub[], rec_gfx[]; extern const int rec_main_n, rec_sub_n, rec_gfx_n; extern const char rec_game[];
 #endif
+const Game *game = &games[0];
+void board_which(void)                         /* the program holds one game's code: that one */
+{
+#ifdef RECOMPILED
+    for (unsigned i = 0; i < sizeof games / sizeof *games; i++) if (!strcmp(games[i].id, rec_game)) game = &games[i];
+#endif
+}
 Inputs inputs;
 uint8_t main_ram[0x800000], sub_ram[0x400000], gfx_ram0[0x400000], gfx_ram1[0x400000];
 uint8_t rom_main[0x80000], rom_sub[0x80000], rom_gfx[0x80000];
@@ -95,9 +101,9 @@ static void apply(uint8_t *ram, const Patch *p, int n, const char *cpu)
 }
 static void loaded(void)
 {
-    apply(main_ram, patch_main, COUNT(patch_main), "main");
-    apply(sub_ram, patch_sub, COUNT(patch_sub), "sub");
-    apply(gfx_ram0, patch_gfx, COUNT(patch_gfx), "gfx");
+    apply(main_ram, game->patch_main, game->npatch_main, "main");
+    apply(sub_ram, game->patch_sub, game->npatch_sub, "sub");
+    apply(gfx_ram0, game->patch_gfx, game->npatch_gfx, "gfx");
 }
 
 /* ---- main CPU ------------------------------------------------------------------------------------------------------------------------------- */
@@ -195,7 +201,7 @@ uint8_t board_motor(void) { return motor; }
 bool board_car(CarState *c)                    /* Racing Jam DX: fixed point, 16.16. Its physics are at 2a900-2f800 of the main program */
 {
     *c = (CarState){ 0 };
-    if (main_ram[0x18d878] != 4) return false;
+    if (game != &games[RACJAMDX] || main_ram[0x18d878] != 4) return false;
     c->race = true;
     c->kmh = fabsf((float)(int32_t)be32(main_ram + 0x1b7680)) / 65536 / 17.4f;
     c->quick = be16(main_ram + 0x1b742c) != 0;
@@ -210,7 +216,7 @@ void board_car_quick(void)                     /* what 2b440-2b454 does when the
     uint8_t *p = main_ram + 0x1b73c0;
     pbe16(p + 0x6c, 1); pbe16(p + 0x6e, 0); pbe16(p + 0x70, 0); pbe32(p + 0x74, 0); pbe32(p + 0x78, 0);
 }
-bool board_service(void) { return main_ram[0x18d878] == 0x64 && main_ram[0x18d8bc] == 1; }        /* Racing Jam DX: the mode the game is in, and a flag set with it */
+bool board_service(void) { return game == &games[RACJAMDX] && main_ram[0x18d878] == 0x64 && main_ram[0x18d8bc] == 1; }        /* Racing Jam DX: the mode the game is in, and a flag set with it */
 
 static uint32_t adc_value(int ch)
 {
@@ -228,7 +234,6 @@ static uint32_t adc_value(int ch)
 static void adc_poll(void) { if (adc.done && ppc_now(&cpu_sub) >= adc.done) { adc.done = 0; adc.data = adc_value(adc.adr); adc.out = adc.data >> 9 & 1; adc.cycle = 0; } }
 
 void board_ata_irq(bool on) { if (on) sub_int &= ~0x80; else sub_int |= 0x80; }
-void board_jvs(uint8_t b) { (void)b; }
 
 static uint8_t sub_byte_r(uint32_t a)          /* byte registers */
 {
@@ -245,7 +250,7 @@ static uint8_t sub_byte_r(uint32_t a)          /* byte registers */
         if (!(sub_int & 0x20)) { sub_int |= 0x20; p403_irq(&cpu_sub, 1, false); }
         return v; }
     case 0x7e180001: return 1;
-    case 0x7e000003: return 0xfe;
+    case 0x7e000003: return game->lan || jvs_addressed() ? 0xfe : 0xff;
     }
     return a < 0x7e000004 ? 0xff : 0;
 }
@@ -378,8 +383,7 @@ static void rom_patch(uint8_t *rom, uint32_t a, uint32_t base)   /* one word tur
 
 static void nvram_default(void)
 {
-    static const uint8_t id[8] = { 'G', 'Y', '6', '7', '6' };
-    memcpy(nvram, id, 8);
+    memcpy(nvram, game->nvram, 14);
     uint16_t sum = 0;
     for (int i = 0; i < 14; i += 2) sum += be16(nvram + i);
     pbe16(nvram + 14, sum ^ 0xffff);
@@ -402,10 +406,16 @@ static void __attribute__((format(printf, 1, 2))) board_error(const char *fmt, .
 bool board_init(const char *roms, const char *disk)
 {
     char why[200];
-    if (!roms_load(roms, rom_main, rom_sub, rom_gfx, why, sizeof why)) { board_error("%s: %s", roms, why); return false; }
+    const Game *g = roms_load(roms, rom_main, rom_sub, rom_gfx, why, sizeof why);
+#ifdef RECOMPILED
+    board_which();
+    if (g && g != game) { snprintf(why, sizeof why, "these are the ROMs of %s", g->title); g = NULL; }
+#else
+    if (g) game = g;
+#endif
+    if (!g) { board_error("%s: %s", roms, why); return false; }
     if (!ata_open(disk)) { board_error("%s cannot be opened as a disk", disk); return false; }
-    for (int i = 0; i < COUNT(patch_rom_sub); i++) rom_patch(rom_sub, patch_rom_sub[i], 0x60000);
-    for (int i = 0; i < COUNT(patch_rom_gfx); i++) rom_patch(rom_gfx, patch_rom_gfx[i], 0);
+    for (int i = 0; i < 2; i++) { if (game->rom_sub_nop[i]) rom_patch(rom_sub, game->rom_sub_nop[i], 0x60000); if (game->rom_gfx_nop[i]) rom_patch(rom_gfx, game->rom_gfx_nop[i], 0); }
     nvram_default();
     if (getenv("COBRA_SPEED")) sscanf(getenv("COBRA_SPEED"), "%d,%d", &board_main_x, &board_gfx_x);
     ppc_init(&cpu_main, "main", CPU_603, 100000000u * board_main_x, 6 * board_main_x);
@@ -433,7 +443,7 @@ bool board_init(const char *roms, const char *disk)
     ppc_add_code(&cpu_main, rec_main, rec_main_n);
     ppc_add_code(&cpu_sub, rec_sub, rec_sub_n);
     ppc_add_code(&cpu_gfx, rec_gfx, rec_gfx_n);
-    wide_install(&cpu_main);
+    if (game == &games[RACJAMDX]) wide_install(&cpu_main);
 #endif
     board_reset();
     return true;
@@ -452,7 +462,7 @@ void board_reset(void)                         /* the power switch */
     ppc_map(&cpu_sub, 0x70000000u, 0x40000, comram[1], true);
     cpu_main.t0 = cpu_sub.t0 = cpu_gfx.t0 = 0;
     ppc_reset(&cpu_main); p403_reset(&cpu_sub); ppc_reset(&cpu_sub); ppc_reset(&cpu_gfx);
-    ata_reset(); gfx_reset(); psac_reset(); sound_reset();
+    ata_reset(); gfx_reset(); psac_reset(); sound_reset(); jvs_reset();
 }
 
 static void slice(int64_t until)
@@ -480,12 +490,12 @@ void board_frame(void)
         if (board_vblank && until >= vblank_end) board_vblank = false;
         if (until >= next_vblank) break;
     }
-    board_vblank = true;
+    board_vblank = true; gfx_vblank();
     vblank_end = next_vblank + TICKS / 60 * VBLANK_PERCENT / 100;
     if (board_original != rate_was) { rate_was = board_original; rate_from = next_vblank; rate_n = 0; }
     rate_n++;
     next_vblank = rate_from + (rate_was ? (int64_t)BOARD_FRAME_TICKS * rate_n : TICKS * rate_n / 60);
-    board_frames++;
+    board_frames++; jvs_coins();
     sub_int &= ~0x20;
     p403_irq(&cpu_sub, 1, true);
     if (vblank_en & 0x80) { main_int |= INT_VBLANK; gfx_flag = 0x80; }

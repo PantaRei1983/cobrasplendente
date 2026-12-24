@@ -40,7 +40,7 @@ static const char *const fs_text =
     "  return vec4((t >> 11) & 31, (t >> 6) & 31, (t >> 1) & 31, (t & 1) * 31) / 31.0;\n"
     "}\n"
     "vec4 bil(vec2 p) {\n"
-    "  vec2 f = floor(p), l = p - f; int u = int(f.x), v = int(f.y);\n"
+    "  p -= 0.5; vec2 f = floor(p), l = p - f; int u = int(f.x), v = int(f.y);\n"
     "  return mix(mix(texel(u, v), texel(u + 1, v), l.x), mix(texel(u, v + 1), texel(u + 1, v + 1), l.x), l.y);\n"
     "}\n"
     "void main() {\n"

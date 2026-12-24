@@ -9,7 +9,7 @@ enum { TCR_PIE = 0x04000000, TCR_FIE = 0x00800000, TCR_ARE = 0x00400000, TSR_PIS
 enum { SPU_LS = 0, SPU_DIVH = 4, SPU_DIVL = 5, SPU_CTL = 6, SPU_RXC = 7, SPU_TXC = 8, SPU_BUF = 9 };
 #define NEVER INT64_MAX
 
-static struct { uint32_t irqstate, pit_reload; int64_t pit_at, fit_at, dma_at[4], spu_at, spu_period; uint8_t spu[16], txbuf, rxbuf; } P;
+static struct { uint32_t irqstate, pit_reload; int64_t pit_at, fit_at, dma_at[4], spu_at, spu_period; uint8_t spu[16], txbuf, rxbuf, fifo[512]; uint32_t fifo_in, fifo_out; } P;
 
 void p403_irq(Cpu *c, uint32_t mask, bool on)
 {
@@ -114,8 +114,15 @@ static void spu_timer(Cpu *c)
     P.spu_at = ppc_now(c) + P.spu_period;
 }
 
-static void spu_tick(Cpu *c)                   /* nothing is on the JVS bus: what is sent goes nowhere */
+void p403_spu_receive(uint8_t b) { if (P.fifo_in - P.fifo_out < sizeof P.fifo) P.fifo[P.fifo_in++ % sizeof P.fifo] = b; }
+
+static void spu_tick(Cpu *c)                   /* the time of one character has passed */
 {
+    if ((P.spu[SPU_RXC] & 0x80) && P.fifo_in != P.fifo_out) {
+        const int mode = (P.spu[SPU_RXC] >> 5) & 3;
+        if (mode >= 2) { uint8_t b = P.fifo[P.fifo_out % sizeof P.fifo]; if (dma_byte(c, mode, &b, true)) P.fifo_out++; }
+        else if (!(P.spu[SPU_LS] & 0x80)) { P.rxbuf = P.fifo[P.fifo_out++ % sizeof P.fifo]; P.spu[SPU_LS] |= 0x80; }
+    }
     if (P.spu[SPU_TXC] & 0x80) {
         const int mode = (P.spu[SPU_TXC] >> 5) & 3;
         if (!(P.spu[SPU_LS] & 4)) { board_jvs(P.txbuf); P.spu[SPU_LS] = (P.spu[SPU_LS] | 4) & ~2; }
@@ -127,8 +134,7 @@ static void spu_tick(Cpu *c)                   /* nothing is on the JVS bus: wha
 
 uint8_t p403_spu_r(Cpu *c, int reg)
 {
-    (void)c;
-    if (reg == SPU_BUF) { P.spu[SPU_LS] &= ~0x80; return P.rxbuf; }
+    if (reg == SPU_BUF) { P.spu[SPU_LS] &= ~0x80; spu_irqs(c); return P.rxbuf; }
     return P.spu[reg];
 }
 

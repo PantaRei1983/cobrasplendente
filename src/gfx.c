@@ -95,7 +95,7 @@ static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
             int r = (int)p[4], gg = (int)p[5], bb = (int)p[6], al = (int)p[7];
             r = r < 0 ? 0 : r > 1023 ? 1023 : r; gg = gg < 0 ? 0 : gg > 1023 ? 1023 : gg; bb = bb < 0 ? 0 : bb > 1023 ? 1023 : bb; al = al < 0 ? 0 : al > 255 ? 255 : al;
             if (d->textured) {
-                const float oow = p[1] == 0 ? 1.0f : 1.0f / p[1], tu = p[2] * oow * tw, tv = p[3] * oow * th, iu = floorf(tu), iv = floorf(tv);
+                const float oow = p[1] == 0 ? 1.0f : 1.0f / p[1], tu = p[2] * oow * tw - 0.5f, tv = p[3] * oow * th - 0.5f, iu = floorf(tu), iv = floorf(tv);
                 const int u = (int)iu, v = (int)iv, lu = (int)((tu - iu) * 255), lv = (int)((tv - iv) * 255);
                 const uint32_t t = mix(mix(texel(d, u, v, tw, th, fmt), texel(d, u + 1, v, tw, th, fmt), lu),
                                        mix(texel(d, u, v + 1, tw, th, fmt), texel(d, u + 1, v + 1, tw, th, fmt), lu), lv);
@@ -144,11 +144,14 @@ static void gram_w(uint32_t a, uint32_t mask, uint32_t v)
     gram[a] = (gram[a] & ~mask) | (v & mask);
 }
 
+static bool shown;                             /* a picture in this vblank */
+void gfx_vblank(void) { shown = false; }
+
 static void reg_w(uint64_t v)
 {
     if (regsel == 0x10 || regsel == 0) {       /* swaps the buffers: 0x10 Racing Jam DX, 0 Fighting Wu-Shu */
         display = v;
-        gfx_frames++;
+        gfx_frames++; shown = true;
         if (gfx_sink) gfx_sink->swap();
         if (!gfx_sink || gfx_both)
         for (int y = 0; y < 400; y++) {
@@ -283,9 +286,9 @@ void gfx_request(uint64_t v)                   /* what the CPU wants to read nex
 }
 
 static uint32_t last_fifo;
-uint64_t gfx_status_r(uint32_t pa, int size)   /* 0xffff0000: ready and vblank, FIFO test */
+uint64_t gfx_status_r(uint32_t pa, int size)   /* 0xffff0000: ready and time to show a picture (one per vblank), FIFO test */
 {
-    const uint8_t b[8] = { (uint8_t)(0x78 | (board_vblank ? 0 : 3)), 0, 0x7f, 0, (uint8_t)(last_fifo & 3), 0, 0, 0 };
+    const uint8_t b[8] = { (uint8_t)(0x78 | (board_vblank && !shown ? 0 : 3)), 0, 0x7f, 0, (uint8_t)(last_fifo & 3), 0, 0, 0 };
     uint64_t v = 0;
     for (int i = 0; i < size; i++) v = v << 8 | b[(pa + i) & 7];
     return v;

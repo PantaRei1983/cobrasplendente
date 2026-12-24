@@ -302,7 +302,7 @@ int main(int argc, char **argv)
         if ((f = file_open(disk, "rb"))) fclose(f); else *disk = 0;
     }
     static const char *const where[] = { "roms", "." };
-    for (int i = 0; i < 2 && (!*roms || !*disk); i++) files_find(where[i], roms, sizeof roms, disk, sizeof disk);
+    for (int i = 0; i < 2 && (!*roms || !*disk); i++) files_find(game, where[i], roms, sizeof roms, disk, sizeof disk);
     if (!*roms || !*disk) {
         char m[600];
         snprintf(m, sizeof m, "%s%s%s not found.\n\nPut MAME's racjamdx.zip and 676a04.chd in the \"roms\" folder beside the program.", *roms ? "" : "The ROM zip", *roms || *disk ? "" : " and ", *disk ? "" : "the disk (CHD)");

@@ -75,14 +75,13 @@ bool disk_read(Disk *d, uint64_t at, void *buf, uint32_t n)
 
 /* ---- the ROMs ---------------------------------------------------------------------------------------------------------------------------- */
 enum { ROM = 0x80000 };
-static const struct { const char *name; uint32_t crc; } want[3] = { { "676a01.33d", 0x1e6238f1 }, { "676a02.24r", 0x371978ed }, { "676a03.u17", 0x66f77cbd } };
-
 static size_t zip_read(void *u, mz_uint64 at, void *b, size_t n) { FILE *f = u; return fseeko(f, (off_t)at, SEEK_SET) ? 0 : fread(b, 1, n, f); }
 
-bool roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uint8_t *rom_gfx, char *why, int whyn)
+const Game *roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uint8_t *rom_gfx, char *why, int whyn)
 {
     uint8_t *const to[3] = { rom_main, rom_sub, rom_gfx };
-    bool got[3] = { false };
+    enum { GAMES = sizeof games / sizeof *games };
+    bool got[GAMES][3] = { { false } };
     FILE *f = file_open(path, "rb");
     char magic[4] = "";
     if (f && fread(magic, 1, 4, f) == 4 && !memcmp(magic, "PK", 2)) {
@@ -94,41 +93,47 @@ bool roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uint8_t *r
             for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); i++) {
                 mz_zip_archive_file_stat st;
                 if (!mz_zip_reader_file_stat(&z, i, &st) || st.m_uncomp_size != ROM) continue;
-                for (int k = 0; k < 3; k++) if (st.m_crc32 == want[k].crc) got[k] = mz_zip_reader_extract_to_mem(&z, i, to[k], ROM, 0);
+                for (int g = 0; g < GAMES; g++) for (int k = 0; k < 3; k++) if (st.m_crc32 == games[g].rom[k].crc) got[g][k] = mz_zip_reader_extract_to_mem(&z, i, to[k], ROM, 0);
             }
             mz_zip_reader_end(&z);
         }
-    } else for (int k = 0; k < 3; k++) {       /* a folder with the three files */
+    } else for (int g = 0; g < GAMES; g++) for (int k = 0; k < 3; k++) {       /* a folder with the three files */
         char p[1200];
-        snprintf(p, sizeof p, "%s/%s", path, want[k].name);
+        snprintf(p, sizeof p, "%s/%s", path, games[g].rom[k].name);
         FILE *r = file_open(p, "rb");
         if (!r) continue;
-        got[k] = fread(to[k], 1, ROM, r) == ROM && mz_crc32(MZ_CRC32_INIT, to[k], ROM) == want[k].crc;
+        got[g][k] = fread(to[k], 1, ROM, r) == ROM && mz_crc32(MZ_CRC32_INIT, to[k], ROM) == games[g].rom[k].crc;
         fclose(r);
     }
     if (f) fclose(f);
-    if (got[0] && got[1] && got[2]) return true;
-    if (why) snprintf(why, (size_t)whyn, "missing or different: %s%s%s", got[0] ? "" : "676a01.33d ", got[1] ? "" : "676a02.24r ", got[2] ? "" : "676a03.u17");
-    return false;
+    int best = 0, most = 0;
+    for (int g = 0; g < GAMES; g++) {
+        const int n = got[g][0] + got[g][1] + got[g][2];
+        if (n == 3) return &games[g];
+        if (n > most) { most = n; best = g; }
+    }
+    if (why && !most) snprintf(why, (size_t)whyn, "these are not the ROMs of %s or %s", games[0].title, games[1].title);
+    else if (why) snprintf(why, (size_t)whyn, "%s, missing or different: %s %s %s", games[best].title, got[best][0] ? "" : games[best].rom[0].name, got[best][1] ? "" : games[best].rom[1].name, got[best][2] ? "" : games[best].rom[2].name);
+    return NULL;
 }
 
-static void look(const char *path, char *roms, int romsn, char *disk, int diskn)
+static void look(const Game *g, const char *path, char *roms, int romsn, char *disk, int diskn)
 {
     const size_t n = strlen(path);
     if (n < 4) return;
     const char *e = path + n - 4;
     if (!strcmp(e, ".zip") || !strcmp(e, ".ZIP")) {
         uint8_t *t = *roms ? NULL : malloc(3 * ROM);
-        if (t && roms_load(path, t, t + ROM, t + 2 * ROM, NULL, 0)) snprintf(roms, (size_t)romsn, "%s", path);
+        if (t && roms_load(path, t, t + ROM, t + 2 * ROM, NULL, 0) == g) snprintf(roms, (size_t)romsn, "%s", path);
         free(t);
     } else if ((!strcmp(e, ".chd") || !strcmp(e, ".CHD")) && !*disk) {
         Disk *d = disk_open(path);
-        if (d && !strcmp(disk_sha1(d), DISK_SHA1)) snprintf(disk, (size_t)diskn, "%s", path);
+        if (d && !strcmp(disk_sha1(d), g->sha1)) snprintf(disk, (size_t)diskn, "%s", path);
         disk_close(d);
     }
 }
 
-void files_find(const char *dir, char *roms, int romsn, char *disk, int diskn)
+void files_find(const Game *g, const char *dir, char *roms, int romsn, char *disk, int diskn)
 {
     char p[2048];
 #ifdef _WIN32
@@ -142,13 +147,13 @@ void files_find(const char *dir, char *roms, int romsn, char *disk, int diskn)
         char name[1024];
         if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || !WideCharToMultiByte(CP_UTF8, 0, f.cFileName, -1, name, sizeof name, NULL, NULL)) continue;
         snprintf(p, sizeof p, "%s\\%s", *dir ? dir : ".", name);
-        look(p, roms, romsn, disk, diskn);
+        look(g, p, roms, romsn, disk, diskn);
     } while (FindNextFileW(h, &f));
     FindClose(h);
 #else
     DIR *d = opendir(*dir ? dir : ".");
     if (!d) return;
-    for (struct dirent *e; (e = readdir(d)); ) { snprintf(p, sizeof p, "%s/%s", *dir ? dir : ".", e->d_name); look(p, roms, romsn, disk, diskn); }
+    for (struct dirent *e; (e = readdir(d)); ) { snprintf(p, sizeof p, "%s/%s", *dir ? dir : ".", e->d_name); look(g, p, roms, romsn, disk, diskn); }
     closedir(d);
 #endif
 }

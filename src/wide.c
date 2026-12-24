@@ -16,7 +16,7 @@ float wide_k = 1; bool wide_edges = true;
 static CodeFn lists;
 static uint8_t copy[0x10000];
 
-bool wide_race(void) { return main_ram[0x18d878] == 4; }
+bool wide_race(void) { return game == &games[RACJAMDX] && main_ram[0x18d878] == 4; }
 void wide_set(float k, bool hud_edges) { wide_k = k < 1.01f ? 1 : k > 2.7f ? 2.7f : k; wide_edges = hud_edges; }
 
 static int near_int(float v) { return (int)floorf(v + 0.5f); }
