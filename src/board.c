@@ -209,7 +209,7 @@ static uint32_t adc_value(int ch)
     if (ch > 4) return 0;
     int v = in[ch] & 0x3ff;
     if (ch == 0 && !motor_tested && abs(v - 0x200) < 0x20) {            /* the start-up test: the motor turns a wheel nobody holds */
-        const int t = (motor & 15) * 0x22;
+        const int t = (motor & 15) * 40;       /* at 13, the most it gets, to the stops. The game takes how far it went, less 32, as full lock */
         v += motor & 0x10 ? t : -t;
         v = v < 0 ? 0 : v > 0x3ff ? 0x3ff : v;
     }
