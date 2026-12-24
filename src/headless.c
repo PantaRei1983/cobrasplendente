@@ -78,6 +78,11 @@ int main(int argc, char **argv)
         struct timespec a, b; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &a);
         board_frame();
         wave();
+        if (getenv("COBRA_WATCH")) {           /* hex,hex,...: these words of main RAM after every frame, as numbers */
+            printf("W %d", i);
+            for (const char *q = getenv("COBRA_WATCH"); q && *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL) { uint32_t w = be32(main_ram + (strtoul(q, NULL, 16) & 0x7ffffc)); float f; memcpy(&f, &w, 4); printf(" %.6g", f); }
+            putchar('\n');
+        }
         if (getenv("COBRA_PACE")) {                        /* this 60th: new pictures, triangles, time it took here, interpreted instructions */
             clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &b);
             printf("%d %u %u %.2f %u %u %u\n", i, gfx_frames - swaps, gfx_tris - tris, (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6, (unsigned)(cpu_main.n_int - was[0]), (unsigned)(cpu_sub.n_int - was[1]), (unsigned)(cpu_gfx.n_int - was[2]));

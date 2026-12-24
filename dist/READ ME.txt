@@ -24,6 +24,13 @@ GAMEPAD
 WHEEL, PEDALS, SHIFTER
   Esc, Controls, "Set up controls for: Gamepad / wheel": choose a row, press Enter and move the wheel or pedal.
 
+SERVICE MODE (the machine's own settings: coins, courses, difficulty)
+  F2 while the demo runs. Up / Down (arrows, the pad's cross, Z / A or the gear buttons) choose, Start (Enter) changes.
+  Leave a page with SAVE AND EXIT, the I/O check with Up held + Start, the service mode with GAME MODE.
+
+THE CAR SLIDES WITH A GAMEPAD?
+  Esc, Controls: a slower "Stick steering speed", less "most steering", or a larger deadzone if it pulls to one side.
+
 SPEED
   The arcade ran at about 55.2 frames a second. Here it is 60, which most monitors show best; with a G-Sync or FreeSync monitor
   try Esc, Machine, Speed: original.

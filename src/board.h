@@ -22,6 +22,7 @@ extern bool board_original;
 
 bool board_init(const char *roms, const char *disk);        /* roms: MAME's zip or a folder; disk: the CHD or a raw image */
 extern char board_failure[400];                /* why it returned false */
+bool board_service(void);                      /* the game's service (test) mode is on the screen */
 uint8_t board_motor(void);                     /* the steering motor: bits 0-3 the torque, bit 4 to the right */
 void board_reset(void);
 void board_nvram(const char *file, bool save);  /* the battery-backed memory */

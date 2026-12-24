@@ -191,6 +191,7 @@ static uint32_t switches(void)                 /* LAN board, active low; bits 4-
 }
 
 uint8_t board_motor(void) { return motor; }
+bool board_service(void) { return main_ram[0x18d878] == 0x64 && main_ram[0x18d8bc] == 1; }        /* Racing Jam DX: the mode the game is in, and a flag set with it */
 
 static uint32_t adc_value(int ch)
 {

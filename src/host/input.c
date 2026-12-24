@@ -26,7 +26,7 @@ typedef struct { char guid[40]; int axes, buttons, kind, idx, dir, rest; } Raw; 
 static Raw raw[NACT];
 enum { MAXDEV = 12 };
 static struct { SDL_GameController *gc; SDL_Joystick *js; SDL_JoystickID id; char guid[40]; } dev[MAXDEV];       /* js: only a device that is no gamepad */
-static int steer_range = 100, steer_curve = 15, ffb = 60, auto_clutch = 1;
+static int steer_range = 100, steer_curve = 15, stick_speed = 1, stick_lock = 100, stick_dead = 12, ffb = 60, auto_clutch = 1;
 static bool ffb_rev;
 static int rebinding = -1;
 
@@ -140,7 +140,7 @@ static bool capture(const SDL_Event *e, void *u)
 }
 
 /* ---- the menu's Controls page ------------------------------------------------------------------------------------------------------------- */
-enum { R_FFB, R_FFBREV, R_CLUTCH, R_RANGE, R_CURVE, R_RESET, R_VIEW, R_ACT };
+enum { R_FFB, R_FFBREV, R_CLUTCH, R_RANGE, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RESET, R_VIEW, R_ACT };
 static int pg_n(void) { return R_ACT + NACT; }
 static bool pg_val(int r) { return r != R_RESET; }
 static bool any_wheel(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].js && eng_ffb_capable(dev[i].js)) return true; return false; }
@@ -153,6 +153,9 @@ static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
     case R_CLUTCH: snprintf(l, ln, "Clutch"); snprintf(v, vn, "%s", auto_clutch ? "by itself with Gear up / down" : "always the player's"); return;
     case R_RANGE: snprintf(l, ln, "Steering range"); snprintf(v, vn, "%d%% of the wheel's turn is full lock", steer_range); return;
     case R_CURVE: snprintf(l, ln, "Stick steering"); snprintf(v, vn, "%s", steer_curve <= 10 ? "Linear" : steer_curve <= 15 ? "Medium" : steer_curve <= 20 ? "Smooth" : "Very smooth"); return;
+    case R_SPEED: snprintf(l, ln, "Stick steering speed"); snprintf(v, vn, "%s", stick_speed == 0 ? "Slow" : stick_speed == 1 ? "Medium" : "Fast"); return;
+    case R_LOCK: snprintf(l, ln, "Stick / keys: most steering"); snprintf(v, vn, "%d%% of full lock", stick_lock); return;
+    case R_DEAD: snprintf(l, ln, "Stick deadzone"); snprintf(v, vn, "%d%%", stick_dead); return;
     case R_RESET: snprintf(l, ln, "Reset to defaults (keys, buttons, axes)"); return;
     case R_VIEW: snprintf(l, ln, EB_VIEW_LABEL); snprintf(v, vn, "%s", eb_view_name()); return;
     }
@@ -176,6 +179,9 @@ static void pg_change(int r, int dir)
     case R_CLUTCH: auto_clutch = !auto_clutch; eng_cfg_set_int("auto_clutch", auto_clutch); return;
     case R_RANGE: steer_range = step(steer_range, dir, 5, 10, 100); eng_cfg_set_int("steer_range", steer_range); return;
     case R_CURVE: steer_curve = step(steer_curve, dir, 5, 10, 25); eng_cfg_set_int("stick_curve", steer_curve); return;
+    case R_SPEED: stick_speed = dir < 0 ? (stick_speed + 2) % 3 : (stick_speed + 1) % 3; eng_cfg_set_int("stick_speed", stick_speed); return;
+    case R_LOCK: stick_lock = step(stick_lock, dir, 5, 30, 100); eng_cfg_set_int("stick_lock", stick_lock); return;
+    case R_DEAD: stick_dead = step(stick_dead, dir, 2, 4, 40); eng_cfg_set_int("stick_deadzone", stick_dead); return;
     case R_RESET: if (dir) return; for (int a = 0; a < NACT; a++) { for (int d = 0; d < EB_NDEV; d++) if (eb_changed(&bind[a], d)) eb_put(bind, NACT, a, d, "", save); if (raw[a].kind) { raw[a].kind = 0; raw_save(a); } } return;
     case R_VIEW: eb_view_step(dir); return;
     }
@@ -209,6 +215,9 @@ void input_init(void)
     eb_load(bind, NACT, eng_cfg_get);
     ffb = eng_cfg_int("ffb_strength", 60); ffb_rev = eng_cfg_int("ffb_invert", 0); auto_clutch = eng_cfg_int("auto_clutch", 1);
     steer_range = eng_cfg_int("steer_range", 100); steer_curve = eng_cfg_int("stick_curve", 15);
+    stick_speed = eng_cfg_int("stick_speed", 1); if (stick_speed < 0 || stick_speed > 2) stick_speed = 1;
+    stick_lock = eng_cfg_int("stick_lock", 100); if (stick_lock < 30 || stick_lock > 100) stick_lock = 100;
+    stick_dead = eng_cfg_int("stick_deadzone", 12); if (stick_dead < 4 || stick_dead > 40) stick_dead = 12;
     if (steer_range < 10 || steer_range > 100) steer_range = 100;
     scan();
     input_neutral();
@@ -247,18 +256,30 @@ void input_update(void)
     /* steering: a wheel's axis goes straight through; a stick has a deadzone, a curve and a top speed; keys ramp */
     if (raw_js(&raw[A_LEFT]) || raw_js(&raw[A_RIGHT])) { wheel = (raw_value(A_RIGHT) - raw_value(A_LEFT)) * 100 / steer_range; }
     else {
-        const float s = an[A_RIGHT] - an[A_LEFT], dz = 0.12f, m = fabsf(s) <= dz ? 0 : (fabsf(s) - dz) / (1 - dz);
+        const float s = an[A_RIGHT] - an[A_LEFT], dz = stick_dead / 100.0f, most = stick_lock / 100.0f;
+        static const float fast[3] = { 0.045f, 0.075f, 0.16f };              /* of full lock in a 60th: the arcade's wheel takes a third of a second to get there */
+        const float m = fabsf(s) <= dz ? 0 : (fabsf(s) - dz) / (1 - dz);
         const bool kl = key(A_LEFT, mouse) || pad_button(A_LEFT), kr = key(A_RIGHT, mouse) || pad_button(A_RIGHT);
-        if (kl != kr) wheel = ramp(wheel, kr ? 1 : -1, 0.045f);
-        else if (m > 0) wheel = ramp(wheel, copysignf(powf(m > 1 ? 1 : m, steer_curve / 10.0f), s), 0.16f);
+        if (kl != kr) wheel = ramp(wheel, kr ? most : -most, 0.045f);
+        else if (m > 0) wheel = ramp(wheel, copysignf(most * powf(m > 1 ? 1 : m, steer_curve / 10.0f), s), fast[stick_speed]);
         else wheel = ramp(wheel, 0, 0.09f);
     }
     wheel = wheel < -1 ? -1 : wheel > 1 ? 1 : wheel;
+    /* the service mode's menus: "gear shift up / down" chooses. There the two buttons, the arrow keys and the cross are a lever that springs back */
+    const bool service = board_service();
+    bool up = on[A_UP], down = on[A_DOWN], arrow = false;
+    if (service) {
+        const uint8_t *k = SDL_GetKeyboardState(NULL);
+        arrow = k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_DOWN];
+        up |= k[SDL_SCANCODE_UP]; down |= k[SDL_SCANCODE_DOWN];
+        for (int i = 0; i < MAXDEV; i++) if (dev[i].gc) { up |= SDL_GameControllerGetButton(dev[i].gc, SDL_CONTROLLER_BUTTON_DPAD_UP); down |= SDL_GameControllerGetButton(dev[i].gc, SDL_CONTROLLER_BUTTON_DPAD_DOWN); }
+        gear = shifting = 0;
+    }
     static const int pa[4] = { A_GAS, A_BRAKE, A_HAND, A_CLUTCH };
     for (int i = 0; i < 4; i++) {
         const int a = pa[i];
         const float r = raw_value(a), x = an[a] > r ? an[a] : r;
-        const bool dig = key(a, mouse) || pad_button(a);
+        const bool dig = (key(a, mouse) && !arrow) || pad_button(a);
         pedal[i] = dig ? ramp(pedal[i], 1, 0.12f) : x > 0.02f ? x : ramp(pedal[i], 0, 0.2f);
         if (pedal[i] > 1) pedal[i] = 1;
     }
@@ -267,12 +288,14 @@ void input_update(void)
     for (int g = 0; g < 5; g++) if (on[A_G1 + g]) h = g + 1;
     if (on[A_REV]) h = -1;
     if (h) { gate_used = true; gear = h; } else if (gate_used) gear = 0;
-    if (fall[A_UP] && gear < 5) { gate_used = false; gear++; shifting = 14; }
-    if (fall[A_DOWN] && gear > -1) { gate_used = false; gear--; shifting = 14; }
+    if (service) ;
+    else if (fall[A_UP] && gear < 5) { gate_used = false; gear++; shifting = 14; }
+    else if (fall[A_DOWN] && gear > -1) { gate_used = false; gear--; shifting = 14; }
     if (shifting) shifting--;
     const int in = shifting > 9 ? 0 : gear < 0 ? 6 : gear;       /* neutral for a moment between two gears */
     Inputs n = { .start = on[A_START], .view = on[A_VIEW], .coin = on[A_COIN], .service = on[A_SERVICE], .test = on[A_TEST] };
     n.gear_left = in == 1 || in == 2; n.gear_right = in == 5 || in == 6; n.gear_up = in & 1; n.gear_down = in && !(in & 1);
+    if (service && !h) { n.gear_up = up; n.gear_down = down && !up; }
     n.wheel = (uint16_t)(0x200 + wheel * 0x1ff); n.gas = (uint16_t)(pedal[0] * 0x3ff); n.brake = (uint16_t)(pedal[1] * 0x3ff); n.handbrake = (uint16_t)(pedal[2] * 0x3ff);
     n.clutch = (uint16_t)((shifting && auto_clutch ? 1 : pedal[3]) * 0x3ff);
     inputs = n;
