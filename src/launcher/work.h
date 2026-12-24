@@ -1,0 +1,40 @@
+/* work.h -- the launcher's work, away from its window: find the player's files, get the C compiler, translate, compile, link, tidy up */
+#ifndef WORK_H
+#define WORK_H
+#include <stdbool.h>
+#include <stdint.h>
+
+#define GAME_EXE "RacingJamDX.exe"
+#define VERSION "0.1"                          /* a game built by another version is offered to be built again */
+
+enum { S_FILES, S_TOOLS, S_TRANSLATE, S_COMPILE, S_LINK, S_COUNT };
+typedef struct {
+    char roms[1024], disk[1024];               /* the player's files, "" = not found */
+    volatile int step;                         /* the one running, S_COUNT = finished */
+    volatile float part;                       /* of the step, 0..1 */
+    char detail[200], error[600];
+    volatile bool running, done, stop;
+} Work;
+extern Work work;
+
+void work_find(void);                          /* looks beside the launcher and in roms/ */
+void work_take(const char *path);              /* a file the player chose or dropped */
+bool work_built(void);                         /* the game is there, and of this version */
+bool work_present(void);                       /* the game is there */
+void work_start(void);                         /* on a thread of its own */
+bool work_leftovers(void);                     /* temp/ exists */
+double work_leftover_mb(void);
+bool work_tidy(void);                          /* deletes temp/ */
+bool work_play(void);
+
+/* win.c: what only the system can do. Paths are UTF-8; http_get reports 0..1 and stops when asked */
+bool sys_download(const char *url, const char *to, volatile float *part, char *detail, int dn, volatile bool *stop, char *why, int wn);
+int sys_run(const char *cmd, const char *dir, const char *log);        /* waits; the exit code, -1 = did not start */
+bool sys_spawn(const char *exe);
+bool sys_open_dialog(const char *title, const char *filter, char *path, int n);
+bool sys_mkdir(const char *path);
+bool sys_exists(const char *path);
+bool sys_remove_tree(const char *path);
+double sys_tree_mb(const char *path);
+bool sys_copy(const char *from, const char *to);
+#endif

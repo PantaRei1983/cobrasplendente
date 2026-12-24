@@ -1,0 +1,57 @@
+#!/bin/bash
+# Builds the Windows release from Linux: out/cobrasplendente-windows/ -- the launcher, engine/ (what it needs to build the game on the player's PC: the
+# program without the game, two headers, SDL2, fonts) and an empty roms/ -- and its zip. Nothing of the game goes in.
+# Needs: zig 0.16.0 (pip install ziglang==0.16.0, or ZIG=/path/to/zig), curl, zip.
+#   dist/build-windows.sh            the release
+#   dist/build-windows.sh ROMS CHD   also the finished game (out/test/), as the launcher would make it, for tests
+set -e
+cd "$(dirname "$0")/.."
+ZIG=${ZIG:-python3 -m ziglang}
+OUT=out; R=$OUT/cobrasplendente-windows; O=$OUT/obj; DL=${DL:-$OUT/dl}
+SDL_VER=2.32.10; SDL_SHA=83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2
+mkdir -p $O $DL
+if [ ! -d $DL/SDL2-$SDL_VER ]; then
+    [ -f $DL/sdl.tgz ] || curl -fsSL -o $DL/sdl.tgz https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VER/SDL2-devel-$SDL_VER-mingw.tar.gz
+    echo "$SDL_SHA  $DL/sdl.tgz" | sha256sum -c - >/dev/null
+    tar xzf $DL/sdl.tgz -C $DL SDL2-$SDL_VER/x86_64-w64-mingw32 SDL2-$SDL_VER/LICENSE.txt
+fi
+SDL=$DL/SDL2-$SDL_VER/x86_64-w64-mingw32
+C=third_party/libchdr
+CHD="-I$C/include -I$C/deps/lzma-26.02/include -I$C/deps/miniz-3.1.2 -I$C/deps/zstd-1.5.7"
+CC="$ZIG cc -target x86_64-windows-gnu -mcpu=x86_64_v2"
+F="-std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -Wno-everything -fno-sanitize=undefined -Isrc -Iengine -I$SDL/include -I$SDL/include/SDL2 $CHD -Dmain=SDL_main"
+compile() {     # source, extra flags: an object, when the source or a header is newer
+    local o=$O/$(echo "$1" | tr '/' '_' | sed 's/c$/o/')
+    if [ ! -f $o ] || [ -n "$(find "$1" src engine third_party -newer $o \( -name '*.h' -o -path "$1" \) -print -quit)" ]; then echo "  $1" >&2; $CC $F $2 -c "$1" -o $o; fi
+    echo $o
+}
+GAME="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c)"
+for f in $(ls src/*.c | grep -vE 'headless|board.c') src/host/*.c engine/*.c; do GAME="$GAME $(compile $f)"; done
+GAME="$GAME $(compile src/board.c -DRECOMPILED)"
+rm -f $O/libracingjam.a; $ZIG ar rcs $O/libracingjam.a $GAME
+SYS="-lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32"
+
+(cd dist && $ZIG rc /fo ../$O/icon.res icon.rc)
+
+# --- the launcher and what it takes along
+L="$O/icon.res $(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) $(compile src/files.c) $(compile src/ppc_dec.c)"
+for f in src/launcher/*.c src/recomp/recomp.c src/recomp/game.c; do L="$L $(compile $f)"; done
+rm -rf $R; mkdir -p $R/engine/fonts $R/roms
+$CC -s -Wl,--subsystem,windows -o "$R/cobrasplendente.exe" $L $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS -lwininet -lcomdlg32
+cp $O/libracingjam.a $O/icon.res $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a src/ppc.h src/ppc_ops.h $R/engine/
+cp third_party/fonts/* $R/engine/fonts/
+mkdir -p $R/licenses; cp LICENSE THIRD_PARTY.md $R/licenses/; cp engine/LICENSE $R/licenses/engine.txt; cp $C/LICENSE.txt $R/licenses/libchdr.txt; cp $DL/SDL2-$SDL_VER/LICENSE.txt $R/licenses/SDL2.txt; cp third_party/fonts/OFL-Poppins.txt $R/licenses/Poppins.txt
+cp "dist/READ ME.txt" "$R/"
+echo "Put racjamdx.zip and 676a04.chd here." > "$R/roms/put the two files here.txt"
+(cd $OUT && rm -f cobrasplendente-windows.zip && zip -q -r cobrasplendente-windows.zip cobrasplendente-windows)
+ls -la $R $OUT/*.zip
+
+if [ $# -ge 2 ]; then
+    T=$OUT/test; mkdir -p $T/fonts $T/roms $OUT/gen; rm -f $OUT/gen/*
+    gcc -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -w -Isrc $CHD src/recomp/*.c src/ppc_dec.c src/files.c build/lib/libchdr.a -o $OUT/recomp -lm
+    $OUT/recomp "$1" "$2" $OUT/gen
+    ls $OUT/gen/*.c | xargs -P 2 -I{} sh -c '[ {}.o -nt {} ] || '"$CC -std=gnu11 -O2 -Wno-everything -fno-sanitize=undefined -Isrc"' -c {} -o {}.o'
+    $CC -s -Wl,--subsystem,windows -o $T/RacingJamDX.exe $OUT/gen/*.o $O/icon.res $O/libracingjam.a $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS
+    cp third_party/fonts/*.ttf $T/fonts/
+    ls -la $T
+fi

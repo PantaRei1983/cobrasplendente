@@ -1,0 +1,27 @@
+RACING JAM DX (Konami, 1997) ON WINDOWS
+=======================================
+
+What you need: MAME's racjamdx.zip (the boot ROMs) and 676a04.chd (the hard disk), a 64-bit Windows 10 or 11, a graphics
+card with OpenGL 3, about 1 GB free while the game is built.
+
+1. Unpack this folder somewhere of yours (not in Program Files).
+2. Put racjamdx.zip and 676a04.chd in the roms folder (or drop them on the launcher's window).
+3. Start cobrasplendente.exe and press "Build the game". It downloads a C compiler (99 MB, once), translates the game's own
+   programs and compiles them: a few minutes. At the end it asks whether to delete the temporary files.
+4. Press Play. From then on RacingJamDX.exe can be started by itself; it reads the two files where they are, so keep them.
+
+The very first start fills the machine's settings memory and takes a little longer.
+
+KEYS (all of them can be changed: Esc, Controls)
+  Arrows           steer, gas, brake           Space   hand brake       C   clutch
+  Z / A            gear up / down              V       view             5   coin       Enter   start
+  Numeric pad      the six gears of the gate   F2      test menu        9   service
+  Esc  menu        F11  full screen            F12     screenshot       P   pause
+GAMEPAD
+  Left stick steers, RT gas, LT brake, A hand brake, RB / LB gear up / down, Y view, Start, Back = coin, R3 = menu
+WHEEL, PEDALS, SHIFTER
+  Esc, Controls, "Set up controls for: Gamepad / wheel": choose a row, press Enter and move the wheel or pedal.
+
+Something wrong? racingjam.log beside the game says what happened.
+
+Nothing of the game is in this package. Licences: the licenses folder.

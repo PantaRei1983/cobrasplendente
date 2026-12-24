@@ -2,24 +2,30 @@
 
 Konami's Cobra arcade hardware on a PC, by static recompilation: **Racing Jam DX** first, Fighting Wu-Shu 2nd! later.
 
-The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. The aim is a Windows launcher that takes your own ROM zip and CHD,
+The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
 ## State
 
-Work in progress: there is no launcher and no window yet.
+Racing Jam DX runs: boot tests, demo, menus, races, sound, on Windows (and Linux, for development).
 
-- The three CPUs (interpreter), the FIFOs, shared memory, 403 peripherals, disk, graphics chip (software) and tilemaps work: Racing Jam DX passes
-  its boot tests, loads from the disk and runs its attract mode and test menu.
-- The recompiler translates the three programs to C (`./build.sh ROM_DIR DISK_IMAGE` builds `build/headless_rec`), and the sound chip plays.
-- `build/racingjam` is the game in a window (SDL2, OpenGL 3): run it with the ROM zip and the CHD in a `roms` folder beside it.
-- Missing: the Windows build and its launcher.
+- `src/` the board: the three CPUs, FIFOs, disk, graphics chip, sound, tilemaps. `src/recomp/` the recompiler. `src/host/` the game's window,
+  renderer and controls. `src/launcher/` the launcher. `engine/` menu, display, bindings, audio and force feedback code.
+- Only part of the instructions is still interpreted (less than 1%): code reached in ways the recompiler does not see.
+- Not done: the TMS57002 effects chip, link play, widescreen, Linux and macOS launchers, Fighting Wu-Shu 2nd!.
 
-`./build.sh` builds `build/headless`, a test program for Linux without a window:
+## The Windows release
 
-    build/headless ROM_DIR DISK_IMAGE FRAMES [picture every N frames] [prefix]
+`dist/build-windows.sh` (Linux, with zig 0.16.0) makes `out/cobrasplendente-windows.zip`: the launcher, the program without the game, headers, fonts and
+an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd` in `roms`, start `cobrasplendente.exe`, press "Build the game".
 
-`ROM_DIR` holds `676a01.33d`, `676a02.24r` and `676a03.u17`; `DISK_IMAGE` is the raw disk (the CHD unpacked).
+## Development on Linux
+
+    ./build.sh                          build/headless: the board alone, interpreted, no window
+    ./build.sh ROMS.zip DISK.chd        also build/headless_rec and build/racingjam (the game in a window), recompiled
+
+`build/headless ROMS DISK FRAMES [picture every N frames] [prefix]`; `COBRA_KEYS`, `COBRA_WAV`, `COBRA_NVRAM`, `COBRA_REC` are described in
+`src/headless.c` and `src/ppc.c`.
 
 ## Licence
 

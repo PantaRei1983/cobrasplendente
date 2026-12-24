@@ -260,7 +260,7 @@ static void emit(const Rec *r, FILE *o, const Fn *f)
             if (id == I_nop) continue;
             if (id == I_lmw || id == I_stmw) {
                 fprintf(o, "    { const uint32_t a = %s%u%s + %du;", op >> 16 & 31 ? "g->r[" : "", op >> 16 & 31, op >> 16 & 31 ? "]" : "u", (int)(int16_t)op);
-                for (uint32_t i = op >> 21 & 31, k = 0; i < 32; i++, k += 4) fprintf(o, id == I_lmw ? " g->r[%u] = LD32(c, a + %u);" : " ST32(c, a + %2$u, g->r[%1$u]);", i, k);
+                for (uint32_t i = op >> 21 & 31, k = 0; i < 32; i++, k += 4) { if (id == I_lmw) fprintf(o, " g->r[%u] = LD32(c, a + %u);", i, k); else fprintf(o, " ST32(c, a + %u, g->r[%u]);", k, i); }
                 fputs(" }\n", o);
                 continue;
             }

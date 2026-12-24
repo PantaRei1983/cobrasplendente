@@ -178,7 +178,7 @@ static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
     }
 }
 
-static void bind(void)                         /* the state for the chip's commands */
+static void set_up(void)                       /* the state for the chip's commands */
 {
     pBindFramebuffer(FB, fbo[back]);
     glViewport(0, 0, cw, ch);
@@ -191,7 +191,7 @@ static void bind(void)                         /* the state for the chip's comma
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     glLineWidth(ch >= 800 ? ch / 400.0f : 1.0f);
 }
-static void unbind(void)
+static void set_down(void)
 {
     for (int i = 0; i < 3; i++) pDisableVertexAttribArray(i);
     pUseProgram(0);
@@ -231,7 +231,7 @@ bool rgl_init(void)
 }
 
 void rgl_size(int w, int h) { want_w = w < 64 ? 64 : w > 8192 ? 8192 : w; want_h = h < 50 ? 50 : h > 8192 ? 8192 : h; }
-void rgl_begin(void) { rgl_drawcalls = 0; targets(); bind(); }
+void rgl_begin(void) { rgl_drawcalls = 0; targets(); set_up(); }
 
 static void quad(GLuint t, bool mix)           /* a 512x400 layer over the whole picture */
 {
@@ -260,7 +260,7 @@ static void layer(bool front, bool redraw)
 
 void rgl_compose(void)
 {
-    flush(); unbind();
+    flush(); set_down();
     const int shown = gfx_shows_front() ? back ^ 1 : back;
     glDisable(GL_SCISSOR_TEST);
     if (front_valid || !gfx_shows_front()) {

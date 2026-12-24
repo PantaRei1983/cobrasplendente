@@ -234,6 +234,18 @@ int main(int argc, char **argv)
 
     if (a_roms) snprintf(roms, sizeof roms, "%s", a_roms);
     if (a_disk) snprintf(disk, sizeof disk, "%s", a_disk);
+    if (!*roms || !*disk) {                    /* where the launcher found them */
+        char l[1400];
+        FILE *f = file_open("racingjam_built.txt", "r");
+        while (f && fgets(l, sizeof l, f)) {
+            l[strcspn(l, "\r\n")] = 0;
+            if (!strncmp(l, "roms=", 5) && !*roms) snprintf(roms, sizeof roms, "%s", l + 5);
+            if (!strncmp(l, "disk=", 5) && !*disk) snprintf(disk, sizeof disk, "%s", l + 5);
+        }
+        if (f) fclose(f);
+        if ((f = file_open(roms, "rb"))) fclose(f); else *roms = 0;                 /* moved since: look again */
+        if ((f = file_open(disk, "rb"))) fclose(f); else *disk = 0;
+    }
     static const char *const where[] = { "roms", "." };
     for (int i = 0; i < 2 && (!*roms || !*disk); i++) files_find(where[i], roms, sizeof roms, disk, sizeof disk);
     if (!*roms || !*disk) {

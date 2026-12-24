@@ -27,7 +27,7 @@ int recompile_game(const uint8_t *rom_main, const uint8_t *rom_sub, const uint8_
         for (uint32_t v = 0x200; v < 0x1500; v += 0x100) { cm.entry[cm.nentries++] = v; cg.entry[cg.nentries++] = v; if (v < 0xf00) { cm.entry[cm.nentries++] = 0xfff00000u + v; cg.entry[cg.nentries++] = 0xfff00000u + v; } cs.entry[cs.nentries++] = 0x80000000u + v; cs.entry[cs.nentries++] = 0xfffe0000u + v; }
         cm.entry[cm.nentries++] = 0x100; cg.entry[cg.nentries++] = 0x100; cs.entry[cs.nentries++] = 0x80000100u; cs.entry[cs.nentries++] = 0xfffe0100u; cs.entry[cs.nentries++] = 0x80001010u; cs.entry[cs.nentries++] = 0xfffe1010u;
         const RecCpu *all[3] = { &cm, &cs, &cg };
-        static const int files[3] = { 4, 2, 4 };
+        static const int files[3] = { 12, 6, 12 };
         for (int i = 0; i < 3; i++) {
             const int f = recompile(all[i], dir, files[i], &n);
             if (f < 0) { say("The C files cannot be written."); goto end; }
