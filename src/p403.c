@@ -9,7 +9,7 @@ enum { TCR_PIE = 0x04000000, TCR_FIE = 0x00800000, TCR_ARE = 0x00400000, TSR_PIS
 enum { SPU_LS = 0, SPU_DIVH = 4, SPU_DIVL = 5, SPU_CTL = 6, SPU_RXC = 7, SPU_TXC = 8, SPU_BUF = 9 };
 #define NEVER INT64_MAX
 
-static struct { uint32_t irqstate, pit_reload; int64_t pit_at, fit_at, dma_at[4], spu_at, spu_period; uint8_t spu[16], txbuf, rxbuf, fifo[512]; uint32_t fifo_in, fifo_out; } P;
+static struct { uint32_t irqstate, pit_reload; int64_t pit_at, fit_at, dma_at[4], dma_end[4], spu_at, spu_period; uint8_t spu[16], txbuf, rxbuf, fifo[512]; uint32_t fifo_in, fifo_out; } P;
 
 void p403_irq(Cpu *c, uint32_t mask, bool on)
 {
@@ -48,7 +48,7 @@ static bool dma_count(Cpu *c, int n)           /* one item done; true at the end
     } else {
         c->dcr[DMASR] |= 0x80000000u >> n;
         dma_irqs(c);
-        P.dma_at[n] = NEVER;
+        P.dma_end[n] = P.dma_at[n]; P.dma_at[n] = NEVER;
     }
     return true;
 }
@@ -76,7 +76,9 @@ static void dma_exec(Cpu *c, int n)
     static const uint8_t width[4] = { 1, 2, 4, 16 };
     const int w = width[(d[DMACR] >> 26) & 3], mode = (d[DMACR] >> 21) & 3;
     if (mode == 0) {
-        if (!(d[DMACR] & CR_PL)) P.dma_at[n] = ppc_now(c) + dma_time(c, d[DMACT] & 0xffff);
+        /* a block of music that follows another: the converter never stopped, so its time counts from the other's end, not from the program's answer to it */
+        const int64_t now = ppc_now(c), since = now - P.dma_end[n];
+        if (!(d[DMACR] & CR_PL)) P.dma_at[n] = (P.dma_end[n] && P.dma_end[n] != NEVER && since >= 0 && since < c->hz / 200 ? P.dma_end[n] : now) + dma_time(c, d[DMACT] & 0xffff);
         return;                                /* with PL the serial port asks for each byte */
     }
     if (mode != 2) { board_log("403: DMA mode %d", mode); return; }

@@ -15,8 +15,8 @@ static uint16_t *ram, status, mem_data;
 static uint32_t mem_at, asked;
 static float vol_t[256], pan_t[256];
 static double ar[0x9f], dr[0x9f], rr[0x9f];
-enum { RATE = 44100, FRAME = RATE / 60, DAC = 65536 };
-static int16_t dac[DAC][2]; static uint32_t dac_w, dac_r;
+enum { RATE = 44100, FRAME = RATE / 60, DAC = 65536, SPARE = 512 };
+static int16_t dac[DAC][2]; static uint32_t dac_w, dac_r, dac_wait;
 static int16_t out[4096][2]; static int out_n;
 static int64_t made;                           /* samples made since reset */
 bool sound_ok = true;
@@ -35,7 +35,7 @@ void sound_reset(void)
     for (int i = 0; i < 256; i++) { vol_t[i] = (float)(uint16_t)m; m /= pow(10.0, 4.5 / 16 / 20); pan_t[i] = i < 0x48 ? sqrtf((0x47 - i) / (float)0x47) : 0; }
     ramp(ar, 0.1, 0x02, 0x80, 1.0, 1.0); ramp(dr, 2.0, 0x20, 0x73, 0, -5.0); ramp(rr, 0.7, 0x20, 0x54, 0, -5.0);
     memset(v, 0, sizeof v);
-    dac_w = dac_r = 0; out_n = 0; made = 0;
+    dac_w = dac_r = dac_wait = 0; out_n = 0; made = 0;
 }
 
 static int code(uint16_t x) { const int c = x >> 8; const int i = c & 0x80 ? (c & 0x7f) + 0x1f : c; return i < 0x9f ? i : 0x9e; }
@@ -68,7 +68,10 @@ static void make(int n)
         }
     }
     for (int i = 0; i < n; i++) {
-        if (dac_r != dac_w) { mix[i][0] += dac[dac_r % DAC][0]; mix[i][1] += dac[dac_r % DAC][1]; dac_r++; }
+        /* the music comes in whole blocks, each at its end and not to the sample: it starts SPARE samples late, so that no block comes too late */
+        if (dac_r == dac_w) dac_wait = SPARE;
+        else if (dac_wait) dac_wait--;
+        else { mix[i][0] += dac[dac_r % DAC][0]; mix[i][1] += dac[dac_r % DAC][1]; dac_r++; }
         for (int k = 0; k < 2; k++) { const float f = mix[i][k] * 0.5f; out[out_n][k] = (int16_t)(f > 32767 ? 32767 : f < -32768 ? -32768 : f); }      /* half: room for both sources */
         out_n++;
     }

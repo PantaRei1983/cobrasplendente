@@ -10,14 +10,14 @@
 
 #define OUT_HZ 48000
 #define RING 16384                            /* stereo frames, power of two */
-/* THE CUSHION: the ring aims to hold TARGET of sound. It starts at 60 ms; every time the card runs dry it grows by 20 ms, up to 140 ms, and
+/* THE CUSHION: the ring aims to hold TARGET of sound. It starts at 90 ms; every time the card runs dry it grows by 20 ms, up to 170 ms, and
  * the card waits (silent, already faded out) until the ring holds the new amount. A machine whose frames are sometimes slower than the
  * cushion -- a weak GPU in Dirt Dash's jungle -- used to pop on EVERY such frame; now it pops a few times and then has room. A machine that
- * never runs dry keeps 60 ms. ENG_AUDIO_MAXMS caps it (60 = the old fixed cushion). */
-#define TARGET_START (OUT_HZ * 60 / 1000)
+ * never runs dry keeps 90 ms. ENG_AUDIO_MAXMS caps it. */
+#define TARGET_START (OUT_HZ * 90 / 1000)
 #define TARGET_STEP  (OUT_HZ * 20 / 1000)
 static atomic_int g_target = TARGET_START;
-static int target_max = OUT_HZ * 140 / 1000;
+static int target_max = OUT_HZ * 170 / 1000;
 #define TARGET atomic_load_explicit(&g_target, memory_order_relaxed)
 static int16_t ring[RING * 2];
 static atomic_uint r_head, r_tail;
@@ -102,14 +102,14 @@ bool eng_audio_open(void)
     memset(&want, 0, sizeof want);
     want.freq = OUT_HZ; want.format = AUDIO_S16SYS; want.channels = 2; want.callback = audio_cb;
 #ifdef _WIN32
-    want.samples = 1024;                         /* WASAPI's callback thread is scheduled less tightly than ALSA's: a 10 ms buffer crackles when it is late (the 60 ms ring sets the latency, not this) */
+    want.samples = 1024;                         /* WASAPI's callback thread is scheduled less tightly than ALSA's: a 10 ms buffer crackles when it is late (the ring sets the latency, not this) */
 #else
     want.samples = 512;                          /* ENG_AUDIO_SAMPLES: 480 = exactly 10 ms, for SDL's disk driver (it sleeps whole ms) */
 #endif
     if (getenv("ENG_AUDIO_SAMPLES")) want.samples = (Uint16)atoi(getenv("ENG_AUDIO_SAMPLES"));
     dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (!dev) { fprintf(stderr, "[AUDIO] no audio device: %s\n", SDL_GetError()); return false; }
-    if (getenv("ENG_AUDIO_MAXMS")) { int ms = atoi(getenv("ENG_AUDIO_MAXMS")); if (ms < 60) ms = 60; if (ms > 300) ms = 300; target_max = OUT_HZ * ms / 1000; }
+    if (getenv("ENG_AUDIO_MAXMS")) { int ms = atoi(getenv("ENG_AUDIO_MAXMS")); if (ms < 90) ms = 90; if (ms > 300) ms = 300; target_max = OUT_HZ * ms / 1000; }
     if (getenv("ENG_OUTPUT_GAIN")) { g_out_gain = atof(getenv("ENG_OUTPUT_GAIN")); if (g_out_gain < 0) g_out_gain = 0; }
     SDL_PauseAudioDevice(dev, 0);
     fprintf(stderr, "[AUDIO] output %d Hz stereo, %d-sample buffer, gain x%.2f\n", have.freq, have.samples, g_out_gain);
@@ -136,13 +136,23 @@ void eng_audio_push(const int16_t *in2, int n)
     unsigned h = atomic_load_explicit(&r_head, memory_order_relaxed);
     unsigned t = atomic_load_explicit(&r_tail, memory_order_acquire);
     const int fill = (int)(h - t);
-    /* +-0.5% (inaudible) near the target; up to +-2% when far off, so a device or display whose clock is well away from
-     * the board's still converges. */
-    const double err = (double)(TARGET - fill) / TARGET;
-    const double lim = (err > 1.0 || err < -1.0) ? 0.02 : 0.005;
-    double adj = 1.0 + err * 0.005 * ((err > 1.0 || err < -1.0) ? 4 : 1);
-    if (adj > 1.0 + lim) adj = 1.0 + lim;
-    if (adj < 1.0 - lim) adj = 1.0 - lim;
+    /* A push brings a fixed length of sound, however long the frame took. Frames a little over theirs (a heavy scene on a variable-refresh display: no picture
+     * is lost and nothing is seen) would drain the ring. So the sound goes as slowly as the game does: pace is how long the last frames took against the sound
+     * they brought. What is still missing or too much in the ring is made up for by 0.5% a quarter off the target, 1.5% at half, 5% at the very end; above the
+     * target by 1% at most. In small steps, for a jump in pitch would be heard. */
+    static double level = -1, adj = 1.0, pace = 1.0; static uint64_t before;
+    const uint64_t now = SDL_GetPerformanceCounter();
+    const double took = before ? (double)(now - before) / (double)SDL_GetPerformanceFrequency() * 44100.0 / n : 1.0;
+    before = now;
+    if (took > 0.7 && took < 1.5) pace += (took - pace) * 0.03; else if (took > 3) pace = 1.0;          /* a pause */
+    if (level < 0 || !atomic_load(&primed)) level = TARGET;
+    level += (fill - level) * 0.3;
+    const double err = (TARGET - level) / TARGET, slow = pace > 1.004 ? pace : 1.0;
+    double back = 0.01 * err + 0.04 * err * fabs(err);
+    if (back < -0.01) back = -0.01;
+    double want = slow + back;
+    if (want > 1.1) want = 1.1;
+    if (want > adj + 0.0006) adj += 0.0006; else if (want < adj - 0.0006) adj -= 0.0006; else adj = want;
     const double step = 44100.0 / OUT_HZ / adj;       /* input samples per output sample */
     while (rs_pos < n) {
         const int i = (int)rs_pos; const double f = rs_pos - i;
