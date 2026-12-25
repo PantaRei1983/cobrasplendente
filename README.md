@@ -107,6 +107,9 @@ Both games run, from the boot tests to races and fights, with sound, on Windows 
 `dist/build-windows.sh` (Linux, with zig 0.16.0) makes `out/cobrasplendente-windows.zip`: the launcher, the program without the game, headers, fonts and
 an empty `roms` folder.
 
+`recomplauncher.json` goes into the zip too: it tells [RecompLauncher](https://recomplauncher.com) which program to start, where the saves are and which settings
+to show. When RecompLauncher starts the launcher, the button for updates is not there: RecompLauncher brings the new versions itself.
+
 The launcher's update (`src/launcher/update.c`) takes the release with the highest version in its tag (`v0.21b`; one without letters is newer than its betas)
 that is not a draft and has a zip with `windows` in its name. The version of the launcher itself is `VERSION` in `src/launcher/work.h`. Tests:
 `COBRA_UPDATE_URL`, the address of another answer like GitHub's, with the zip beside it.

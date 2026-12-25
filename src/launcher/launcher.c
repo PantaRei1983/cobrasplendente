@@ -243,7 +243,9 @@ static bool frame(void)                        /* false: the window closes */
         text(12, 482, 336, f_small, c_dim, 1, "v" VERSION);
         char up[80];
         snprintf(up, sizeof up, update.state == U_CHECKING ? "Looking for updates..." : update.state == U_NEWEST ? "This is the newest version" : update.state == U_FOUND ? "Update to %s" : "Check for updates", update.version);
-        if (button(65, 510, 230, 32, up, false, idle && update.state != U_CHECKING)) { if (update.state == U_FOUND) ask_update = true; else { update_check(); asked = true; } }
+        const char *const other = SDL_getenv("RECOMPLAUNCHER");          /* RecompLauncher started this: it brings the new versions itself */
+        if (other && !strcmp(other, "1")) text(12, 516, 336, f_small, c_dim, 1, "RecompLauncher keeps this up to date");
+        else if (button(65, 510, 230, 32, up, false, idle && update.state != U_CHECKING)) { if (update.state == U_FOUND) ask_update = true; else { update_check(); asked = true; } }
         if (button(65, 550, 230, 32, is_full() ? "Window (F11)" : "Full screen (F11)", false, !ask_tidy && !ask_update)) full_toggle();
         ox += PANEL * ui;
         tab(0, idle); tab(1, idle);

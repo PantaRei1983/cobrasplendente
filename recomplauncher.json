@@ -1,0 +1,248 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Cobra Splendente",
+  "repo": "PantaRei1983/cobrasplendente",
+  "start": {
+    "program": [
+      "CobraSplendente.exe"
+    ],
+    "opens": "launcher"
+  },
+  "games": [
+    {
+      "id": "racjamdx",
+      "name": "Racing Jam DX",
+      "console": "arcade",
+      "opens": "launcher",
+      "saves": [
+        "{install}/racingjam_settings.nv",
+        "{install}/racingjam.cfg"
+      ]
+    },
+    {
+      "id": "bujutsu",
+      "name": "Fighting Wu-Shu 2nd!",
+      "console": "arcade",
+      "opens": "launcher",
+      "saves": [
+        "{install}/wushu_settings.nv",
+        "{install}/wushu.cfg"
+      ]
+    }
+  ],
+  "config": [
+    {
+      "id": "racingjam",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/racingjam.cfg"
+        }
+      ]
+    },
+    {
+      "id": "wushu",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/wushu.cfg"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "rj_screen",
+      "label": "Screen",
+      "help": "How the game opens. F11 changes it while you play.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
+        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+      ],
+      "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "rj_wide",
+      "label": "Widescreen",
+      "help": "More of the scene at the sides, nothing stretched. Off is the arcade's 4:3.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "On", "set": { "widescreen": "1" } },
+        { "label": "Off (arcade)", "set": { "widescreen": "0" } }
+      ],
+      "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "rj_sides",
+      "label": "Wide Sides",
+      "help": "On completes the scenery up to the edges of a wide picture. Off is as in the arcade.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "On", "set": { "wide_sides": "1" } },
+        { "label": "Off (arcade)", "set": { "wide_sides": "0" } }
+      ],
+      "defaults": { "wide_sides": "1" },
+      "when": { "widescreen": "1" }
+    },
+    {
+      "id": "rj_road",
+      "label": "Course in the Distance",
+      "help": "Detailed shows the finely made parts of the course from far away.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Arcade", "set": { "far_detail": "0" } },
+        { "label": "Detailed", "set": { "far_detail": "1" } }
+      ],
+      "defaults": { "far_detail": "0" }
+    },
+    {
+      "id": "rj_speed",
+      "label": "Speed",
+      "help": "The arcade ran at about 55 frames a second: best on a G-Sync or FreeSync screen.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "60 frames a second", "set": { "original_speed": "0" } },
+        { "label": "Original", "set": { "original_speed": "1" } }
+      ],
+      "defaults": { "original_speed": "0" }
+    },
+    {
+      "id": "rj_filter",
+      "label": "3D Texture Filter",
+      "help": "Trilinear stops the shimmering of textures far away.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Bilinear (arcade)", "set": { "texture_filter": "bilinear" } },
+        { "label": "Trilinear", "set": { "texture_filter": "trilinear" } }
+      ],
+      "defaults": { "texture_filter": "bilinear" }
+    },
+    {
+      "id": "rj_aa",
+      "label": "Antialiasing",
+      "help": "MSAA gives the best edges. SMAA and FXAA cost less.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "antialiasing": "off" } },
+        { "label": "FXAA", "set": { "antialiasing": "fxaa" } },
+        { "label": "SMAA", "set": { "antialiasing": "smaa" } },
+        { "label": "MSAA 2x", "set": { "antialiasing": "msaa2" } },
+        { "label": "MSAA 4x", "set": { "antialiasing": "msaa4" } },
+        { "label": "MSAA 8x", "set": { "antialiasing": "msaa8" } }
+      ],
+      "defaults": { "antialiasing": "off" }
+    },
+    {
+      "id": "ws_screen",
+      "label": "Screen",
+      "help": "How the game opens. F11 changes it while you play.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
+        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+      ],
+      "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "ws_wide",
+      "label": "Widescreen",
+      "help": "More of the scene at the sides, nothing stretched. Off is the arcade's 4:3.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "On", "set": { "widescreen": "1" } },
+        { "label": "Off (arcade)", "set": { "widescreen": "0" } }
+      ],
+      "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "ws_sides",
+      "label": "Wide Sides",
+      "help": "On completes the scenery up to the edges of a wide picture. Off is as in the arcade.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "On", "set": { "wide_sides": "1" } },
+        { "label": "Off (arcade)", "set": { "wide_sides": "0" } }
+      ],
+      "defaults": { "wide_sides": "1" },
+      "when": { "widescreen": "1" }
+    },
+    {
+      "id": "ws_filter",
+      "label": "3D Texture Filter",
+      "help": "Trilinear stops the shimmering of textures far away.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "Bilinear (arcade)", "set": { "texture_filter": "bilinear" } },
+        { "label": "Trilinear", "set": { "texture_filter": "trilinear" } }
+      ],
+      "defaults": { "texture_filter": "bilinear" }
+    },
+    {
+      "id": "ws_aa",
+      "label": "Antialiasing",
+      "help": "MSAA gives the best edges. SMAA and FXAA cost less.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "antialiasing": "off" } },
+        { "label": "FXAA", "set": { "antialiasing": "fxaa" } },
+        { "label": "SMAA", "set": { "antialiasing": "smaa" } },
+        { "label": "MSAA 2x", "set": { "antialiasing": "msaa2" } },
+        { "label": "MSAA 4x", "set": { "antialiasing": "msaa4" } },
+        { "label": "MSAA 8x", "set": { "antialiasing": "msaa8" } }
+      ],
+      "defaults": { "antialiasing": "off" }
+    }
+  ],
+  "folders": {
+    "roms": [
+      {
+        "path": "{install}/roms"
+      }
+    ],
+    "screenshots": [
+      {
+        "path": "{install}/screenshots"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "roms",
+      "label": "Open ROMs Folder",
+      "help": "Your racjamdx.zip and 676a04.chd, or bujutsu.zip and 645c04.chd, go here.",
+      "open": "roms"
+    },
+    {
+      "id": "screenshots",
+      "label": "Open Screenshots",
+      "open": "screenshots"
+    }
+  ],
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "opengl": "3.0"
+      }
+    },
+    "minimum": {
+      "os": "Windows 10 or 11, 64-bit",
+      "gpu": "A graphics card with OpenGL 3"
+    },
+    "notes": "About 1 GB free while a game is built from your own files. The first build downloads a C compiler (99 MB, once) and takes a few minutes."
+  }
+}
