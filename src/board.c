@@ -4,6 +4,7 @@
 #include "board.h"
 #include "files.h"
 #include "wide.h"
+#include "scene.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -449,7 +450,7 @@ bool board_init(const char *roms, const char *disk)
     ppc_add_code(&cpu_main, rec_main, rec_main_n);
     ppc_add_code(&cpu_sub, rec_sub, rec_sub_n);
     ppc_add_code(&cpu_gfx, rec_gfx, rec_gfx_n);
-    wide_install(&cpu_main); queue_install(&cpu_main);
+    wide_install(&cpu_main); queue_install(&cpu_main); scene_install(&cpu_main);
 #endif
     board_reset();
     return true;

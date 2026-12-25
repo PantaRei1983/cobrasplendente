@@ -24,6 +24,7 @@
 #include "gl_warn.h"
 #include "render_gl.h"
 #include "../wide.h"
+#include "../scene.h"
 #include "input.h"
 #include "../gfx.h"
 #include "../files.h"
@@ -47,27 +48,31 @@ static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv(
 /* ---- the menu's Machine page -------------------------------------------------------------------------------------------------------------- */
 enum { LIGHT = 120 };                          /* as other versions of the game are shown on a PC (measured: 119 %) */
 static bool low_lag; static int lag_late, lag_frames;
-enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT };
-static int m_n(void) { return game->lan ? 6 : 3; }
+enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD };
+static int m_n(void) { return game->lan ? 8 : 3; }
 static int m_row(int r) { static const uint8_t wu[3] = { M_FREE, M_QUICK, M_LAG }; return game->lan ? r : wu[r]; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     r = m_row(r);
-    if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
+    if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
+    else if (r == M_ROAD) { snprintf(l, ln, "Course in the distance"); snprintf(v, vn, "%s", scene_fine ? "detailed from far off" : "arcade: coarse until near"); }
+    else if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
     else if (r == M_SPEED) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
     else if (r == M_LAG) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", low_lag ? "ON" : "OFF"); }
     else if (r == M_LIGHT) { snprintf(l, ln, "3D brightness"); snprintf(v, vn, "%d%%%s", rgl_light, rgl_light == 100 ? " (the board's colours)" : ""); }
     else if (r == M_HUD) { snprintf(l, ln, "Widescreen: time, map, dials"); snprintf(v, vn, "%s", g_eng_disp.hud_edges ? "at the edges" : "in the middle"); }
     else { snprintf(l, ln, "Quick start"); snprintf(v, vn, "%s", fast_start ? "ON (the start-up tests at full speed)" : "OFF (as the arcade: over a minute)"); }
 }
-static void m_change(int r, int dir) { r = m_row(r); if (r == M_LIGHT) { rgl_light = dir < 0 ? (rgl_light > 100 ? rgl_light - 5 : 100) : dir > 0 ? (rgl_light < 150 ? rgl_light + 5 : 150) : LIGHT; eng_cfg_set_int("light_3d", rgl_light); } else if (r == M_FREE) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == M_SPEED) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == M_LAG) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == M_HUD) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
-static void m_notes(void (*line)(const char *fmt, ...))
+static void m_change(int r, int dir) { r = m_row(r); if (r == M_SIDES) { scene_far = !scene_far; eng_cfg_set_int("wide_sides", scene_far); } else if (r == M_ROAD) { scene_fine = !scene_fine; eng_cfg_set_int("far_detail", scene_fine); } else if (r == M_LIGHT) { rgl_light = dir < 0 ? (rgl_light > 100 ? rgl_light - 5 : 100) : dir > 0 ? (rgl_light < 150 ? rgl_light + 5 : 150) : LIGHT; eng_cfg_set_int("light_3d", rgl_light); } else if (r == M_FREE) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == M_SPEED) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == M_LAG) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == M_HUD) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
+static void m_notes(void (*line)(const char *fmt, ...))    /* six lines of 78 letters fit in the smallest window */
 {
-    if (game->lan) line("Speed: the arcade ran at about 55.2 frames a second, 8 %% slower than 60. Only a G-Sync / FreeSync display shows that evenly; on others 60 is smoother.");
-    line("Low input lag: the driver may not keep finished pictures waiting (with vsync). Turns itself off if the PC cannot keep up.");
-    if (game->lan) line("3D brightness: lightens the race, not the writing over it. Enter: back to %d %%.", LIGHT);
-    if (game->lan) line("The machine's own settings are in its service mode: press Test (F2) while the demo runs; Up / Down choose, Start changes.");
-    else line("The machine's own settings (difficulty, rounds, coins) are in its service mode: press Test (F2); Up / Down choose, 1P guard selects.");
+    if (game->lan) line("Speed: 55.2 Hz, the arcade's, is even only on a G-Sync / FreeSync display.");
+    line("Low input lag: turns itself off if the PC cannot keep up.");
+    if (!game->lan) { line("The machine's own settings (difficulty, rounds, coins) are in its service mode: press Test (F2); Up / Down choose, 1P guard selects."); return; }
+    line("3D brightness: of the race, not of the writing. Enter: back to %d %%.", LIGHT);
+    line("Wide sides: scenery no longer appears all at once, far off or at the sides.");
+    line("Course in the distance: its finely made pieces are there from the start.");
+    line("The machine's own settings: Test (F2) in the demo, then Up / Down and Start.");
 }
 static const eng_ui_page machine_page = { "Machine", 520, 170, 0, m_n, NULL, NULL, m_text, m_change, m_notes, 0 };
 
@@ -350,7 +355,9 @@ int main(int argc, char **argv)
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
     g_eng_disp_native_default = 1; g_eng_disp_adjust = true;
     eng_disp_load(name_of(".cfg"), window, full);
-    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1); rgl_light = eng_cfg_int("light_3d", LIGHT); if (rgl_light < 100 || rgl_light > 150) rgl_light = LIGHT;
+    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1); scene_far = eng_cfg_int("wide_sides", 1); scene_fine = eng_cfg_int("far_detail", 0);
+    if (getenv("COBRA_FAR")) scene_far = atoi(getenv("COBRA_FAR")); if (getenv("COBRA_FINE")) scene_fine = atoi(getenv("COBRA_FINE"));      /* tests */
+    rgl_light = eng_cfg_int("light_3d", LIGHT); if (rgl_light < 100 || rgl_light > 150) rgl_light = LIGHT;
     if (!game->lan) { rgl_light = 100; board_original = false; }
 
     if (a_roms) snprintf(roms, sizeof roms, "%s", a_roms);

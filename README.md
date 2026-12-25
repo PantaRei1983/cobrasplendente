@@ -41,6 +41,17 @@ draws the result at its real width. The tilemaps (K001604) stand in the middle; 
 The game asks the graphics chip for half the screen's width (register 0x90) when it starts. It must read 256.0: with 0 it never sets a viewport, and the
 windows' sizes have to be guessed, the scene is 400 lines high instead of 384 and the mirror does not mirror.
 
+## Scenery of Racing Jam DX (`src/scene.c`)
+
+The course is a grid of cells with pieces in them, and groups of pieces that also have one coarse model each. For every picture the main CPU asks a function
+(`265c4`) whether a cell, a group or a piece is in sight and how far away it is; from 5000 units on, a group is drawn as its coarse model. The function's limits
+are for a 4:3 picture: 32768 units, 16384 for small things and on the winding roads, there also 1700 units up or down.
+
+- Machine > Wide sides (on): further, and wider by as much as the picture is. The height limit stays: the other loops of the road have no hill under them.
+- Machine > Course in the distance (arcade): "detailed" answers "near" for groups up to 48000 units, so their pieces are drawn.
+- Both off, and always for the mirror: the game's own function. A picture's drawing commands have 64 KB; at most 28 KB were used with both on (the four race
+  courses, one of the gymkhanas and 11,000 frames of the demo), and no picture was lost. Tests: `COBRA_FAR=0/1`, `COBRA_FINE=0/1`.
+
 ## Timing
 
 - The graphics program shows a picture as soon as it is drawn if the vertical blank has not ended, else at the next one. The blank is therefore short here

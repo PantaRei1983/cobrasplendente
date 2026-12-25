@@ -50,6 +50,13 @@ SPEED
   The arcade ran at about 55.2 frames a second. Here it is 60, which most monitors show best; with a G-Sync or FreeSync monitor
   try Esc, Machine, Speed: original.
 
+SCENERY (Esc, Machine; both can be changed during a race)
+  Wide sides               ON from the start: trees, fences and roads are there up to the horizon and up to the edges of a wide picture. OFF: as in the
+                           arcade, where they appear at a certain distance. On the two mountain roads a few things still appear late: the game hides
+                           what is much higher or lower than the car, and without that pieces of road would hang in the sky.
+  Course in the distance   "arcade" from the start: far parts of the course are coarse and blurred until the car is near. "detailed from far off":
+                           the finely made ones are there at once; it shows most on the beginner course.
+
 
 FIGHTING WU-SHU 2ND!
 --------------------
