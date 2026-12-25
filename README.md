@@ -68,6 +68,9 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 3. Start `CobraSplendente.exe`, choose the game and press **Build the game**. The first time it downloads a C compiler (99 MB); it takes a few minutes.
 4. Press **Play**. `RacingJamDX.exe` and `FightingWuShu2nd.exe` can then be started by themselves too; they read the files where they are, so keep them.
 
+**"Windows protected your PC"?** `CobraSplendente.exe` has no digital signature, so Windows may show this blue window the first time you start it. Press
+**More info**, then **Run anyway**. Do so only with a package downloaded from this repository's Releases page.
+
 To update, unpack the new version over the old folder and press **Update the game** for each game. Keys, wheel, service mode and all the options are
 described in `READ ME.txt`, in the package. This is a beta: something wrong? Tell what happened and attach `racingjam.log` or `wushu.log`.
 
