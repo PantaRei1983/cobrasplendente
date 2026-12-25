@@ -1,4 +1,6 @@
-# cobrasplendente
+<p align="center">  
+  <img width="50%" alt="Cobra Splendente" src="logo/Cobra_Splendente_logo.jpg" />
+</p>
 
 Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, **Racing Jam DX** and **Fighting Wu-Shu 2nd!**.
 
