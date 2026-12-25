@@ -7,6 +7,12 @@ Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, 
 The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
+Actual version is v0.20b (first public beta release, for Windows only at moment)
+
+<p align="center">  
+  <img width="100%" alt="Cobra Splendente launcher Win v0.20b" src="logo/launcher.jpg" />
+</p>
+
 ## What you need
 
 A 64-bit Windows 10 or 11, a graphics card with OpenGL 3, about 1 GB free while a game is built, and **your own dump** of the game: the two files MAME uses.
