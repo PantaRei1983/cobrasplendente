@@ -49,7 +49,7 @@ static int64_t main_stall, vblank_end, next_vblank, rate_from; static uint32_t r
 bool board_original;
 static uint8_t motor; static bool motor_tested;
 static struct { int cycle, adr, di, clk, out; uint32_t data; int64_t done; } adc;       /* ADC1038 */
-static uint32_t gfx_win[0x200]; static int gfx_win_no;
+static uint8_t gfx_win[0x10000];                  /* the chip's command windows, as the 604 wrote them */
 
 void board_log(const char *fmt, ...)
 {
@@ -350,9 +350,8 @@ static void gfx_io_w(Cpu *c, uint32_t pa, uint64_t v, int size)
     const uint32_t top = pa >> 24;
     if (pa >> 16 == 0x07ff) { uint8_t *p = gfx_ram1 + (pa & 0x3fffff); if (size == 1) *p = (uint8_t)v; else if (size == 2) pbe16(p, (uint16_t)v); else if (size == 4) pbe32(p, (uint32_t)v); else pbe64(p, v); return; }
     if (top == 0x10 || top == 0x18 || top == 0x1e) {
-        gfx_win_no = top == 0x10 ? 2 : top == 0x18 ? 0 : 1;
-        uint32_t *w = &gfx_win[(pa & 0x7ff) >> 2];
-        if (size == 8) { w[0] = (uint32_t)(v >> 32); w[1] = (uint32_t)v; } else if (size == 4) *w = (uint32_t)v; else { const int s = 8 * (4 - size - (pa & 3)); const uint32_t m = (size == 2 ? 0xffffu : 0xffu) << s; *w = (*w & ~m) | ((uint32_t)v << s & m); }
+        uint8_t *w = gfx_win + (pa & (top == 0x10 ? 0xffff : 0x7ff));
+        for (int i = 0; i < size; i++) w[i] = (uint8_t)(v >> (8 * (size - 1 - i)));
         return;
     }
     if ((pa & ~7u) == 0x20000000u) { if (size == 8) gfx_request(v); else board_log("gfx: request of %d bytes", size); return; }
@@ -374,7 +373,12 @@ static void gfx_dcbst(Cpu *c, uint32_t ea)     /* a cache line of commands goes 
 {
     const uint32_t top = ea >> 24;
     (void)c;
-    if (top == 0x10 || top == 0x18 || top == 0x1e) gfx_fifo_push(&gfx_win[(ea & 0x7e0) >> 2], 8, gfx_win_no);
+    if (top == 0x10 || top == 0x18 || top == 0x1e) {
+        const uint8_t *const p = gfx_win + (ea & (top == 0x10 ? 0xffe0 : 0x7e0));
+        uint32_t w[8];
+        for (int i = 0; i < 8; i++) w[i] = be32(p + 4 * i);
+        gfx_fifo_push(w, 8, top == 0x10 ? 2 : top == 0x18 ? 0 : 1);
+    }
 }
 
 /* ---- set-up ---------------------------------------------------------------------------------------------------------------------------------- */
@@ -445,6 +449,7 @@ bool board_init(const char *roms, const char *disk)
     ppc_map(&cpu_gfx, 0x07c00000u, 0x400000, gfx_ram1, true);             /* the mailbox's page: mail() */
     ppc_map(&cpu_gfx, 0x7f000000u, 0x10000, pagetable, true);
     ppc_map(&cpu_gfx, 0xfff00000u, 0x80000, rom_gfx, false);
+    cpu_gfx.wrr[0x1000] = gfx_win;             /* a busy picture writes 115,000 times to this one: straight there, not through gfx_io_w */
     pbe64(pagetable + 0x80, 0x80000100200001a8ull);       /* the page the 604 asks its answers through (MAME's guess of what maps there) */
 #ifdef RECOMPILED
     ppc_add_code(&cpu_main, rec_main, rec_main_n);

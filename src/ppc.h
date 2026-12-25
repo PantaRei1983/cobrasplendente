@@ -68,6 +68,7 @@ struct Cpu {
     uint64_t n_int, n_rec;                       /* instructions run by the interpreter / recompiled (statistics) */
     uint32_t trace_pc[64]; unsigned trace_n;
     uint32_t still;                              /* eight bytes of registers which only change between slices and may be read any number of times (0 = none) */
+    uint32_t bat_tag, bat_len, bat_pa;           /* the last data BAT that translated a register's address (length 0: none). The end of Cpu: older objects do not know it */
 };
 
 /* a recompiled function: its code, where it lies, the entries it can be called at */

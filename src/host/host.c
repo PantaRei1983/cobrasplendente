@@ -272,7 +272,7 @@ static void frame(void)                        /* one 60th of a second of the ma
 }
 
 /* what the display got, every 30 seconds in the log: the time between two frames, how long the machine took to compute one, how many brought no new picture */
-static uint64_t pace_last; static double pace_sum, pace_worst, pace_work, pace_work_max; static unsigned pace_n, pace_late, pace_old;
+static uint64_t pace_last; static double pace_sum, pace_worst, pace_work, pace_work_max; static unsigned pace_n, pace_late, pace_long, pace_old;
 static void pace_reset(void) { pace_last = 0; }
 static void pace(double work, bool fresh)
 {
@@ -280,14 +280,14 @@ static void pace(double work, bool fresh)
     const double ms = 1000.0 / (double)SDL_GetPerformanceFrequency();
     if (pace_last) {
         const double d = (double)(now - pace_last) * ms;
-        pace_n++; pace_sum += d; if (d > pace_worst) pace_worst = d; if (d > 25) pace_late++;
+        pace_n++; pace_sum += d; if (d > pace_worst) pace_worst = d; if (d > 25) pace_late++; if (d > (board_original ? 19.0 : 17.5)) pace_long++;
         pace_work += work; if (work > pace_work_max) pace_work_max = work;
         pace_old += !fresh;
     }
     pace_last = now;
     if (pace_n < 1800) return;
-    fprintf(stderr, "[PACE] %u frames, %.2f ms each, %u late (worst %.1f ms); computing %.1f ms, at most %.1f; %u without a new picture\n", pace_n, pace_sum / pace_n, pace_late, pace_worst, pace_work / pace_n, pace_work_max, pace_old);
-    pace_sum = pace_worst = pace_work = pace_work_max = 0; pace_n = pace_late = pace_old = 0;
+    fprintf(stderr, "[PACE] %u frames, %.2f ms each, %u late, %u a little long (worst %.1f ms); computing %.1f ms, at most %.1f; %u without a new picture\n", pace_n, pace_sum / pace_n, pace_late, pace_long, pace_worst, pace_work / pace_n, pace_work_max, pace_old);
+    pace_sum = pace_worst = pace_work = pace_work_max = 0; pace_n = pace_late = pace_long = pace_old = 0;
 }
 
 /* With vsync a driver takes frames in advance and stops the program some frames later, somewhere in its next OpenGL call: what the player does then

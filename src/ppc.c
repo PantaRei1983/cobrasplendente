@@ -64,6 +64,7 @@ static void set_tables(Cpu *c)
 {
     const bool dr = c->model != CPU_403 && (c->msr & MSR_DR);
     if (dr && c->map_dirty) rebuild(c);
+    c->bat_len = 0;
     c->rd = dr ? c->rdt : c->rdr;
     c->wr = dr ? c->wrt : c->wrr;
 }
@@ -83,6 +84,20 @@ static void bad_access(Cpu *c, uint32_t ea, int size, bool write, const char *wh
     if ((on || size == 4 && !strcmp(why, "code fetch")) && n++ < 60) fprintf(stderr, "[%s] %s %s%d %08x at pc %08x lr %08x\n", c->name, why, write ? "write" : "read", size * 8, ea, c->pc, c->g.lr);
 }
 
+/* a data address, the last BAT tried first: the boards' registers all lie in one or two */
+static inline uint32_t data_pa(Cpu *c, uint32_t ea, bool *ok)
+{
+    if (c->bat_len && (ea & ~c->bat_len) == c->bat_tag) { *ok = true; return c->bat_pa | (ea & c->bat_len); }
+    if (c->model != CPU_403 && c->msr & MSR_DR) for (int i = 0; i < 4; i++) {
+        const uint32_t u = c->spr[SPR_DBAT0U + 2 * i], l = c->spr[SPR_DBAT0U + 2 * i + 1], len = ((u & 0x1ffc) << 15) | 0x1ffff;
+        if (!(u & ((c->msr & MSR_PR) ? 1 : 2)) || (ea & ~len) != (u & 0xfffe0000u & ~len)) continue;
+        /* the first that fits decides, so only where no earlier one lies inside it may it be kept */
+        c->bat_len = i ? 0x1ffff : len; c->bat_tag = ea & ~c->bat_len; c->bat_pa = ((l & 0xfffe0000u & ~len) | (ea & len)) & ~c->bat_len;
+        break;
+    }
+    return ppc_translate(c, ea, false, ok);
+}
+
 uint64_t ppc_slow_r(Cpu *c, uint32_t ea, int size)
 {
     if ((ea & 0xffff) + size > 0x10000) {      /* crosses a page */
@@ -91,7 +106,7 @@ uint64_t ppc_slow_r(Cpu *c, uint32_t ea, int size)
         return v;
     }
     bool ok;
-    const uint32_t pa = ppc_translate(c, ea, false, &ok);
+    const uint32_t pa = data_pa(c, ea, &ok);
     if (!ok) { bad_access(c, ea, size, false, "untranslated"); return 0; }
     const uint8_t *p = c->rdr[pa >> 16];
     if (!p) return c->io_r(c, pa, size);
@@ -103,7 +118,7 @@ void ppc_slow_w(Cpu *c, uint32_t ea, uint64_t v, int size)
 {
     if ((ea & 0xffff) + size > 0x10000) { for (int i = 0; i < size; i++) ST8(c, ea + i, (uint32_t)(v >> (8 * (size - 1 - i)))); return; }
     bool ok;
-    const uint32_t pa = ppc_translate(c, ea, false, &ok);
+    const uint32_t pa = data_pa(c, ea, &ok);
     if (!ok) { bad_access(c, ea, size, true, "untranslated"); return; }
     uint8_t *p = c->wrr[pa >> 16];
     if (!p) { c->io_w(c, pa, v, size); return; }
@@ -218,8 +233,11 @@ static void interrupts(Cpu *c)
 }
 
 /* ---- recompiled code -------------------------------------------------------------------------------------------------------------------- */
+/* the code last started at each of 4096 places, in one entry instead of three tables; ok is the function's func_ok, which still decides */
+static struct Start { CodeFn fn; const uint8_t *ok; uint32_t at; } start[3][4096];
 void ppc_add_code(Cpu *c, const RecFunc *f, int n)
 {
+    memset(start[c->model], 0, sizeof start[0]);
     c->funcs = f; c->nfuncs = n; c->func_ok = calloc((size_t)n + 1, 1);
     int from = 0, to = n;                      /* COBRA_REC=main:0-700,...: only these functions, the rest interpreted (to find a wrong one) */
     const char *e = getenv("COBRA_REC"), *q = e ? strstr(e, c->name) : NULL;
@@ -353,11 +371,13 @@ void ppc_hook(Cpu *c, uint32_t at, CodeFn *was, CodeFn now)
     CodeFn *t = (CodeFn *)c->code[at >> 16];
     if (!t || !t[at >> 2 & 16383]) return;
     *was = t[at >> 2 & 16383];
+    memset(start[c->model], 0, sizeof start[0]);
     t[at >> 2 & 16383] = now;
 }
 
 int32_t ppc_run(Cpu *c, int32_t cycles)
 {
+    struct Start *const s0 = start[c->model];
     c->slice = c->left = cycles; c->hold = 0;
     for (;;) {
         if (c->map_dirty) set_tables(c);
@@ -371,10 +391,12 @@ int32_t ppc_run(Cpu *c, int32_t cycles)
         if (c->hook) c->hook(c);
         while (c->left > 0) {
             const uint32_t pc = c->pc, i = pc >> 2 & 16383;
+            struct Start *const s = &s0[i & 4095];
+            if (s->at == pc + 1 && *s->ok == 1) { c->pc = s->fn(c, pc); continue; }
             const CodeFn *t = c->code[pc >> 16];
             if (t && t[i]) {
                 const int no = c->code_no[pc >> 16][i];
-                if (c->func_ok[no] == 1 || (!c->func_ok[no] && check_func(c, no))) { c->pc = t[i](c, pc); continue; }
+                if (c->func_ok[no] == 1 || (!c->func_ok[no] && check_func(c, no))) { *s = (struct Start){ t[i], &c->func_ok[no], pc + 1 }; c->pc = t[i](c, pc); continue; }
             }
             interpret(c);
         }

@@ -26,7 +26,6 @@ void gfx_reset(void) { in_n = in_r = out_n = out_r = 0; busy = loopback = false;
 }
 
 static uint32_t pop(void) { if (!in_n) return 0; const uint32_t v = in_w[in_r]; fifo_no = in_from[in_r]; in_r = (in_r + 1) % IN; in_n--; return v; }
-static float popf(void) { return bits_f(pop()); }
 static void out(uint32_t v) { if (out_n < OUT) { out_w[(out_r + out_n) % OUT] = v; out_n++; } }
 
 /* ---- rasteriser ------------------------------------------------------------------------------------------------------------------------- */
@@ -199,20 +198,24 @@ static void draw(void)
      * with a black rectangle at 1, the furthest, that always passes: it clears the race's depths there. Fighting Wu-Shu 2nd! draws what is far away in a
      * tenth of the range at its end (glDepthRange), so that its mist goes over the lake it lies in, and never clears them: the pictures take turns with 0..0.5, where less is nearer, and 1..0.5 */
     const float ds = bits_f(G(0xb8)), dc = bits_f(G(0xbc)); const bool ranges = !game->lan && ds != 0;
+    /* need() has seen to it that all the words are there */
+    uint32_t at = in_r;
+#define popf() bits_f(in_w[at++ % IN])
     for (int i = 0; i < n; i++) {
         Vtx *p = &v[i];
-        if (word2 & 0x40000000) pop();
-        if (word2 & 0x20000000) pop();
+        at += (word2 >> 30 & 1) + (word2 >> 29 & 1);
         const float x = popf(), y = popf(), depth = popf(), z = popf();
         p->w = 1; p->u = p->v = 0;
         if (word2 & 0x00200000) { p->w = popf(); p->u = popf(); p->v = popf(); }
         p->a = popf() * 255; p->r = popf() * 255; p->g = popf() * 255; p->b = popf() * 255;
-        if (word2 & 1) pop();
+        at += word2 & 1;
         p->x = x / z * vw + cx; p->y = y / z * vh + cy; p->iz = p->z = 1 / z;
         if (game->lan && z == 1) p->z = 0.5f - 0.5f * depth;
         if (ranges) { const float at = dc + ds * depth / z; p->z = ds > 0 ? 1 - 2 * at : 2 * at - 1; }
         flat &= z == 1;
     }
+#undef popf
+    if (at != in_r) { fifo_no = in_from[(at - 1) % IN]; in_n -= at - in_r; in_r = at % IN; }
     if (!flat) scene = true; else if (n) wide_flat(&v[0].x, n, sizeof *v / sizeof(float), (word2 >> 21 & 1) && !scene);
     const int t = G(0x400f4) >> 29;
     Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .wrap = G(0x2908 + (t << 7)) & 0xfc000, .textured = word2 >> 21 & 1 };
@@ -280,7 +283,8 @@ static void run(void)
 
 void gfx_fifo_push(const uint32_t *w, int n, int fifo)
 {
-    for (int i = 0; i < n; i++) if (in_n < IN) { const uint32_t p = (in_r + in_n) % IN; in_w[p] = w[i]; in_from[p] = (uint8_t)fifo; in_n++; } else board_log("gfx: FIFO full");
+    if (in_n + n <= IN && (in_r + in_n) % IN + n <= IN) { const uint32_t p = (in_r + in_n) % IN; memcpy(in_w + p, w, 4 * (size_t)n); memset(in_from + p, fifo, (size_t)n); in_n += n; }
+    else for (int i = 0; i < n; i++) if (in_n < IN) { const uint32_t p = (in_r + in_n) % IN; in_w[p] = w[i]; in_from[p] = (uint8_t)fifo; in_n++; } else board_log("gfx: FIFO full");
     run();
 }
 
