@@ -7,11 +7,20 @@ Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, 
 The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
-Actual version is v0.20b (first public beta release, for Windows only at moment)
+Actual version is v0.21b (public beta, for Windows only at moment)
 
 <p align="center">  
   <img width="100%" alt="Cobra Splendente launcher Win v0.20b" src="logo/launcher.jpg" />
 </p>
+
+## New in v0.21b
+
+- **The launcher updates itself**: "Check for updates", under its version. See [Install and play](#install-and-play).
+- **Racing Jam DX, gymkhana courses in widescreen**: the speedometer is in one piece again. So are the writings that came apart there and in other races
+  (`HEAT 1`, `ARE YOU LOST?`, `COURSE MISS`, `TIME IS UP!`).
+- **Racing Jam DX, the mirror**: in the tunnel of the night course it showed only the sky. It shows everything behind the car now, on all the courses.
+- **Sound**: the music has no more tiny holes, heard as ticks, and there are no more crackles at a race's start at 60 Hz.
+- **Speed**: busy pictures, such as a start with all the cars in sight, take a third less time to work out, so the frames follow each other more evenly.
 
 ## What you need
 
@@ -69,7 +78,7 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 
 ## Install and play
 
-1. Unpack `cobrasplendente-windows.zip` in a folder of yours (not in Program Files).
+1. Download the Windows zip from the [Releases](https://github.com/PantaRei1983/cobrasplendente/releases) page and unpack it in a folder of yours (not in Program Files).
 2. Put the files above in its `roms` folder.
 3. Start `CobraSplendente.exe`, choose the game and press **Build the game**. The first time it downloads a C compiler (99 MB); it takes a few minutes.
 4. Press **Play**. `RacingJamDX.exe` and `FightingWuShu2nd.exe` can then be started by themselves too; they read the files where they are, so keep them.
@@ -77,8 +86,11 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 **"Windows protected your PC"?** `CobraSplendente.exe` has no digital signature, so Windows may show this blue window the first time you start it. Press
 **More info**, then **Run anyway**. Do so only with a package downloaded from this repository's Releases page.
 
-To update, unpack the new version over the old folder and press **Update the game** for each game. Keys, wheel, service mode and all the options are
-described in `READ ME.txt`, in the package. This is a beta: something wrong? Tell what happened and attach `racingjam.log` or `wushu.log`.
+**To update**, press **Check for updates** in the launcher, at the bottom left. It asks GitHub for the newest release only when you press it. If there is a newer
+one it downloads it, checks its SHA-256, puts it in the same folder and starts again. ROMs, disks, settings and games stay where they are, and if anything goes
+wrong the folder stays as it was. Then press **Update the game** for each game. v0.20b does not have the button yet: unpack the new version over its folder by hand.
+
+Keys, wheel, service mode and all the options are described in `READ ME.txt`, in the package. This is a beta: something wrong? Tell what happened and attach `racingjam.log` or `wushu.log`.
 
 ## State
 
@@ -94,6 +106,10 @@ Both games run, from the boot tests to races and fights, with sound, on Windows 
 
 `dist/build-windows.sh` (Linux, with zig 0.16.0) makes `out/cobrasplendente-windows.zip`: the launcher, the program without the game, headers, fonts and
 an empty `roms` folder.
+
+The launcher's update (`src/launcher/update.c`) takes the release with the highest version in its tag (`v0.21b`; one without letters is newer than its betas)
+that is not a draft and has a zip with `windows` in its name. The version of the launcher itself is `VERSION` in `src/launcher/work.h`. Tests:
+`COBRA_UPDATE_URL`, the address of another answer like GitHub's, with the zip beside it.
 
 ## Development on Linux
 
@@ -111,7 +127,8 @@ MIT. Parts derive from MAME (BSD-3-Clause): see `THIRD_PARTY.md`.
 
 Every frame the game writes a list of OpenGL-like commands (perspective, viewport, orthographic view, objects) and the function at `80e0` carries it out.
 `src/wide.c` gives that function a copy with a wider aspect for the views that fill the screen, and the windows and 2D figures narrowed to match; the renderer
-draws the result at its real width. The tilemaps (K001604) stand in the middle; in a race their left and right parts go to the screen's edges.
+draws the result at its real width. The tilemaps (K001604) stand in the middle; in a race the panels at their left and right go to the screen's edges,
+in three bands of the picture that are moved as a whole or, when a writing is wider than its place (`TIME IS UP!`, `HEAT 1`), not at all (`src/host/render_gl.c`).
 
 The game asks the graphics chip for half the screen's width (register 0x90) when it starts. It must read 256.0: with 0 it never sets a viewport, and the
 windows' sizes have to be guessed, the scene is 400 lines high instead of 384 and the mirror does not mirror.
@@ -123,6 +140,8 @@ The course is a grid of cells with pieces in them, and groups of pieces that als
 are for a 4:3 picture: 32768 units, 16384 for small things and on the winding roads, there also 1700 units up or down.
 
 - Machine > Wide sides (on): further, and wider by as much as the picture is. The height limit stays: the other loops of the road have no hill under them.
+- The mirror has a view of its own, up to 4096 units. It begins with a black rectangle at the greatest depth, which clears the race's depths behind it
+  (`src/gfx.c`); without that, a tunnel's ceiling just over the car hid everything in the mirror that was further away.
 - Machine > Course in the distance (arcade): "detailed" answers "near" for groups up to 48000 units, so their pieces are drawn.
 - Both off, and always for the mirror: the game's own function. A picture's drawing commands have 64 KB; at most 28 KB were used with both on (the four race
   courses, one of the gymkhanas and 11,000 frames of the demo), and no picture was lost. Tests: `COBRA_FAR=0/1`, `COBRA_FINE=0/1`.
@@ -132,6 +151,18 @@ are for a 4:3 picture: 32768 units, 16384 for small things and on the winding ro
   <img width="100%" alt="Racing Jam In-game 1" src="logo/racingjam_ingame_1.png" />
   <img width="100%" alt="Racing Jam In-game 2" src="logo/racingjam_ingame_2.png" />
 </p>
+
+## Speed
+
+At a race's start most of the time goes to the 604, which works out all the cars' shapes. Its writes to the graphics chip's command window (115,000 a picture)
+are plain memory writes (`src/board.c`), and the outer loop finds the next piece of recompiled code in one small table (`src/ppc.c`).
+
+## Sound
+
+- The music comes from the disk in blocks, by DMA from the 403 to a converter (`src/p403.c`, `src/sound.c`). A block not chained to the one before counts its
+  time from that one's end, for the converter never stops; and the music starts 512 samples late as a margin.
+- A frame brings a 60th of a second of sound however long it took. On a variable-refresh display frames of 17 to 21 ms are not seen, but they would drain the
+  sound card's reserve, so the sound goes as slowly as the frames do (`engine/audio_out.c`); the reserve is 90 ms.
 
 ## Timing
 
