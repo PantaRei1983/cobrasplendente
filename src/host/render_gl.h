@@ -7,6 +7,7 @@ void rgl_size(int w, int h);                   /* the shown picture's size from 
 void rgl_begin(void);                          /* before the emulated frame: the chip's commands are drawn as they come */
 void rgl_compose(void);                        /* after it: tilemaps and 3D into the finished picture, which stays bound for whatever goes over it */
 void rgl_show(int win_w, int win_h, int x, int y, int w, int h, bool sharp);    /* into the window: the rectangle from the top left */
+void rgl_black(int win_w, int win_h);          /* into the window: nothing, for the menu and the hints to go over */
 void rgl_picture_size(int *w, int *h);
 bool rgl_read(unsigned char *rgb);             /* the finished picture, top row first */
 extern int rgl_filter;                         /* 3D textures: 0 = the board's (bilinear, one sample), 1 = no shimmering far away (samples along the footprint) */

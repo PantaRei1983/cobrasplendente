@@ -349,6 +349,12 @@ void rgl_show(int ww, int wh, int x, int y, int w, int h, bool sharp)
     pBindFramebuffer(FB, 0);
 }
 
+void rgl_black(int ww, int wh)
+{
+    pBindFramebuffer(FB, 0);
+    glDisable(GL_SCISSOR_TEST); glViewport(0, 0, ww, wh); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+}
+
 void rgl_picture_size(int *w, int *h) { *w = cw; *h = ch - BELOW; }
 bool rgl_read(unsigned char *rgb)
 {

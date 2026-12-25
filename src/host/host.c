@@ -134,7 +134,7 @@ static void present(void)
     { const char *g = eng_disp_guard(); if (g) { eng_ui_set_open(false); eng_ui_set_hint(g, 2); } }
     SDL_GL_GetDrawableSize(win, &dw, &dh);
     const SDL_Rect r = eng_disp_picture_rect(pic_w ? pic_w : 640, pic_h ? pic_h : 480);
-    if (booting && !game->lan) { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }       /* the tests of its graphics memory are noise on the screen */
+    if (booting && !game->lan && board_frames < 4000) rgl_black(dw, dh);       /* the tests of its graphics memory are noise on the screen. 4000: started long ago, something is wrong, show what there is */
     else rgl_show(dw, dh, r.x, r.y, r.w, r.h, eng_disp_sharp());
     bool quit = false;
     eng_ui_draw(&quit);
@@ -395,7 +395,12 @@ int main(int argc, char **argv)
             if (frames_left > 0) frames_left--;
         } while (booting && frames_left && SDL_GetTicks() - t0 < 14);
         const double work = (double)(SDL_GetPerformanceCounter() - w0) * 1000 / (double)SDL_GetPerformanceFrequency();
-        if (booting) eng_ui_set_hint("Starting the machine...", 2);
+        if (booting) {                         /* the start-up tests take about as many frames every time */
+            const unsigned all = game->lan ? 4500 : 1470, part = board_frames * 100 / all;
+            char h[80];
+            snprintf(h, sizeof h, "Starting the machine... %u %%", part > 99 ? 99 : part);
+            eng_ui_set_hint(h, 2);
+        }
         eng_vsync_game(&vs, board_original ? BOARD_FRAME_TICKS * 5ull / 4 : ENG_FRAME_NS);
         eng_vsync_want(&vs, g_eng_disp.fps);
         if (eng_vsync_show(&vs)) present();
