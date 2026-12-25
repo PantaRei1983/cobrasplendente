@@ -72,7 +72,7 @@ static void sha_block(uint32_t *h, const uint8_t *p)
     }
     for (int i = 0; i < 8; i++) h[i] += a[i];
 }
-static bool sha_is(const char *path, const char *want)
+bool sha_is(const char *path, const char *want)
 {
     uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
     static uint8_t b[1 << 16];

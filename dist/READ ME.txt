@@ -23,7 +23,8 @@ THE RIGHT FILES
    are, so keep them.
 The launcher's window can have any size; F11 or its button fills the screen, Esc comes back. It opens again as it was left (CobraSplendente.cfg).
 
-A NEW VERSION: unpack it over the old folder, start CobraSplendente.exe and press "Update the game", for each game.
+A NEW VERSION: press "Check for updates", under the launcher's version. It asks GitHub, and if there is a newer one downloads it, puts it in this folder and
+starts again; your files, settings and games stay. Then press "Update the game", for each game. By hand: unpack the new zip over the old folder.
 
 KEYS, IN BOTH GAMES (all can be changed: Esc, Controls)
   F7  3D texture filter       F8   antialiasing    (with P first, on a picture that stands still)

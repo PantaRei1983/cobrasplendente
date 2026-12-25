@@ -224,9 +224,10 @@ static void tab(int g, bool can)
 static bool frame(void)                        /* false: the window closes */
 {
     static const char *const step[S_COUNT] = { "Your files", "The C compiler (a 99 MB download, once)", "Translating the game's three programs", "Compiling them for this PC", "Putting the game together" };
-    static bool was;
+    static bool was, asked, ask_update;        /* asked: the answer is to be shown when it comes */
     bool stay = true;
-    const bool idle = !work.running && !ask_tidy, files = *work.file[work.game].roms && *work.file[work.game].disk;
+    if (asked && update.state != U_CHECKING) { asked = false; ask_update = update.state != U_NEWEST; }
+    const bool idle = !work.running && !ask_tidy && !ask_update, files = *work.file[work.game].roms && *work.file[work.game].disk;
     const Game *const gm = &games[work.game];
     look(was && !work.running);
     const bool built = is_built[work.game];
@@ -239,8 +240,11 @@ static bool frame(void)                        /* false: the window closes */
         nk_fill_rect(cv, nk_rect(0, 0, ox + PANEL * ui, (float)win_h), 0, c_panel);
         if (have_logo) nk_draw_image(cv, R(0, (H - TALL) / 2 - 26, PANEL, TALL), &logo, nk_rgb(255, 255, 255));
         nk_fill_rect(cv, nk_rect(0, 0, (float)win_w, 6 * ui), 0, c_red);
-        text(12, 520, 336, f_small, c_dim, 1, "v" VERSION);
-        if (button(105, 548, 150, 32, is_full() ? "Window (F11)" : "Full screen (F11)", false, !ask_tidy)) full_toggle();
+        text(12, 482, 336, f_small, c_dim, 1, "v" VERSION);
+        char up[80];
+        snprintf(up, sizeof up, update.state == U_CHECKING ? "Looking for updates..." : update.state == U_NEWEST ? "This is the newest version" : update.state == U_FOUND ? "Update to %s" : "Check for updates", update.version);
+        if (button(65, 510, 230, 32, up, false, idle && update.state != U_CHECKING)) { if (update.state == U_FOUND) ask_update = true; else { update_check(); asked = true; } }
+        if (button(65, 550, 230, 32, is_full() ? "Window (F11)" : "Full screen (F11)", false, !ask_tidy && !ask_update)) full_toggle();
         ox += PANEL * ui;
         tab(0, idle); tab(1, idle);
         text(42, 100, 716, f_small, c_dim, 0, "%s", gm->about);
@@ -284,6 +288,28 @@ static bool frame(void)                        /* false: the window closes */
             else {
                 if (button(160, 346, 230, 44, "Delete them", true, true)) { if (work_tidy()) ask_tidy = false; else tidy_failed = true; }
                 if (button(406, 346, 230, 44, "Keep them", false, true)) ask_tidy = false;
+            }
+        } else if (ask_update) {
+            const int st = update.state;
+            char t[600];
+            nk_fill_rect(cv, nk_rect(0, 0, (float)win_w, (float)win_h), 0, nk_rgba(0, 0, 0, 170));
+            nk_fill_rect(cv, R(130, 190, 540, 230), 12 * ui, c_card);
+            nk_stroke_rect(cv, R(130, 190, 540, 230), 12 * ui, 1, c_line);
+            text(160, 212, 480, f_text, c_text, 0, st == U_FAILED ? "The update did not work" : st == U_FOUND ? "Version %s is out" : "Updating to %s", update.version);
+            if (st == U_FOUND) {
+                snprintf(t, sizeof t, "This is v" VERSION ". The new version is downloaded from the project's GitHub page and put in this folder, then the launcher starts again. Your files, settings and games stay where they are; afterwards press \"Update the game\" for each game.");
+                para(160, 244, 480, f_small, c_dim, t);
+                if (button(160, 356, 230, 44, "Update now", true, true)) update_start();
+                if (button(406, 356, 230, 44, "Not now", false, true)) ask_update = false;
+            } else if (st == U_FAILED) {
+                para(160, 244, 480, f_small, c_bad, update.error);
+                if (button(160, 356, 230, 44, "Close", true, true)) { ask_update = false; update.state = U_NONE; }
+            } else {
+                const float p = update.part < 0 ? 0 : update.part > 1 ? 1 : update.part;
+                text(160, 250, 480, f_small, c_dim, 0, "%s", update.detail);
+                nk_fill_rect(cv, R(160, 284, 480, 10), 5 * ui, c_line); nk_fill_rect(cv, R(160, 284, 480 * p, 10), 5 * ui, c_hot);
+                if (button(160, 356, 230, 44, "Stop", false, st == U_LOADING)) update.stop = true;
+                if (st == U_READY) { if (update_restart()) stay = false; else { snprintf(update.error, sizeof update.error, "The new version is in place, but did not start: close this window and start it yourself."); update.state = U_FAILED; } }
             }
         }
     }
@@ -343,6 +369,7 @@ int main(int argc, char **argv)
     nk = nk_sdl_init(w);
     logo_load();
     SDL_AddEventWatch(resizing, NULL);
+    update_clean();
     work_find();
     if (!work_built(0) || !work_built(1)) sys_new_icons();        /* a new version, seen for the first time */
     for (int g = 1; g >= 0; g--) if (work_built(g) || (*work.file[g].roms && *work.file[g].disk && !work_built(!g))) work_choose(g);      /* the one that is further on */
@@ -353,7 +380,7 @@ int main(int argc, char **argv)
         nk_input_begin(nk);
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) run = false;
-            if (e.type == SDL_DROPFILE) { if (!work.running) work_take(e.drop.file); SDL_free(e.drop.file); }
+            if (e.type == SDL_DROPFILE) { if (!work.running && update.state != U_LOADING && update.state != U_REPLACING) work_take(e.drop.file); SDL_free(e.drop.file); }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 const SDL_Keycode k = e.key.keysym.sym;
                 if (k == SDLK_F11 || (k == SDLK_RETURN && e.key.keysym.mod & KMOD_ALT) || (k == SDLK_ESCAPE && is_full())) full_toggle();
@@ -381,7 +408,8 @@ int main(int argc, char **argv)
         SDL_GL_SwapWindow(w);
         SDL_Delay(8);
     }
-    work.stop = true;
+    work.stop = update.stop = true;
+    while (update.state == U_REPLACING) SDL_Delay(20);                        /* never half of the files */
     window_save();
     SDL_DelEventWatch(resizing, NULL);
     nk_sdl_shutdown();

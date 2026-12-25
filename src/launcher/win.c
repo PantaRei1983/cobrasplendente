@@ -18,7 +18,7 @@ bool sys_download(const char *url, const char *to, volatile float *part, char *d
     FILE *o = _wfopen(wide(to), L"wb");
     if (net) f = InternetOpenUrlW(net, wide(url), NULL, 0, INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_UI | INTERNET_FLAG_RELOAD, 0);
     if (!o) snprintf(why, (size_t)wn, "%s cannot be written.", to);
-    if (!f) snprintf(why, (size_t)wn, "The C compiler could not be downloaded (Windows error %lu). Check the internet connection and try again.", GetLastError());
+    if (!f) snprintf(why, (size_t)wn, "The download could not start (Windows error %lu). Check the internet connection and try again.", GetLastError());
     if (f && o) {
         DWORD status = 0, size = 0, n = sizeof status;
         double got = 0;
@@ -33,7 +33,7 @@ bool sys_download(const char *url, const char *to, volatile float *part, char *d
             if (fwrite(buf, 1, n, o) != n) { ok = false; snprintf(why, (size_t)wn, "The disk is full."); break; }
             got += n;
             if (size) *part = (float)(got / size);
-            snprintf(detail, (size_t)dn, "%.0f of %.0f MB", got / 1e6, size / 1e6);
+            snprintf(detail, (size_t)dn, size ? "%.0f of %.0f MB" : "%.1f MB", got / 1e6, size / 1e6);
         }
     }
     if (o) fclose(o);
@@ -91,6 +91,7 @@ void sys_new_icons(void)
 bool sys_mkdir(const char *path) { return CreateDirectoryW(wide(path), NULL) || GetLastError() == ERROR_ALREADY_EXISTS; }
 bool sys_exists(const char *path) { return GetFileAttributesW(wide(path)) != INVALID_FILE_ATTRIBUTES; }
 bool sys_copy(const char *from, const char *to) { return CopyFileW(wide(from), wide(to), FALSE); }
+bool sys_move(const char *from, const char *to) { return MoveFileExW(wide(from), wide(to), MOVEFILE_REPLACE_EXISTING); }
 
 static bool walk(const wchar_t *dir, bool del, double *mb)
 {

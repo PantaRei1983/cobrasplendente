@@ -30,6 +30,21 @@ double work_leftover_mb(void);
 bool work_tidy(void);                          /* deletes temp/ */
 bool work_play(void);
 
+/* update.c: the launcher's own new versions */
+enum { U_NONE, U_CHECKING, U_NEWEST, U_FOUND, U_LOADING, U_REPLACING, U_READY, U_FAILED };
+typedef struct {
+    volatile int state;
+    volatile float part;                       /* of the download, 0..1 */
+    volatile bool stop;
+    char version[40], url[400], sum[80], detail[200], error[400];             /* the newest one's tag, zip and SHA-256 */
+} Update;
+extern Update update;
+void update_check(void);                       /* on a thread: U_CHECKING, then U_NEWEST, U_FOUND or U_FAILED */
+void update_start(void);                       /* on a thread: U_LOADING, U_REPLACING, then U_READY or U_FAILED */
+bool update_restart(void);                     /* the new launcher; this one is to close */
+void update_clean(void);                       /* at the start: the old files go */
+bool sha_is(const char *path, const char *want);                             /* a file's SHA-256, in small letters */
+
 /* win.c: what only the system can do. Paths are UTF-8; http_get reports 0..1 and stops when asked */
 bool sys_download(const char *url, const char *to, volatile float *part, char *detail, int dn, volatile bool *stop, char *why, int wn);
 int sys_run(const char *cmd, const char *dir, const char *log);        /* waits; the exit code, -1 = did not start */
@@ -40,5 +55,6 @@ bool sys_exists(const char *path);
 bool sys_remove_tree(const char *path);
 double sys_tree_mb(const char *path);
 bool sys_copy(const char *from, const char *to);
+bool sys_move(const char *from, const char *to);
 void sys_new_icons(void);                      /* Explorer keeps old icons for programs it has seen: look again */
 #endif
