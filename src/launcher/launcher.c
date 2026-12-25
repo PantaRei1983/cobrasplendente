@@ -1,4 +1,4 @@
-/* launcher.c -- the launcher's window: the player's two files, one button that builds the game, then plays it */
+/* launcher.c -- the launcher's window: the two games, the player's two files for each, one button that builds the game, then plays it */
 #include <SDL2/SDL.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -106,24 +106,54 @@ static void file_row(float y, const char *name, const char *path, const char *ti
     if (button(636, y + 14, 108, 34, "Choose...", false, can)) { char p[1024]; if (sys_open_dialog(title, filter, p, sizeof p)) work_take(p); }
 }
 
+/* what is there, looked up twice a second */
+static bool is_built[2], is_present[2];
+static void look(bool now)
+{
+    static Uint32 last;
+    if (!now && last && SDL_GetTicks() - last < 500) return;
+    last = SDL_GetTicks() | 1;
+    for (int g = 0; g < 2; g++) { is_built[g] = work_built(g); is_present[g] = work_present(g); }
+}
+
+/* one of the two games, at the top */
+static void tab(int g, bool can)
+{
+    const float x = 40 + 368 * g, w = 352;
+    const struct nk_rect r = R(x, 24, w, 66);
+    const bool on = work.game == g, over = can && !on && nk_input_is_mouse_hovering_rect(&nk->input, r), files = *work.file[g].roms && *work.file[g].disk;
+    nk_fill_rect(cv, r, 10 * ui, on || over ? c_card : c_bg);
+    nk_stroke_rect(cv, r, 10 * ui, on ? 2 * ui : 1, on ? c_red : c_line);
+    nk_fill_circle(cv, R(x + 18, 24 + 26, 14, 14), is_built[g] ? c_ok : files ? c_hot : c_line);
+    text(x + 48, 32, w - 60, f_text, on ? c_text : c_dim, 0, "%s", games[g].title);
+    text(x + 48, 57, w - 60, f_small, c_dim, 0, "%s", work.running && on ? "being built..." : is_built[g] ? "ready to play" : is_present[g] ? "to be updated" : files ? "files found, to be built" : "needs its two files");
+    if (can && !on && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, r)) work_choose(g);
+}
+
 static bool frame(void)                        /* false: the window closes */
 {
     static const char *const step[S_COUNT] = { "Your files", "The C compiler (a 99 MB download, once)", "Translating the game's three programs", "Compiling them for this PC", "Putting the game together" };
     static bool was;
     bool stay = true;
-    const bool idle = !work.running && !ask_tidy, files = *work.roms && *work.disk;
+    const bool idle = !work.running && !ask_tidy, files = *work.file[work.game].roms && *work.file[work.game].disk;
+    const Game *const gm = &games[work.game];
+    look(was && !work.running);
+    const bool built = is_built[work.game];
     if (was && !work.running && work.done) { ask_tidy = work_leftovers(); if (ask_tidy) tidy_mb = work_leftover_mb(); }
     was = work.running;
     if (nk_begin(nk, "main", nk_rect(0, 0, 800 * ui, 600 * ui), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
         cv = nk_window_get_canvas(nk);
         nk_fill_rect(cv, R(0, 0, 800, 6), 0, c_red);
-        text(40, 30, 500, f_big, c_text, 0, "Racing Jam DX");
-        text(42, 82, 700, f_small, c_dim, 0, "Konami Cobra hardware, 1997. Recompiled on this PC from your own ROMs and disk.");
-        file_row(122, "Boot ROMs (racjamdx.zip)", work.roms, "Racing Jam DX's ROMs (MAME's racjamdx.zip)", "MAME ROM set (*.zip)\0*.zip\0All files\0*.*\0\0", idle);
-        file_row(192, "Hard disk (676a04.chd)", work.disk, "Racing Jam DX's disk (676a04.chd)", "Hard disk image (*.chd)\0*.chd\0All files\0*.*\0\0", idle);
-        nk_fill_rect(cv, R(40, 272, 720, 190), 10 * ui, c_card);
+        tab(0, idle); tab(1, idle);
+        text(42, 100, 716, f_small, c_dim, 0, "%s", gm->about);
+        char name[80], title[160];
+        snprintf(name, sizeof name, "Boot ROMs (%s.zip)", gm->id); snprintf(title, sizeof title, "%s: MAME's %s.zip", gm->title, gm->id);
+        file_row(132, name, work.file[work.game].roms, title, "MAME ROM set (*.zip)\0*.zip\0All files\0*.*\0\0", idle);
+        snprintf(name, sizeof name, "Hard disk (%s)", gm->chd); snprintf(title, sizeof title, "%s: %s", gm->title, gm->chd);
+        file_row(202, name, work.file[work.game].disk, title, "Hard disk image (*.chd)\0*.chd\0All files\0*.*\0\0", idle);
+        nk_fill_rect(cv, R(40, 280, 720, 184), 10 * ui, c_card);
         for (int i = 0; i < S_COUNT; i++) {
-            const float y = 286 + 33 * i;
+            const float y = 292 + 33 * i;
             const bool now = work.running && work.step == i, done = work.done || (work.running && work.step > i) || (!work.running && !work.done && work.step > i && *work.error);
             nk_fill_circle(cv, R(60, y + 6, 10, 10), done ? c_ok : now ? c_hot : c_line);
             text(88, y, 430, f_small, now ? c_text : done ? c_dim : c_dim, 0, "%s", step[i]);
@@ -136,13 +166,13 @@ static bool frame(void)                        /* false: the window closes */
         }
         if (*work.error) para(40, 474, 720, f_small, c_bad, work.error);
         else if (work.running) text(40, 478, 720, f_small, c_dim, 0, "This takes a few minutes, once. The window can stay in the background.");
-        else if (work_built()) text(40, 478, 720, f_small, c_dim, 0, GAME_EXE " is ready: from now on it can also be started by itself.");
+        else if (built) text(40, 478, 720, f_small, c_dim, 0, "%s is ready: from now on it can also be started by itself.", gm->exe);
         else if (!files) text(40, 478, 720, f_small, c_dim, 0, "Both files are needed. They are only read, never changed.");
         if (work.running) { if (button(40, 526, 220, 48, "Stop", false, true)) work.stop = true; }
-        else if (work_built()) {
+        else if (built) {
             if (button(40, 526, 300, 48, "Play", true, idle) && work_play()) stay = false;
             if (button(356, 526, 170, 48, "Build again", false, idle && files)) work_start();
-        } else if (button(40, 526, 300, 48, work_present() ? "Update the game" : "Build the game", true, idle && files)) work_start();
+        } else if (button(40, 526, 300, 48, is_present[work.game] ? "Update the game" : "Build the game", true, idle && files)) work_start();
         text(560, 548, 200, f_small, c_line, 2, "cobrasplendente v" VERSION);
         if (ask_tidy) {
             nk_fill_rect(cv, R(0, 0, 800, 600), 0, nk_rgba(0, 0, 0, 170));
@@ -182,7 +212,7 @@ int main(int argc, char **argv)
     SDL_Window *w = NULL; SDL_GLContext g = NULL;
     for (int k = 0; k < 2 && !g; k++) {        /* without smooth edges if the card has none */
         if (k) { SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0); }
-        w = SDL_CreateWindow("cobrasplendente - Racing Jam DX", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (int)(800 * ui), (int)(600 * ui), SDL_WINDOW_OPENGL);
+        w = SDL_CreateWindow("cobrasplendente", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (int)(800 * ui), (int)(600 * ui), SDL_WINDOW_OPENGL);
         if (!w) continue;
 #ifdef _WIN32
         { extern SDL_GLContext eng_gl_create_win(SDL_Window **, const char **); const char *miss = NULL; g = eng_gl_create_win(&w, &miss); }
@@ -196,8 +226,9 @@ int main(int argc, char **argv)
     nk = nk_sdl_init(w);
     fonts(); style();
     work_find();
-    if (!work_built()) sys_new_icons();        /* a new version, seen for the first time */
-    if (argc > 1) { if (!strcmp(argv[1], "--build")) work_start(); else work_take(argv[1]); }
+    if (!work_built(0) || !work_built(1)) sys_new_icons();        /* a new version, seen for the first time */
+    for (int g = 1; g >= 0; g--) if (work_built(g) || (*work.file[g].roms && *work.file[g].disk && !work_built(!g))) work_choose(g);      /* the one that is further on */
+    if (argc > 1) { if (!strcmp(argv[1], "--build")) { if (argc > 2) work_choose(!strcmp(argv[2], games[1].id)); work_start(); } else work_take(argv[1]); }
     const char *shot = SDL_getenv("COBRA_LSHOT") ? SDL_strdup(SDL_getenv("COBRA_LSHOT")) : NULL;              /* tests: FILE.bmp, the window every second */
     for (bool run = true; run; ) {
         SDL_Event e;

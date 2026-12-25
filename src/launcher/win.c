@@ -84,8 +84,7 @@ void sys_new_icons(void)
     wchar_t p[1024], *name;
     if (!GetModuleFileNameW(NULL, p, 1024) || !(name = wcsrchr(p, L'\\'))) return;
     SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, p, NULL);
-    wcscpy(name + 1, wide(GAME_EXE));
-    SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, p, NULL);
+    for (int g = 0; g < 2; g++) { wcscpy(name + 1, wide(games[g].exe)); SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, p, NULL); }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, NULL, NULL);
 }
 

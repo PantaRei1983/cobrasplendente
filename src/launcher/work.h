@@ -4,12 +4,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define GAME_EXE "RacingJamDX.exe"
-#define VERSION "0.10alpha2"                          /* a game built by another version is offered to be built again */
+#include "../games.h"
+
+#define VERSION "0.10alpha3"                          /* a game built by another version is offered to be built again */
 
 enum { S_FILES, S_TOOLS, S_TRANSLATE, S_COMPILE, S_LINK, S_COUNT };
 typedef struct {
-    char roms[1024], disk[1024];               /* the player's files, "" = not found */
+    int game;                                  /* the one on the window, and the one being built */
+    struct { char roms[1024], disk[1024]; } file[2];                          /* the player's files for each, "" = not found */
     volatile int step;                         /* the one running, S_COUNT = finished */
     volatile float part;                       /* of the step, 0..1 */
     char detail[200], error[600];
@@ -17,10 +19,11 @@ typedef struct {
 } Work;
 extern Work work;
 
+void work_choose(int g);                       /* the other game */
 void work_find(void);                          /* looks beside the launcher and in roms/ */
-void work_take(const char *path);              /* a file the player chose or dropped */
-bool work_built(void);                         /* the game is there, and of this version */
-bool work_present(void);                       /* the game is there */
+void work_take(const char *path);              /* a file the player chose or dropped: it may be of the other game, which then comes to the window */
+bool work_built(int g);                        /* the game is there, and of this version */
+bool work_present(int g);                      /* the game is there */
 void work_start(void);                         /* on a thread of its own */
 bool work_leftovers(void);                     /* temp/ exists */
 double work_leftover_mb(void);

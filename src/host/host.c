@@ -186,19 +186,20 @@ static void script(uint32_t f)                 /* --keys 100-110:coin,300-900:ga
 /* Start with free play: coins until there is a credit, then Start itself; each player has his own slot */
 static void coins_fight(void)
 {
-    static int at[2]; static bool was[2];
+    static int at[2], had[2]; static bool was[2];
     for (int p = 0; p < 2; p++) {
         bool *const start = &inputs.pad[p].start, *const coin = p ? &inputs.coin2 : &inputs.coin;
-        const bool now = *start, credit = main_ram[p ? 0x178471 : 0x178455] != 0;
+        const bool now = *start;
+        const int credit = main_ram[p ? 0x178471 : 0x178455];
         if (board_service() || !free_play) at[p] = 0;
-        else if (now && !was[p] && !at[p]) at[p] = credit ? 200 : 1;
+        else if (now && !was[p] && !at[p]) { at[p] = credit ? 200 : 1; had[p] = credit; }
         was[p] = now;
         if (!at[p]) continue;
-        if (at[p] < 200 && credit && at[p] % 16 == 0) at[p] = 200;
-        *start = at[p] >= 200;
-        if (at[p] < 200) *coin = at[p] % 16 >= 1 && at[p] % 16 <= 6;
+        if (at[p] < 200 && credit && at[p] % 16 == 0) { at[p] = 200; had[p] = credit; }
+        if (at[p] < 200) { *start = false; *coin = at[p] % 16 >= 1 && at[p] % 16 <= 6; }
+        else *start = at[p] % 16 >= 8;         /* again and again until the game takes the credit: it does not look while it changes to the title */
         at[p]++;
-        if (at[p] > 210 || at[p] == 160) at[p] = 0;                      /* 160: ten coins and no credit */
+        if (at[p] == 160 || at[p] > 440 || (at[p] > 200 && credit < had[p])) at[p] = 0;                       /* 160: ten coins and no credit */
     }
 }
 

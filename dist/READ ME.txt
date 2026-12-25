@@ -1,26 +1,34 @@
-RACING JAM DX (Konami, 1997) ON WINDOWS
-=======================================
+RACING JAM DX (Konami, 1997) and FIGHTING WU-SHU 2ND! (Konami, 1997) ON WINDOWS
+===============================================================================
 
-What you need: MAME's racjamdx.zip (the boot ROMs) and 676a04.chd (the hard disk), a 64-bit Windows 10 or 11, a graphics
-card with OpenGL 3, about 1 GB free while the game is built.
+What you need: a 64-bit Windows 10 or 11, a graphics card with OpenGL 3, about 1 GB free while a game is built, and MAME's files
+  Racing Jam DX          racjamdx.zip (the boot ROMs) and 676a04.chd (the hard disk)
+  Fighting Wu-Shu 2nd!   bujutsu.zip and 645c04.chd
+One game alone is fine too.
 
 1. Unpack this folder somewhere of yours (not in Program Files).
-2. Put racjamdx.zip and 676a04.chd in the roms folder (or drop them on the launcher's window).
-3. Start cobrasplendente.exe and press "Build the game". It downloads a C compiler (99 MB, once), translates the game's own
-   programs and compiles them: a few minutes. At the end it asks whether to delete the temporary files.
-4. Press Play. From then on RacingJamDX.exe can be started by itself; it reads the two files where they are, so keep them.
+2. Put the files in the roms folder (or drop them on the launcher's window: it knows which game they are of).
+3. Start cobrasplendente.exe, choose the game at the top and press "Build the game". It downloads a C compiler (99 MB, once),
+   translates the game's own programs and compiles them: a few minutes. At the end it asks whether to delete the temporary files;
+   if you are going to build the other game too, keep them until then: the compiler is among them.
+4. Press Play. From then on RacingJamDX.exe and FightingWuShu2nd.exe can be started by themselves; they read the files where they
+   are, so keep them.
 
-A NEW VERSION: unpack it over the old folder, start cobrasplendente.exe and press "Update the game".
+A NEW VERSION: unpack it over the old folder, start cobrasplendente.exe and press "Update the game", for each game.
 
+KEYS, IN BOTH GAMES (all can be changed: Esc, Controls)
+  Esc  menu (gamepad: R3)     F11  full screen     F12  screenshot     P  pause     F2  test menu     9  service
+
+
+RACING JAM DX
+-------------
 The very first start fills the machine's settings memory and takes a little longer.
 
-KEYS (all of them can be changed: Esc, Controls)
   Arrows           steer, gas, brake           Space   hand brake       C   clutch
   Z / A            gear up / down              V       view             5   coin       Enter   start
-  Numeric pad      7 8 9 / 1 2 3 = gears 1 3 5 / 2 4 R           F2  test menu    9   service
-  Esc  menu        F11  full screen            F12     screenshot       P   pause
+  Numeric pad      7 8 9 / 1 2 3 = gears 1 3 5 / 2 4 R
 GAMEPAD
-  Left stick steers, RT gas, LT brake, A hand brake, RB / LB gear up / down, Y view, Start, Back = coin, R3 = menu
+  Left stick steers, RT gas, LT brake, A hand brake, RB / LB gear up / down, Y view, Start, Back = coin
 WHEEL, PEDALS, SHIFTER
   Esc, Controls, "Set up controls for: Gamepad / wheel": choose a row, press Enter and move the wheel or pedal.
 
@@ -37,14 +45,31 @@ STEERING (Esc, Controls, "Steering")
             270 degrees: with a 900 degree one try "Steering range" 30%.
   Custom    the older settings one by one: curve, speed, most steering, help.
 
-WIDESCREEN
-  On from the start: more of the scene at the sides, nothing stretched. Esc, Display, Widescreen turns it off. The select screens stay 4:3 in the middle. Where the
-  time, the map and the dials go: Esc, Machine.
-
 SPEED
   The arcade ran at about 55.2 frames a second. Here it is 60, which most monitors show best; with a G-Sync or FreeSync monitor
   try Esc, Machine, Speed: original.
 
-Something wrong? racingjam.log beside the game says what happened; its [PACE] lines say how regular the pictures were.
 
-Nothing of the game is in this package. Licences: the licenses folder.
+FIGHTING WU-SHU 2ND!
+--------------------
+              move              guard   punch   kick      start         coin
+  Player 1    arrows            Z       X       C         Enter or 1    5        (guard, punch, kick also on 1 2 3 of the numeric pad)
+  Player 2    W A S D           G       H       J         2             6
+GAMEPAD (one for each player)
+  Cross or left stick moves, X guard, Y punch, B kick, A punch + kick, LB guard + punch, RB guard + kick, Start, Back = coin
+  With one gamepad only, Esc, Controls says whose it is.
+
+Each player has his own coin slot. Esc, Machine, Free play: Start puts the coins in.
+
+SERVICE MODE (the machine's own settings: difficulty, coins, sound)
+  F2. Up / Down choose, player 1's guard (Z) selects. Leave the I/O check with guard + punch + kick + Start, the service mode with
+  GAME MODE.
+
+
+WIDESCREEN
+  On from the start: more of the scene at the sides, nothing stretched. Esc, Display, Widescreen turns it off. The title and select screens
+  stay 4:3 in the middle. Where Racing Jam DX's time, map and dials go: Esc, Machine.
+
+Something wrong? racingjam.log or wushu.log beside the game says what happened; the [PACE] lines say how regular the pictures were.
+
+Nothing of the games is in this package. Licences: the licenses folder.

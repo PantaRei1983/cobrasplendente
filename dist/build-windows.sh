@@ -28,30 +28,30 @@ compile() {     # source, extra flags: an object, when the source or a header is
 GAME="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c)"
 for f in $(ls src/*.c | grep -vE 'headless|board.c') src/host/*.c engine/*.c; do GAME="$GAME $(compile $f)"; done
 GAME="$GAME $(compile src/board.c -DRECOMPILED)"
-rm -f $O/libracingjam.a; $ZIG ar rcs $O/libracingjam.a $GAME
+rm -f $O/libcobra.a; $ZIG ar rcs $O/libcobra.a $GAME
 SYS="-lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32"
 
 (cd dist && $ZIG rc /fo ../$O/icon.res icon.rc)
 
 # --- the launcher and what it takes along
-L="$O/icon.res $(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) $(compile src/files.c) $(compile src/ppc_dec.c)"
+L="$O/icon.res $(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) $(compile src/files.c) $(compile src/games.c) $(compile src/ppc_dec.c)"
 for f in src/launcher/*.c src/recomp/recomp.c src/recomp/game.c; do L="$L $(compile $f)"; done
 rm -rf $R; mkdir -p $R/engine/fonts $R/roms
 $CC -s -Wl,--subsystem,windows -o "$R/cobrasplendente.exe" $L $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS -lwininet -lcomdlg32
-cp $O/libracingjam.a $O/icon.res $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a src/ppc.h src/ppc_ops.h $R/engine/
+cp $O/libcobra.a $O/icon.res $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a src/ppc.h src/ppc_ops.h $R/engine/
 cp third_party/fonts/* $R/engine/fonts/
 mkdir -p $R/licenses; cp LICENSE THIRD_PARTY.md $R/licenses/; cp engine/LICENSE $R/licenses/engine.txt; cp $C/LICENSE.txt $R/licenses/libchdr.txt; cp $DL/SDL2-$SDL_VER/LICENSE.txt $R/licenses/SDL2.txt; cp third_party/fonts/OFL-Poppins.txt $R/licenses/Poppins.txt
 cp "dist/READ ME.txt" "$R/"
-echo "Put racjamdx.zip and 676a04.chd here." > "$R/roms/put the two files here.txt"
+printf 'Racing Jam DX: racjamdx.zip and 676a04.chd\r\nFighting Wu-Shu 2nd!: bujutsu.zip and 645c04.chd\r\n' > "$R/roms/put the files here.txt"
 (cd $OUT && rm -f cobrasplendente-windows.zip && zip -q -r cobrasplendente-windows.zip cobrasplendente-windows)
 ls -la $R $OUT/*.zip
 
 if [ $# -ge 2 ]; then
     T=$OUT/test; mkdir -p $T/fonts $T/roms $OUT/gen; rm -f $OUT/gen/*
-    gcc -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -w -Isrc $CHD src/recomp/*.c src/ppc_dec.c src/files.c build/lib/libchdr.a -o $OUT/recomp -lm
+    gcc -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -w -Isrc $CHD src/recomp/*.c src/ppc_dec.c src/files.c src/games.c build/lib/libchdr.a -o $OUT/recomp -lm
     $OUT/recomp "$1" "$2" $OUT/gen
     ls $OUT/gen/*.c | xargs -P 2 -I{} sh -c '[ {}.o -nt {} ] || '"$CC -std=gnu11 -O2 -Wno-everything -fno-sanitize=undefined -Isrc"' -c {} -o {}.o'
-    $CC -s -Wl,--subsystem,windows -o $T/RacingJamDX.exe $OUT/gen/*.o $O/icon.res $O/libracingjam.a $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS
+    $CC -s -Wl,--subsystem,windows -o $T/$($OUT/recomp "$1").exe $OUT/gen/*.o $O/icon.res $O/libcobra.a $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS
     cp third_party/fonts/*.ttf $T/fonts/
     ls -la $T
 fi

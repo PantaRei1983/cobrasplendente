@@ -26,11 +26,11 @@ static const Patch wu_gfx[] = { { 0x38632c, 0x4bfffb99, 0x38600000, "check_one_s
 
 const Game games[2] = {
     { "racjamdx", "Racing Jam DX", "RacingJamDX.exe", "racingjam",
-      "Rally racing, Konami 1997. Needs racjamdx.zip and 676a04.chd.", 384, "676a04.chd", "8e89d3e5099e871b99fccba13adaa3cf8a6b71f0",
-      { { "676a01.33d", 0x1e6238f1 }, { "676a02.24r", 0x371978ed }, { "676a03.u17", 0x66f77cbd } }, 0x5b400, 0x18c00, 0x49600, 0x9800, 0x3800,
+      "Car racing, Konami 1997. Needs racjamdx.zip and 676a04.chd.", 384, "676a04.chd", "8e89d3e5099e871b99fccba13adaa3cf8a6b71f0",
+      { { "676a01.33d", 0x1e6238f1 }, { "676a02.24r", 0x371978ed }, { "676a03.u17", 0x66f77cbd } }, 0x5b400, 0x18c00, 0x49600, 0x9800, 0x3800, 0x5b400,
       rj_main, rj_sub, rj_gfx, COUNT(rj_main), COUNT(rj_sub), COUNT(rj_gfx), { 0x62094, 0x62ddc }, { 0x02448, 0x02438 }, "GY676", true },
     { "bujutsu", "Fighting Wu-Shu 2nd!", "FightingWuShu2nd.exe", "wushu",
       "One against one fighting, for one or two players, Konami 1997. Needs bujutsu.zip and 645c04.chd.", 400, "645c04.chd", "c0aabe69f6eb4e4cf748d606ae50674297af6a04",
-      { { "645a01.33d", 0xcb1a8683 }, { "645a02.24r", 0x7d1c31bd }, { "645a03.u17", 0x086abd0b } }, 0xe5c00, 0x11600, 0x3da00, 0x7200, 0x3000,
+      { { "645a01.33d", 0xcb1a8683 }, { "645a02.24r", 0x7d1c31bd }, { "645a03.u17", 0x086abd0b } }, 0xe5c00, 0x11600, 0x3da00, 0x7200, 0x3000, 0xcd3e8,
       wu_main, wu_sub, wu_gfx, COUNT(wu_main), COUNT(wu_sub), COUNT(wu_gfx), { 0x62094, 0 }, { 0x022d4, 0 }, { 'G', 'N', '6', '4', '5', 0, 0, 0, 0, 0, 'J', 'A', 'A', 0 }, false },
 };

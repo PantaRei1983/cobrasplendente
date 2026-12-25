@@ -8,7 +8,7 @@ static void put(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uin
 static uint32_t get(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 static bool change(uint8_t *image, uint32_t base, const Patch *p, int n) { for (int i = 0; i < n; i++) { if (get(image + p[i].at - base) != p[i].was) return false; put(image + p[i].at - base, p[i].now); } return true; }
 
-int recomp_files(const Game *game, int cpu) { return cpu == 0 ? (int)(game->main_size / 0x8000) + 1 : cpu == 1 ? 6 : 12; }
+int recomp_files(const Game *game, int cpu) { return cpu == 0 ? (int)(game->main_code / 0x8000) + 1 : cpu == 1 ? 6 : 12; }
 
 int recompile_game(const Game *game, const uint8_t *rom_main, const uint8_t *rom_sub, const uint8_t *rom_gfx, DiskRead rd, void *user, const char *dir, void (*say)(const char *))
 {
@@ -22,7 +22,7 @@ int recompile_game(const Game *game, const uint8_t *rom_main, const uint8_t *rom
     if (!rd(user, 0x400000, m, MAIN) || !rd(user, 0x800000, s, SUB) || !rd(user, 0x2800, g, 0x800) || !rd(user, game->gfx_rest, g + 0x800, GFX - 0x800) || !rd(user, 0x80000, l, LOADER)) { say("The disk cannot be read."); goto end; }
     if (!change(m, 0, game->patch_main, game->npatch_main) || !change(s, 0, game->patch_sub, game->npatch_sub) || !change(l, 0x380000, game->patch_gfx, game->npatch_gfx)) { say("The disk does not hold the programs expected."); goto end; }
     {
-        RecCpu cm = { "main", { { 0, MAIN, m }, { 0xfff00000u, ROM, rm } }, 2, { 0, 0xfff00100u }, 2 };
+        RecCpu cm = { "main", { { 0, game->main_code, m }, { 0xfff00000u, ROM, rm } }, 2, { 0, 0xfff00100u }, 2 };
         RecCpu cs = { "sub", { { 0x80000000u, SUB, s }, { 0xfffe0000u, ROM, rs } }, 2, { 0x80000000u, 0x80000040u, 0xfffe0000u, 0xfffffffcu }, 4 };
         RecCpu cg = { "gfx", { { 0, GFX, g }, { 0x380000, LOADER, l }, { 0xfff00000u, ROM, rg } }, 3, { 0x380000, 0xfff00100u }, 2 };
         for (uint32_t v = 0x200; v < 0x1500; v += 0x100) { cm.entry[cm.nentries++] = v; cg.entry[cg.nentries++] = v; if (v < 0xf00) { cm.entry[cm.nentries++] = 0xfff00000u + v; cg.entry[cg.nentries++] = 0xfff00000u + v; } cs.entry[cs.nentries++] = 0x80000000u + v; cs.entry[cs.nentries++] = 0xfffe0000u + v; }

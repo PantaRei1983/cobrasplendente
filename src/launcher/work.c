@@ -16,34 +16,42 @@
 Work work;
 
 /* ---- the player's files --------------------------------------------------------------------------------------------------------------------- */
-void work_find(void) { static const char *const d[] = { "roms", "." }; for (int i = 0; i < 2; i++) files_find(d[i], work.roms, sizeof work.roms, work.disk, sizeof work.disk); }
+void work_choose(int g) { if (g == work.game || work.running) return; work.game = g; work.step = 0; work.done = false; work.error[0] = 0; }
+void work_find(void)
+{
+    static const char *const d[] = { "roms", "." };
+    for (int g = 0; g < 2; g++) for (int i = 0; i < 2; i++) files_find(&games[g], d[i], work.file[g].roms, sizeof work.file[g].roms, work.file[g].disk, sizeof work.file[g].disk);
+}
 
 void work_take(const char *path)
 {
     static uint8_t t[3 * 0x80000];
     char why[200];
     Disk *d;
-    if (roms_load(path, t, t + 0x80000, t + 0x100000, why, sizeof why)) { snprintf(work.roms, sizeof work.roms, "%s", path); work.error[0] = 0; return; }
+    const Game *g = roms_load(path, t, t + 0x80000, t + 0x100000, why, sizeof why);
+    if (g) { work_choose((int)(g - games)); snprintf(work.file[work.game].roms, sizeof work.file[0].roms, "%s", path); work.error[0] = 0; return; }
     d = disk_open(path);
-    if (d && !strcmp(disk_sha1(d), DISK_SHA1)) { snprintf(work.disk, sizeof work.disk, "%s", path); work.error[0] = 0; }
-    else if (d && *disk_sha1(d)) snprintf(work.error, sizeof work.error, "This CHD is not Racing Jam DX's (676a04): %s", path);
-    else snprintf(work.error, sizeof work.error, "Not one of the two files needed: %s", path);
+    for (int i = 0; d && i < 2; i++) if (!strcmp(disk_sha1(d), games[i].sha1)) { g = &games[i]; work_choose(i); snprintf(work.file[i].disk, sizeof work.file[i].disk, "%s", path); work.error[0] = 0; }
+    if (g) ;
+    else if (d && *disk_sha1(d)) snprintf(work.error, sizeof work.error, "This CHD is neither game's (%s, %s): %s", games[0].chd, games[1].chd, path);
+    else snprintf(work.error, sizeof work.error, "Not one of the files needed: %s", path);
     disk_close(d);
 }
 
 /* ---- the settings file the game reads: where the two files are, and which version built it ------------------------------------------------- */
-static bool cfg_get(const char *key, char *v, size_t n)
+static const char *built_txt(int g) { static char n[80]; snprintf(n, sizeof n, "%s_built.txt", games[g].base); return n; }
+static bool cfg_get(int g, const char *key, char *v, size_t n)
 {
     char l[1400];
     bool found = false;
-    FILE *f = file_open("racingjam_built.txt", "r");
+    FILE *f = file_open(built_txt(g), "r");
     *v = 0;
     while (f && fgets(l, sizeof l, f)) { char *e = strchr(l, '='); if (!e) continue; *e = 0; if (strcmp(l, key)) continue; e++; e[strcspn(e, "\r\n")] = 0; snprintf(v, n, "%s", e); found = true; }
     if (f) fclose(f);
     return found;
 }
-bool work_present(void) { return sys_exists(GAME_EXE); }
-bool work_built(void) { char v[32]; return work_present() && cfg_get("version", v, sizeof v) && !strcmp(v, VERSION); }
+bool work_present(int g) { return sys_exists(games[g].exe); }
+bool work_built(int g) { char v[32]; return work_present(g) && cfg_get(g, "version", v, sizeof v) && !strcmp(v, VERSION); }
 
 /* ---- SHA-256 ------------------------------------------------------------------------------------------------------------------------------- */
 static void sha_block(uint32_t *h, const uint8_t *p)
@@ -84,6 +92,8 @@ static bool sha_is(const char *path, const char *want)
     return !strcmp(hex, want);
 }
 
+#define GAME (&games[work.game])
+#define FILES (work.file[work.game])
 /* ---- the steps ------------------------------------------------------------------------------------------------------------------------------- */
 static bool fail(const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(work.error, sizeof work.error, fmt, a); va_end(a); return false; }
 
@@ -147,18 +157,20 @@ static bool tools(void)
     return f != NULL;
 }
 
+/* temp/ID/gen, temp/ID/obj: each game has its own */
+static const char *folder(const char *of) { static char n[2][80]; char *p = n[*of == 'g']; snprintf(p, 80, "temp/%s/%s", GAME->id, of); return p; }
 static void say(const char *s) { snprintf(work.detail, sizeof work.detail, "%s", s); work.part += 0.3f; }
 static bool rd(void *d, uint64_t at, void *b, uint32_t n) { return disk_read(d, at, b, n); }
 
 static bool translate(void)
 {
     uint8_t *t = malloc(3 * 0x80000);
-    char why[200];
-    Disk *d = disk_open(work.disk);
+    char why[200] = "";
+    Disk *d = disk_open(FILES.disk);
     bool ok = false;
-    if (!t || !d) fail("%s cannot be read.", work.disk);
-    else if (!roms_load(work.roms, t, t + 0x80000, t + 0x100000, why, sizeof why)) fail("%s: %s", work.roms, why);
-    else ok = recompile_game(t, t + 0x80000, t + 0x100000, rd, d, "temp/gen", say) > 0 || fail("The programs could not be translated: %s", work.detail);
+    if (!t || !d) fail("%s cannot be read.", FILES.disk);
+    else if (roms_load(FILES.roms, t, t + 0x80000, t + 0x100000, why, sizeof why) != GAME) fail("%s: %s", FILES.roms, *why ? why : "not this game's");
+    else ok = recompile_game(GAME, t, t + 0x80000, t + 0x100000, rd, d, folder("gen"), say) > 0 || fail("The programs could not be translated: %s", work.detail);
     free(t); disk_close(d);
     return ok;
 }
@@ -171,7 +183,7 @@ static int compiler(void *u)
     for (int i; !work.stop && (i = SDL_AtomicAdd(&next_unit, 1)) < nunits; ) {
         char cmd[600], log[64];
         snprintf(log, sizeof log, "temp/log_%02d.txt", i);
-        snprintf(cmd, sizeof cmd, "temp/ziglang/zig.exe cc -target x86_64-windows-gnu -mcpu=x86_64_v2 -std=gnu11 -O2 -Wno-everything -fno-sanitize=undefined -Iengine -c temp/gen/%s.c -o temp/obj/%s.o", unit[i].name, unit[i].name);
+        snprintf(cmd, sizeof cmd, "temp/ziglang/zig.exe cc -target x86_64-windows-gnu -mcpu=x86_64_v2 -std=gnu11 -O2 -Wno-everything -fno-sanitize=undefined -Iengine -c temp/%s/gen/%s.c -o temp/%s/obj/%s.o", GAME->id, unit[i].name, GAME->id, unit[i].name);
         if (sys_run(cmd, ".", log) != 0) SDL_AtomicAdd(&units_bad, 1);
         const int n = SDL_AtomicAdd(&units_done, 1) + 1;
         work.part = (float)n / nunits;
@@ -182,9 +194,9 @@ static int compiler(void *u)
 
 static bool compile(void)
 {
-    static const struct { const char *cpu; int n; } set[3] = { { "main", 12 }, { "sub", 6 }, { "gfx", 12 } };
+    static const char *const cpu[3] = { "main", "sub", "gfx" };
     nunits = 0;
-    for (int i = 0; i < 3; i++) { for (int k = 0; k < set[i].n; k++) snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_%d", set[i].cpu, k); snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_table", set[i].cpu); }
+    for (int i = 0; i < 3; i++) { for (int k = 0; k < recomp_files(GAME, i); k++) snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_%d", cpu[i], k); snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_table", cpu[i]); }
     SDL_AtomicSet(&next_unit, 0); SDL_AtomicSet(&units_done, 0); SDL_AtomicSet(&units_bad, 0);
     snprintf(work.detail, sizeof work.detail, "0 of %d files", nunits);
     SDL_Thread *t[64];
@@ -201,18 +213,18 @@ static bool link_game(void)
 {
     static char cmd[8000];
     size_t n = (size_t)snprintf(cmd, sizeof cmd, "temp/ziglang/zig.exe cc -target x86_64-windows-gnu -mcpu=x86_64_v2 -s -Wl,--subsystem,windows -o temp/game.exe");
-    for (int i = 0; i < nunits; i++) n += (size_t)snprintf(cmd + n, sizeof cmd - n, " temp/obj/%s.o", unit[i].name);
-    snprintf(cmd + n, sizeof cmd - n, " engine/icon.res engine/libracingjam.a engine/libSDL2main.a engine/libSDL2.a -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32");
+    for (int i = 0; i < nunits; i++) n += (size_t)snprintf(cmd + n, sizeof cmd - n, " temp/%s/obj/%s.o", GAME->id, unit[i].name);
+    snprintf(cmd + n, sizeof cmd - n, " engine/icon.res engine/libcobra.a engine/libSDL2main.a engine/libSDL2.a -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32");
     work.part = 0.2f; snprintf(work.detail, sizeof work.detail, "a moment");
     if (sys_run(cmd, ".", "temp/log_link.txt") != 0) return fail("The game could not be put together: the reason is in temp/log_link.txt.");
     work.part = 0.8f;
     sys_mkdir("fonts");
     static const char *const font[] = { "Poppins-Regular.ttf", "Poppins-Medium.ttf", "Poppins-Bold.ttf", "OFL-Poppins.txt" };
     for (int i = 0; i < 4; i++) { char a[80], b[80]; snprintf(a, sizeof a, "engine/fonts/%s", font[i]); snprintf(b, sizeof b, "fonts/%s", font[i]); sys_copy(a, b); }
-    if (!sys_copy("temp/game.exe", GAME_EXE)) return fail(GAME_EXE " cannot be written: is the game open?");
-    FILE *f = file_open("racingjam_built.txt", "w");
-    if (!f) return fail("racingjam_built.txt cannot be written.");
-    fprintf(f, "version=%s\nroms=%s\ndisk=%s\n", VERSION, work.roms, work.disk);
+    if (!sys_copy("temp/game.exe", GAME->exe)) return fail("%s cannot be written: is the game open?", GAME->exe);
+    FILE *f = file_open(built_txt(work.game), "w");
+    if (!f) return fail("%s cannot be written.", built_txt(work.game));
+    fprintf(f, "version=%s\nroms=%s\ndisk=%s\n", VERSION, FILES.roms, FILES.disk);
     fclose(f);
     sys_new_icons();
     return true;
@@ -222,7 +234,9 @@ static int thread(void *u)
 {
     (void)u;
     bool (*const f[S_COUNT])(void) = { NULL, tools, translate, compile, link_game };
-    if (!sys_mkdir("temp") || !sys_mkdir("temp/gen") || !sys_mkdir("temp/obj")) fail("This folder cannot be written to: move the launcher to a folder of yours (not Program Files).");
+    char own[80];
+    snprintf(own, sizeof own, "temp/%s", GAME->id);
+    if (!sys_mkdir("temp") || !sys_mkdir(own) || !sys_mkdir(folder("gen")) || !sys_mkdir(folder("obj"))) fail("This folder cannot be written to: move the launcher to a folder of yours (not Program Files).");
     else for (work.step = S_FILES; work.step < S_COUNT; work.step++) {
         work.part = 0; work.detail[0] = 0;
         if (f[work.step] && !f[work.step]()) break;
@@ -243,4 +257,4 @@ void work_start(void)
 bool work_leftovers(void) { return sys_exists("temp"); }
 double work_leftover_mb(void) { return sys_tree_mb("temp"); }
 bool work_tidy(void) { return sys_remove_tree("temp"); }
-bool work_play(void) { return sys_spawn(GAME_EXE); }
+bool work_play(void) { return sys_spawn(GAME->exe); }

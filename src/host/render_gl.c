@@ -26,12 +26,12 @@ FUNCS(F)
 
 static const char *const vs_text =
     "#version 130\n"
-    "in vec3 pos; in vec3 uvw; in vec4 col; out vec3 tc; out vec4 c; out float iz; uniform vec2 screen;\n"
-    "void main() { gl_Position = vec4(pos.x / screen.x * 2.0 - 1.0, 1.0 - pos.y / screen.y * 2.0, 0.0, 1.0); tc = uvw; c = col; iz = pos.z; }\n";
+    "in vec3 pos; in vec3 uvw; in vec4 col; in vec4 box; out vec3 tc; out vec4 c; out vec4 lim; out float iz; uniform vec2 screen;\n"
+    "void main() { gl_Position = vec4(pos.x / screen.x * 2.0 - 1.0, 1.0 - pos.y / screen.y * 2.0, 0.0, 1.0); tc = uvw; c = col; lim = box; iz = pos.z; }\n";
 /* tex: width, height, address in texels, format; mode: textured, alpha test, samples along the footprint, fog */
 static const char *const fs_text =
     "#version 130\n"
-    "uniform usampler2D mem; uniform ivec4 tex; uniform ivec4 mode; uniform ivec2 wrap; uniform vec4 fog; in vec3 tc; in vec4 c; in float iz; out vec4 o;\n"
+    "uniform usampler2D mem; uniform ivec4 tex; uniform ivec4 mode; uniform ivec2 wrap; uniform vec4 fog; in vec3 tc; in vec4 c; in vec4 lim; in float iz; out vec4 o;\n"
     "int at(int u, int w, int how) { return how == 0 ? u & (w - 1) : how == 1 ? ((u & w) != 0 ? ~u : u) & (w - 1) : clamp(u, 0, w - 1); }\n"
     "vec4 texel(int u, int v) {\n"
     "  int a = (tex.z + at(v, tex.y, wrap.y) * tex.x + at(u, tex.x, wrap.x)) & 0x1fffff;\n"
@@ -40,7 +40,7 @@ static const char *const fs_text =
     "  return vec4((t >> 11) & 31, (t >> 6) & 31, (t >> 1) & 31, (t & 1) * 31) / 31.0;\n"
     "}\n"
     "vec4 bil(vec2 p) {\n"
-    "  p -= 0.5; vec2 f = floor(p), l = p - f; int u = int(f.x), v = int(f.y);\n"
+    "  p = clamp(p, lim.xy, lim.zw) - 0.5; vec2 f = floor(p), l = p - f; int u = int(f.x), v = int(f.y);\n"
     "  return mix(mix(texel(u, v), texel(u + 1, v), l.x), mix(texel(u, v + 1), texel(u + 1, v + 1), l.x), l.y);\n"
     "}\n"
     "void main() {\n"
@@ -78,7 +78,7 @@ static int cw, ch, want_w = 512, want_h = 400, back;
 static bool front_valid;
 static uint32_t dirty_lo = 0, dirty_hi = 0x100000;
 
-typedef struct { float x, y, z, u, v, w, c[4]; } Gv;
+typedef struct { float x, y, z, u, v, w, c[4], box[4]; } Gv;          /* box: the texels a shape may show, from middle to middle */
 enum { MAXV = 24576 };
 static Gv *vb; static int nv; static Draw cur; static bool cur_line, have;
 
@@ -96,7 +96,7 @@ static GLuint program(const char *v, const char *f)
     const GLuint p = pCreateProgram();
     GLint ok = 0;
     if (!shader(p, VS, v) || !shader(p, FS, f)) return 0;
-    pBindAttribLocation(p, 0, "pos"); pBindAttribLocation(p, 1, "uvw"); pBindAttribLocation(p, 2, "col");
+    pBindAttribLocation(p, 0, "pos"); pBindAttribLocation(p, 1, "uvw"); pBindAttribLocation(p, 2, "col"); pBindAttribLocation(p, 3, "box");
     pLinkProgram(p); pGetProgramiv(p, 0x8B82, &ok);
     return ok ? p : 0;
 }
@@ -160,13 +160,37 @@ static void flush(void)
     pUniform4i(u_mode, d->textured, d->alpha_test, rgl_filter && d->zmode != 7, d->fog != 0);
     pUniform2i(u_wrap, d->wrap >> 17 & 7, d->wrap >> 14 & 7);
     if (d->fog) pUniform4f(u_fog, (d->fog >> 16 & 255) / 255.0f, (d->fog >> 8 & 255) / 255.0f, (d->fog & 255) / 255.0f, 1);
-    pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->c);
+    pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->c); pVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->box);
+    pEnableVertexAttribArray(3);
     glDrawArrays(cur_line ? GL_LINES : GL_TRIANGLES, 0, nv);
+    pDisableVertexAttribArray(3);
     rgl_drawcalls++;
     nv = 0;
 }
 
-static void add(const Vtx *p) { const float k = 1 / 255.0f; vb[nv++] = (Gv){ p->x, p->y, p->z, p->u, p->v, p->w, { p->r * k, p->g * k, p->b * k, p->a * k } }; }
+static float box[4];
+static void add(const Vtx *p) { const float k = 1 / 255.0f; vb[nv++] = (Gv){ p->x, p->y, p->z, p->u, p->v, p->w, { p->r * k, p->g * k, p->b * k, p->a * k }, { box[0], box[1], box[2], box[3] } }; }
+
+/* A letter: a small flat rectangle cut out of a page of them. Enlarged, its edges would show a little of the neighbours on the page */
+static void find_box(const Draw *d, const Vtx *v, int n)
+{
+    static const float all[4] = { -1e9f, -1e9f, 1e9f, 1e9f };
+    const float w = (float)(1 << (d->format >> 28)), h = (float)(1 << (d->format >> 24 & 15));
+    float b[4] = { 1e9f, 1e9f, -1e9f, -1e9f };
+    memcpy(box, all, sizeof box);
+    if (n != 4 || !d->textured) return;
+    for (int i = 0; i < 4; i++) {
+        if (v[i].z != 1 || v[i].w != 1) return;
+        const float x = v[i].u * w, y = v[i].v * h;
+        if (x < b[0]) b[0] = x;
+        if (y < b[1]) b[1] = y;
+        if (x > b[2]) b[2] = x;
+        if (y > b[3]) b[3] = y;
+    }
+    if (b[2] - b[0] > 48 || b[3] - b[1] > 48 || b[2] - b[0] < 2 || b[3] - b[1] < 2) return;
+    box[0] = b[0] + 0.5f; box[1] = b[1] + 0.5f; box[2] = b[2] - 0.5f; box[3] = b[3] - 0.5f;
+}
+
 
 static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
 {
@@ -175,6 +199,7 @@ static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
     if (line) { k.textured = false; k.blend = 0x00100000; k.depth_write = false; k.zmode = 7; k.fog = 0; }
     if (!k.textured) { k.format = k.address = k.wrap = 0; k.alpha_test = false; }
     if (!have || line != cur_line || memcmp(&k, &cur, sizeof k) || nv + 3 * n + 4 > MAXV) { flush(); cur = k; cur_line = line; have = true; }
+    find_box(&k, v, n);
     if (kind == 0) for (int i = 2; i < n; i++) { add(&v[i - 2]); add(&v[i - 1]); add(&v[i]); }
     else {
         for (int i = 0; i + (kind == 3) < n; i += kind == 3 ? 2 : 1) {

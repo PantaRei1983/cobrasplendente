@@ -1,28 +1,29 @@
 # cobrasplendente
 
-Konami's Cobra arcade hardware on a PC, by static recompilation: **Racing Jam DX** first, Fighting Wu-Shu 2nd! later.
+Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, **Racing Jam DX** and **Fighting Wu-Shu 2nd!**.
 
 The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
 ## State
 
-Racing Jam DX runs: boot tests, demo, menus, races, sound, on Windows (and Linux, for development).
+Both games run, from the boot tests to races and fights, with sound, on Windows (and Linux, for development).
 
-- `src/` the board: the three CPUs, FIFOs, disk, graphics chip, sound, tilemaps. `src/recomp/` the recompiler. `src/host/` the game's window,
+- `src/` the board: the three CPUs, FIFOs, disk, graphics chip, sound, tilemaps, the JVS panel; `src/games.c` is all that differs between the
+  games. `src/recomp/` the recompiler. `src/host/` the game's window,
   renderer and controls. `src/launcher/` the launcher. `engine/` menu, display, bindings, audio and force feedback code.
 - Only part of the instructions is still interpreted (less than 1%): code reached in ways the recompiler does not see.
-- Not done: the TMS57002 effects chip, link play, widescreen, Linux and macOS launchers, Fighting Wu-Shu 2nd!.
+- Not done: the TMS57002 effects chip, link play, Linux and macOS launchers.
 
 ## The Windows release
 
 `dist/build-windows.sh` (Linux, with zig 0.16.0) makes `out/cobrasplendente-windows.zip`: the launcher, the program without the game, headers, fonts and
-an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd` in `roms`, start `cobrasplendente.exe`, press "Build the game".
+an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd`, or `bujutsu.zip` and `645c04.chd`, in `roms`, start `cobrasplendente.exe`, choose the game and press "Build the game".
 
 ## Development on Linux
 
     ./build.sh                          build/headless: the board alone, interpreted, no window
-    ./build.sh ROMS.zip DISK.chd        also build/headless_rec and build/racingjam (the game in a window), recompiled
+    ./build.sh ROMS.zip DISK.chd        also build/headless_ID and build/game_ID (in a window), recompiled; ID: racjamdx, bujutsu
 
 `build/headless ROMS DISK FRAMES [picture every N frames] [prefix]`; `COBRA_KEYS`, `COBRA_WAV`, `COBRA_NVRAM`, `COBRA_REC` are described in
 `src/headless.c` and `src/ppc.c`.
@@ -51,3 +52,14 @@ windows' sizes have to be guessed, the scene is 400 lines high instead of 384 an
   The default is 60 Hz, 8.7 % faster than that, because most displays can only show 60 evenly. Machine > Speed gives the original one, for G-Sync and
   FreeSync displays: a timer starts every frame and the display follows.
 - `racingjam.log` gets a `[PACE]` line every 1800 frames: time between frames, late ones, computing time, frames without a new picture.
+
+## Fighting Wu-Shu 2nd!
+
+- No LAN board: no tilemaps, and the controls are a JVS panel on the sub CPU's serial port (`src/jvs.c`, `src/p403.c`). The game's SHOT1, SHOT2, SHOT3 (guard,
+  punch, kick) are the panel's buttons 4, 1 and 2.
+- The graphics chip shows one picture per vertical blank; the status register says so. Without it light scenes ran up to seven times too fast.
+- The main CPU puts its drawing commands in a ring of 256 buffers and waits only when it is full, so that up to 27 pictures were waiting and every button
+  answered that much later. `src/queue.c` holds the main CPU while more than one waits.
+- Widescreen: a wider aspect for the game's `gluPerspective` (`eda4`); flat shapes, all their points at depth 1, are narrowed in `src/gfx.c`.
+- Its clock counts 1/60 s per frame, so there is no "original speed" here.
+- Main RAM: `178455` / `178471` credits of player 1 / 2, `17861e` service mode.
