@@ -82,7 +82,7 @@ are for a 4:3 picture: 32768 units, 16384 for small things and on the winding ro
 - Its clock counts 1/60 s per frame, so there is no "original speed" here. The monitor's own rate is not known: the program sets no video timing.
 - Main RAM: `178455` / `178471` credits of player 1 / 2, `17861e` service mode.
 
-## Filters (`src/host/`)
+## Filters and Antialiasing (`src/host/`)
 
 - The board filters its textures bilinearly and has smaller copies of none (its OpenGL knows mipmaps; the games never ask for them). That is the default, done
   by the shader straight from the board's texture memory.
@@ -91,3 +91,8 @@ are for a 4:3 picture: 32768 units, 16384 for small things and on the winding ro
   run once a picture, between the scene and the first flat shape after it, so the writing stays sharp. Tests: `ENG_AA=0..5`, `ENG_TEX_FILTER`, `ENG_TEX_ANISO`.
 - The shapes of the last picture are kept, so a changed filter shows at once while the game stands still (P, then F7 / F8). In Racing Jam DX most of the jagged look
   is inside the textures (the road's lines): antialiasing changes about 1 % of the points, the texture filter four times as many.
+
+<p align="center">  
+  <img width="100%" alt="Racing Jam DX antialiasing modes" src="logo/racingjamdx_antialiasing.png" />
+</p>
+
