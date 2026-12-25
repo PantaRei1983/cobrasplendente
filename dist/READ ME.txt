@@ -6,6 +6,14 @@ What you need: a 64-bit Windows 10 or 11, a graphics card with OpenGL 3, about 1
   Fighting Wu-Shu 2nd!   bujutsu.zip and 645c04.chd
 One game alone is fine too.
 
+THE RIGHT FILES
+  racjamdx.zip   676a01.33d  CRC 1e6238f1     676a02.24r  CRC 371978ed     676a03.u17  CRC 66f77cbd
+  bujutsu.zip    645a01.33d  CRC cb1a8683     645a02.24r  CRC 7d1c31bd     645a03.u17  CRC 086abd0b
+  676a04.chd     SHA-1 8e89d3e5099e871b99fccba13adaa3cf8a6b71f0
+  645c04.chd     SHA-1 c0aabe69f6eb4e4cf748d606ae50674297af6a04
+  A CHD's SHA-1 is written inside it: MAME's "chdman info -i 676a04.chd" shows it. The checksum of the file itself is another number.
+  The launcher checks all this by itself and refuses a wrong file. Leave the zips and the CHDs as they are, do not unpack them.
+
 1. Unpack this folder somewhere of yours (not in Program Files).
 2. Put the files in the roms folder (or drop them on the launcher's window: it knows which game they are of).
 3. Start CobraSplendente.exe, choose the game at the top and press "Build the game". It downloads a C compiler (99 MB, once),

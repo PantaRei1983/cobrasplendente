@@ -7,6 +7,70 @@ Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, 
 The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
+## What you need
+
+A 64-bit Windows 10 or 11, a graphics card with OpenGL 3, about 1 GB free while a game is built, and **your own dump** of the game: the two files MAME uses.
+They are not here and there are no links to them: please do not ask for them.
+
+| Game | MAME set | Boot ROMs | Hard disk |
+|---|---|---|---|
+| **Racing Jam DX** | `racjamdx` | `racjamdx.zip` | `676a04.chd` |
+| **Fighting Wu-Shu 2nd! (ver JAA)** | `bujutsu` | `bujutsu.zip` | `645c04.chd` |
+
+One game alone is fine too. Mind the names: the zip is called after the MAME set, the CHD after the label on the disk.
+
+### Inside the zips
+
+Three files each, all of 524,288 bytes (512 KB):
+
+**`racjamdx.zip`**
+
+| File | CRC-32 | SHA-1 |
+|---|---|---|
+| `676a01.33d` | `1e6238f1` | `d55949d98e9e290ceb8c018ed60ca090ec16c9dd` |
+| `676a02.24r` | `371978ed` | `c83f0cf04204212db00588df91b32122f37900f8` |
+| `676a03.u17` | `66f77cbd` | `f1c7e50dbbfcc27ac011cbbb8ad2fd376c2e9056` |
+
+**`bujutsu.zip`**
+
+| File | CRC-32 | SHA-1 |
+|---|---|---|
+| `645a01.33d` | `cb1a8683` | `77b7dece84dc17e9d63242347b7202e879b9a10e` |
+| `645a02.24r` | `7d1c31bd` | `94907c4068a488a74b2fa9a486c832d380c5b184` |
+| `645a03.u17` | `086abd0b` | `24df439eb9828ed3842f43f5f4014a3fc746e1e3` |
+
+MAME also lists `m48t58-70pc1.17l` for both games: nobody has dumped it and it is not needed. The checksum of the zip itself means nothing, it
+changes with the program that made it: the files inside count.
+
+### The hard disks (CHD)
+
+| File | SHA-1 (the one in MAME) | Data SHA-1 |
+|---|---|---|
+| `676a04.chd` | `8e89d3e5099e871b99fccba13adaa3cf8a6b71f0` | `c3d219568e0a56f1ce4876cf0281f1e91806a569` |
+| `645c04.chd` | `c0aabe69f6eb4e4cf748d606ae50674297af6a04` | `b20f7ec6dce50727553549187df8bf16b30025bf` |
+
+**These are written inside the CHD; they are not the SHA-1 of the file.** 7-Zip, `Get-FileHash` or a checksum site give another number, and that is no
+fault: the same disk can be compressed in different ways, and then size and checksum of the file differ. To see the right ones, use the `chdman` that comes with MAME:
+
+    chdman info -i 676a04.chd
+
+and compare its lines `SHA1` and `Data SHA1` with the table.
+
+### Or let the launcher check
+
+It knows the files by what is in them, not by their names: the ROMs by their CRC-32, the disk by its SHA-1. Put them in `roms` or drop them on its window; a
+CHD of another game, or a file that is not needed, is refused and the launcher says so. Leave the zips and the CHDs as they are, do not unpack them.
+
+## Install and play
+
+1. Unpack `cobrasplendente-windows.zip` in a folder of yours (not in Program Files).
+2. Put the files above in its `roms` folder.
+3. Start `CobraSplendente.exe`, choose the game and press **Build the game**. The first time it downloads a C compiler (99 MB); it takes a few minutes.
+4. Press **Play**. `RacingJamDX.exe` and `FightingWuShu2nd.exe` can then be started by themselves too; they read the files where they are, so keep them.
+
+To update, unpack the new version over the old folder and press **Update the game** for each game. Keys, wheel, service mode and all the options are
+described in `READ ME.txt`, in the package. This is a beta: something wrong? Tell what happened and attach `racingjam.log` or `wushu.log`.
+
 ## State
 
 Both games run, from the boot tests to races and fights, with sound, on Windows (and Linux, for development).
@@ -20,7 +84,7 @@ Both games run, from the boot tests to races and fights, with sound, on Windows 
 ## The Windows release
 
 `dist/build-windows.sh` (Linux, with zig 0.16.0) makes `out/cobrasplendente-windows.zip`: the launcher, the program without the game, headers, fonts and
-an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd`, or `bujutsu.zip` and `645c04.chd`, in `roms`, start `CobraSplendente.exe`, choose the game and press "Build the game".
+an empty `roms` folder.
 
 ## Development on Linux
 

@@ -32,9 +32,14 @@ rm -f $O/libcobra.a; $ZIG ar rcs $O/libcobra.a $GAME
 SYS="-lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32"
 
 (cd dist && $ZIG rc /fo ../$O/icon.res icon.rc)
+# the launcher's own: icon, version information, manifest. Its file version is the release's two numbers, the month and the day: 0.20b -> 0,20,12,25
+VERSION=$(sed -n 's/^#define VERSION "\([^"]*\)".*/\1/p' src/launcher/work.h)
+NUM=$(echo "$VERSION" | sed -E 's/^([0-9]+)\.([0-9]+).*/\1,\2/'),$(date +%-m,%-d)
+sed -e "s/@VERSION@/v$VERSION/; s/@NUM@/$NUM/; s/@DATE@/$(date +%F)/; s/@COMMIT@/$(git rev-parse --short HEAD 2>/dev/null || echo source)/" dist/launcher.rc.in > $O/launcher.rc
+(cd dist && $ZIG rc /fo ../$O/launcher.res ../$O/launcher.rc)
 
 # --- the launcher and what it takes along
-L="$O/icon.res $(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) $(compile src/files.c) $(compile src/games.c) $(compile src/ppc_dec.c)"
+L="$O/launcher.res $(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) $(compile src/files.c) $(compile src/games.c) $(compile src/ppc_dec.c)"
 for f in src/launcher/*.c src/recomp/recomp.c src/recomp/game.c; do L="$L $(compile $f)"; done
 rm -rf $R; mkdir -p $R/engine/fonts $R/roms
 $CC -s -Wl,--subsystem,windows -o "$R/CobraSplendente.exe" $L $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS -lwininet -lcomdlg32
