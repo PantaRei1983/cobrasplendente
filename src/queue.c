@@ -26,4 +26,21 @@ static uint32_t swap_held(Cpu *c, uint32_t pc)
     return swap(c, pc);
 }
 
-void queue_install(Cpu *main_cpu) { if (game == &games[BUJUTSU]) ppc_hook(main_cpu, SWAP, &swap, swap_held); }
+/* At the start the main CPU asks two functions again and again whether the graphics CPU is done with its tests, for ten seconds. The answer cannot change
+ * before the graphics CPU runs again: the rest of the time slice is skipped */
+static CodeFn ask[2];
+static uint32_t ask_flag(Cpu *c, uint32_t pc) { const bool waits = c->g.lr == 0x19c8; pc = ask[0](c, pc); if (waits && !c->g.r[3]) c->left = c->hold = 0; return pc; }
+static uint32_t ask_word(Cpu *c, uint32_t pc)
+{
+    static int64_t slice = -1;
+    if (c->g.lr == 0x19e8) { if (c->t0 == slice) { c->left = c->hold = 0; return pc; } slice = c->t0; }        /* once in a slice */
+    return ask[1](c, pc);
+}
+
+void queue_install(Cpu *main_cpu)
+{
+    if (game != &games[BUJUTSU]) return;
+    ppc_hook(main_cpu, SWAP, &swap, swap_held);
+    ppc_hook(main_cpu, 0xcd3ac, &ask[0], ask_flag);
+    ppc_hook(main_cpu, 0x1d64, &ask[1], ask_word);
+}

@@ -63,3 +63,11 @@ windows' sizes have to be guessed, the scene is 400 lines high instead of 384 an
 - Widescreen: a wider aspect for the game's `gluPerspective` (`eda4`); flat shapes, all their points at depth 1, are narrowed in `src/gfx.c`.
 - Its clock counts 1/60 s per frame, so there is no "original speed" here.
 - Main RAM: `178455` / `178471` credits of player 1 / 2, `17861e` service mode.
+
+## Filters (`src/host/`)
+
+- The board filters its textures bilinearly and has smaller copies of none (its OpenGL knows mipmaps; the games never ask for them). That is the default, done
+  by the shader straight from the board's texture memory.
+- Trilinear and anisotropic (`texcache.c`): ordinary textures with mipmaps, kept by address, size and format, made again when their memory changes.
+- MSAA: the picture's buffers have several samples; shapes cut out of a texture (signs, fences, hair) get soft edges through alpha to coverage. FXAA and SMAA (`aa.c`)
+  run once a picture, between the scene and the first flat shape after it, so the writing stays sharp. Tests: `ENG_AA=0..5`, `ENG_TEX_FILTER`, `ENG_TEX_ANISO`.

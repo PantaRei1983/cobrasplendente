@@ -42,6 +42,8 @@ static uint8_t comram[2][0x40000], nvram[0x2000];
 static int page;
 static uint8_t main_int, m2s_mode, s2m_mode, vblank_en, s2m_en, m2s_en, frame_en, gfx_flag, sub_int;
 static bool mail_posted;
+/* The graphics CPU's stack is in the mailbox's page, so its reads go straight to memory there unless something waits in the box */
+static void mail(bool posted) { mail_posted = posted; ppc_map_reads(&cpu_gfx, (0x07c00000u + MAILBOX) >> 16, posted ? NULL : gfx_ram1 + (MAILBOX & ~0xffff)); }
 static int64_t main_stall, vblank_end, next_vblank, rate_from; static uint32_t rate_n; static bool rate_was;
 bool board_original;
 static uint8_t motor; static bool motor_tested;
@@ -177,7 +179,7 @@ static void main_io_w(Cpu *c, uint32_t pa, uint64_t v, int size)
 
 static void main_dcbst(Cpu *c, uint32_t ea)    /* a value posted in the mailbox: the graphics CPU must see it before the next one */
 {
-    if ((ea & ~31u) == ((0xc7c00000u + MAILBOX) & ~31u)) { mail_posted = true; stall_main(TICKS / 1000); ppc_stop_slice(c); }
+    if ((ea & ~31u) == ((0xc7c00000u + MAILBOX) & ~31u)) { mail(true); stall_main(TICKS / 1000); ppc_stop_slice(c); }
 }
 
 /* ---- sub CPU -------------------------------------------------------------------------------------------------------------------------------- */
@@ -331,7 +333,7 @@ static uint64_t gfx_io_r(Cpu *c, uint32_t pa, int size)
 {
     if (pa >> 16 == 0x07ff) {                  /* the page with the mailbox */
         const uint8_t *p = gfx_ram1 + (pa & 0x3fffff);
-        if (mail_posted && pa < 0x07c00000u + MAILBOX + 4 && pa + size > 0x07c00000u + MAILBOX) { mail_posted = false; main_stall = 0; }
+        if (mail_posted && pa < 0x07c00000u + MAILBOX + 4 && pa + size > 0x07c00000u + MAILBOX) { mail(false); main_stall = 0; }
         return size == 1 ? *p : size == 2 ? be16(p) : size == 4 ? be32(p) : be64(p);
     }
     if ((pa & ~15u) == 0xffff0010u) { if (size == 8) { const uint64_t h = gfx_out_r(); return h << 32 | gfx_out_r(); } return gfx_out_r(); }
@@ -439,7 +441,7 @@ bool board_init(const char *roms, const char *disk)
     ppc_map(&cpu_sub, 0x70000000u, 0x40000, comram[1], true);
     ppc_map(&cpu_sub, 0x7ff80000u, 0x80000, rom_sub, false);
     ppc_map(&cpu_gfx, 0, sizeof gfx_ram0, gfx_ram0, true);
-    ppc_map(&cpu_gfx, 0x07c00000u, 0x3f0000, gfx_ram1, true);             /* all but the mailbox's page */
+    ppc_map(&cpu_gfx, 0x07c00000u, 0x400000, gfx_ram1, true);             /* the mailbox's page: mail() */
     ppc_map(&cpu_gfx, 0x7f000000u, 0x10000, pagetable, true);
     ppc_map(&cpu_gfx, 0xfff00000u, 0x80000, rom_gfx, false);
     pbe64(pagetable + 0x80, 0x80000100200001a8ull);       /* the page the 604 asks its answers through (MAME's guess of what maps there) */
@@ -459,7 +461,7 @@ void board_reset(void)                         /* the power switch */
     pci_addr = 0; memset(pci_reg, 0, sizeof pci_reg); memset(gfx_pci, 0, sizeof gfx_pci);
     memset(&m2s, 0, sizeof m2s); memset(&s2m, 0, sizeof s2m);
     page = 0; main_int = m2s_mode = s2m_mode = vblank_en = s2m_en = m2s_en = frame_en = gfx_flag = 0;
-    sub_int = 0xff; mail_posted = false; main_stall = 0; motor = 0; motor_tested = false;
+    sub_int = 0xff; mail(false); main_stall = 0; motor = 0; motor_tested = false;
     memset(&adc, 0, sizeof adc);
     board_ticks = 0; board_frames = 0; board_vblank = false; vblank_end = 0; next_vblank = TICKS / 60; rate_from = 0; rate_n = 1; rate_was = false;
     ppc_map(&cpu_main, 0xfff80000u, 0x40000, comram[0], true);

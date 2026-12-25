@@ -70,6 +70,12 @@ WIDESCREEN
   On from the start: more of the scene at the sides, nothing stretched. Esc, Display, Widescreen turns it off. The title and select screens
   stay 4:3 in the middle. Where Racing Jam DX's time, map and dials go: Esc, Machine.
 
+SMOOTHER PICTURE (Esc, Display; from the start everything is as in the arcade)
+  3D texture filter   Bilinear is the arcade's. Trilinear stops the shimmering far away; with it, Anisotropic filter 2x to 16x keeps what is seen at a
+                      slant, such as the road, sharp too.
+  Antialiasing        MSAA 2x / 4x / 8x: the best edges, made by the graphics card. SMAA and FXAA: nearly as good for less work; FXAA is a little softer.
+                      The writing over the scene is not touched.
+
 Something wrong? racingjam.log or wushu.log beside the game says what happened; the [PACE] lines say how regular the pictures were.
 
 Nothing of the games is in this package. Licences: the licenses folder.

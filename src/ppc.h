@@ -108,6 +108,7 @@ AINL int64_t ppc_now(const Cpu *c) { return c->t0 + (c->slice - c->left - c->hol
 
 void ppc_init(Cpu *c, const char *name, int model, uint32_t hz, uint32_t tb_div);
 void ppc_reset(Cpu *c);
+void ppc_map_reads(Cpu *c, uint32_t page, uint8_t *host);                          /* quickly, for one 64 KB page: reads go to host, or to io_r (NULL) */
 void ppc_map(Cpu *c, uint32_t lo, uint32_t size, uint8_t *host, bool writable);     /* physical memory */
 int32_t ppc_run(Cpu *c, int32_t cycles);                                            /* returns the cycles run */
 void ppc_exception(Cpu *c, uint32_t vector, uint32_t srr0, uint32_t srr1_bits);

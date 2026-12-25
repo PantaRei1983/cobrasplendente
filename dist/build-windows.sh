@@ -40,7 +40,7 @@ rm -rf $R; mkdir -p $R/engine/fonts $R/roms
 $CC -s -Wl,--subsystem,windows -o "$R/cobrasplendente.exe" $L $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS -lwininet -lcomdlg32
 cp $O/libcobra.a $O/icon.res $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a src/ppc.h src/ppc_ops.h $R/engine/
 cp third_party/fonts/* $R/engine/fonts/
-mkdir -p $R/licenses; cp LICENSE THIRD_PARTY.md $R/licenses/; cp engine/LICENSE $R/licenses/engine.txt; cp $C/LICENSE.txt $R/licenses/libchdr.txt; cp $DL/SDL2-$SDL_VER/LICENSE.txt $R/licenses/SDL2.txt; cp third_party/fonts/OFL-Poppins.txt $R/licenses/Poppins.txt
+mkdir -p $R/licenses; cp LICENSE THIRD_PARTY.md $R/licenses/; cp engine/LICENSE $R/licenses/engine.txt; cp $C/LICENSE.txt $R/licenses/libchdr.txt; cp third_party/smaa/LICENSE.txt $R/licenses/SMAA.txt; cp $DL/SDL2-$SDL_VER/LICENSE.txt $R/licenses/SDL2.txt; cp third_party/fonts/OFL-Poppins.txt $R/licenses/Poppins.txt
 cp "dist/READ ME.txt" "$R/"
 printf 'Racing Jam DX: racjamdx.zip and 676a04.chd\r\nFighting Wu-Shu 2nd!: bujutsu.zip and 645c04.chd\r\n' > "$R/roms/put the files here.txt"
 (cd $OUT && rm -f cobrasplendente-windows.zip && zip -q -r cobrasplendente-windows.zip cobrasplendente-windows)

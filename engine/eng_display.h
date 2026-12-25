@@ -30,8 +30,9 @@ typedef struct {
     int hud_edges;               /* widescreen: 1 = the HUD slides out to the screen edges (default), 0 = the original HUD stays in the 4:3 centre */
     int gun_border;              /* light-gun games: a white border round the picture, 0..6 % of the window (Sinden-style guns need it), F8 cycles */
     int crosshair;               /* light-gun games: 1 = draw the aiming cross (default), 0 = none */
-    int tex_filter;              /* 3D texture filter: 0 off (the board's nearest, default), 1 bilinear, 2 sharp bilinear, 3 trilinear, 4 sharp trilinear; polygons only, never the HUD, text or sprites (saved as texture_filter) */
-    int tex_aniso;               /* anisotropic filtering with the trilinear modes: 0 off, else 2/4/8/16 (saved as texture_aniso) */
+    int tex_filter;              /* 3D texture filter: 0 bilinear, the board's own (the default), 1 trilinear; never the flat writing (saved as texture_filter: bilinear | trilinear) */
+    int tex_aniso;               /* with the trilinear one: 0 off, else 2 / 4 / 8 / 16 (saved as texture_aniso) */
+    int aa;                      /* antialiasing: 0 off (the default), 1 FXAA, 2 SMAA, 3 / 4 / 5 MSAA 2x / 4x / 8x (saved as antialiasing: off | fxaa | smaa | msaa2 | msaa4 | msaa8) */
     int fx_filter;               /* 2D effect sprites (dust, mud, spray) smoothed instead of nearest-stretched; only games that name their effect tiles (saved as effects_filter) */
     int fps;                     /* Frame rate: pictures a second, 0 = Auto (the default; engine/eng_vsync.h; the game itself always runs at 60 Hz) */
     int brightness, contrast;    /* -50..+50, 0 = the board's own picture (the default); applied to the shown picture, not to headless shots */
@@ -64,7 +65,10 @@ void eng_disp_cycle_gun_border(void);      /* F8 in a light-gun game: off, 1..6 
 void eng_disp_set_brightness(int v);        /* -50..+50, saved as brightness */
 void eng_disp_set_contrast(int v);          /* -50..+50, saved as contrast */
 void eng_disp_set_crosshair(int on);       /* saved as crosshair */
-void eng_disp_set_texfilter(int mode);     /* 0 off, 1 bilinear, 2 sharp bilinear, 3 trilinear, 4 sharp trilinear; saved as texture_filter (off | bilinear | sharp | trilinear | sharp-trilinear) */
+void eng_disp_set_texfilter(int mode);
+void eng_disp_set_texaniso(int level);
+void eng_disp_set_aa(int mode);
+extern int g_eng_disp_samples;               /* the host: the most samples a pixel the card can do; MSAA beyond it is not offered */
 void eng_disp_set_texaniso(int level);     /* 0 off, else 2/4/8/16 (with the trilinear modes); saved as texture_aniso */
 void eng_disp_set_fx(int on);              /* saved as effects_filter (off | on) */
 void eng_disp_set_fps(int fps);           /* saved as frame_rate (0 = Auto, the default) */

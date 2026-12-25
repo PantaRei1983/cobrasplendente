@@ -123,6 +123,21 @@ void ppc_map(Cpu *c, uint32_t lo, uint32_t size, uint8_t *host, bool writable)
     c->fetch_tag = 1;
 }
 
+void ppc_map_reads(Cpu *c, uint32_t page, uint8_t *host)
+{
+    if (c->rdr[page] == host) return;
+    c->rdr[page] = host;
+    if (c->map_dirty) return;                  /* the translated table is made again anyway */
+    for (int i = 0; i < 4; i++) {
+        const uint32_t n = c->bat_hi[i] - c->bat_lo[i], pa = n ? c->spr[SPR_DBAT0U + 2 * i + 1] >> 16 & ~(n - 1) & 0xfffe : 0;
+        if (!n || page < pa || page >= pa + n) continue;
+        const uint32_t ea = c->bat_lo[i] + (page - pa);
+        int first = 0;                         /* the BAT that decides there */
+        while (first < i && !(ea >= c->bat_lo[first] && ea < c->bat_hi[first])) first++;
+        if (first == i) c->rdt[ea] = host;
+    }
+}
+
 /* ---- special registers ----------------------------------------------------------------------------------------------------------------- */
 void ppc_set_msr(Cpu *c, uint32_t v) { c->msr = v; c->fetch_tag = 1; set_tables(c); attn(c); }
 

@@ -74,6 +74,7 @@ static const eng_ui_page machine_page = { "Machine", 520, 170, 0, m_n, NULL, NUL
 /* ---- drawing ------------------------------------------------------------------------------------------------------------------------------ */
 static void size_now(void)
 {
+    rgl_aa = g_eng_disp.aa;
     int w, h;
     eng_disp_render_size(&w, &h);
     if (g_eng_disp.res_h == 384) w = ((int)(512.0 * w / h * 0.75 + 0.5) + 1) & ~1, h = rgl_lines;
@@ -361,6 +362,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "[HOST] OpenGL %s, %s\n", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
     eng_gl_warn_software((const char *)glGetString(GL_RENDERER));
     if (!rgl_init()) { fail("The graphics card (or its driver) has no OpenGL 3.0, which the game needs."); return 1; }
+    g_eng_disp_samples = rgl_max_samples;
     eng_vsync_init(&vs, win, getenv("COBRA_VSYNC"));
     SDL_SetWindowMinimumSize(win, 320, 240);
     input_init();
@@ -384,7 +386,7 @@ int main(int argc, char **argv)
         if (SDL_ShowCursor(SDL_QUERY) != cursor) SDL_ShowCursor(cursor);
         if (paused || eng_ui_is_open()) { present(); if (!vs.vsync) SDL_Delay(12); eng_vsync_resync(&vs); pace_reset(); continue; }
         size_now();
-        rgl_filter = g_eng_disp.tex_filter;
+        rgl_filter = g_eng_disp.tex_filter ? g_eng_disp.tex_aniso ? g_eng_disp.tex_aniso : 1 : 0;
         const uint32_t t0 = SDL_GetTicks(), pictures = gfx_frames;
         const uint64_t w0 = SDL_GetPerformanceCounter();
         do {                                   /* starting up: as many frames as fit between two pictures */

@@ -100,6 +100,9 @@ SDL_Rect eng_disp_picture_rect(int bw, int bh)
 bool eng_disp_sharp(void) { return g_eng_disp.scaling != 0; }
 
 /* ---- applying the window mode ---------------------------------------------- */
+int g_eng_disp_samples = 8;
+static const char *const aa_cfg[6] = { "off", "fxaa", "smaa", "msaa2", "msaa4", "msaa8" };
+static void set_aniso(int n) { g_eng_disp.tex_aniso = n >= 16 ? 16 : n >= 8 ? 8 : n >= 4 ? 4 : n >= 2 ? 2 : 0; }
 bool g_eng_disp_fixed_window, g_eng_disp_no_wide;
 static void apply_window_(int from_menu)
 {
@@ -198,7 +201,14 @@ void eng_disp_load(const char *cfg_path, int scale, bool fullscreen)
     d->gun_border = eng_cfg_int("gun_border", 0);
     if (d->gun_border < 0 || d->gun_border > 6) d->gun_border = 0;
     d->crosshair = eng_cfg_int("crosshair", 1) != 0;
-    { const char *tf = eng_cfg_get("texture_filter"); d->tex_filter = tf && !strcmp(tf, "smooth"); }
+    { const char *tf = eng_cfg_get("texture_filter"), *aa = eng_cfg_get("antialiasing");
+      const bool old = tf && !strcmp(tf, "smooth");              /* the setting of versions up to 0.10alpha3 */
+      d->tex_filter = old || (tf && !strcmp(tf, "trilinear"));
+      set_aniso(eng_cfg_int("texture_aniso", old ? 8 : 16));
+      for (int i = 0; aa && i < 6; i++) if (!strcmp(aa, aa_cfg[i])) d->aa = i; }
+    if (getenv("ENG_TEX_FILTER")) d->tex_filter = atoi(getenv("ENG_TEX_FILTER")) != 0;          /* tests */
+    if (getenv("ENG_TEX_ANISO")) set_aniso(atoi(getenv("ENG_TEX_ANISO")));
+    if (getenv("ENG_AA")) d->aa = atoi(getenv("ENG_AA")) % 6;
     d->fps = eng_vsync_rate_valid(eng_cfg_int("frame_rate", ENG_VSYNC_DEFAULT));
     d->brightness = eng_cfg_int("brightness", 0);
     d->contrast = eng_cfg_int("contrast", 0);
@@ -277,8 +287,10 @@ void eng_disp_set_contrast(int v)
 void eng_disp_set_texfilter(int mode)
 {
     g_eng_disp.tex_filter = mode != 0;
-    eng_cfg_set("texture_filter", mode ? "smooth" : "off");
+    eng_cfg_set("texture_filter", mode ? "trilinear" : "bilinear");
 }
+void eng_disp_set_texaniso(int level) { set_aniso(level); eng_cfg_set_int("texture_aniso", g_eng_disp.tex_aniso); }
+void eng_disp_set_aa(int mode) { g_eng_disp.aa = mode; eng_cfg_set("antialiasing", aa_cfg[mode]); }
 
 void eng_disp_set_fps(int fps)
 {

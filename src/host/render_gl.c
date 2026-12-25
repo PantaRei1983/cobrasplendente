@@ -2,36 +2,29 @@
  * software rasteriser does (gfx.c): no texture is ever rebuilt when the game uploads. Texture coordinates and the depth 1/Z run linearly over the
  * screen, so the vertices go in as screen points and the division by w is the shader's. */
 #include <SDL2/SDL.h>
-#include "eng_gl.h"
+#include "glf.h"
+#include "aa.h"
+#include "texcache.h"
 #include "../gfx.h"
 #include "render_gl.h"
 #include "../wide.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-#ifndef APIENTRY
-#define APIENTRY
-#endif
-enum { FB = 0x8D40, READ_FB = 0x8CA8, DRAW_FB = 0x8CA9, COLOR0 = 0x8CE0, DEPTH_AT = 0x8D00, FB_OK = 0x8CD5, R16UI = 0x8234, RED_INT = 0x8D94, DEPTH32F = 0x8CAC, VS = 0x8B31, FS = 0x8B30, TEX0 = 0x84C0 };
-#define FUNCS(F) F(GLuint, CreateShader, (GLenum)) F(void, ShaderSource, (GLuint, GLsizei, const char *const *, const GLint *)) F(void, CompileShader, (GLuint)) \
-    F(void, GetShaderiv, (GLuint, GLenum, GLint *)) F(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei *, char *)) F(GLuint, CreateProgram, (void)) F(void, AttachShader, (GLuint, GLuint)) \
-    F(void, BindAttribLocation, (GLuint, GLuint, const char *)) F(void, LinkProgram, (GLuint)) F(void, GetProgramiv, (GLuint, GLenum, GLint *)) F(void, UseProgram, (GLuint)) \
-    F(GLint, GetUniformLocation, (GLuint, const char *)) F(void, Uniform1i, (GLint, GLint)) F(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint)) F(void, Uniform2i, (GLint, GLint, GLint)) F(void, Uniform2f, (GLint, GLfloat, GLfloat)) F(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
-    F(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) F(void, EnableVertexAttribArray, (GLuint)) F(void, DisableVertexAttribArray, (GLuint)) \
-    F(void, ActiveTexture, (GLenum)) F(void, GenFramebuffers, (GLsizei, GLuint *)) F(void, BindFramebuffer, (GLenum, GLuint)) F(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
-    F(GLenum, CheckFramebufferStatus, (GLenum)) F(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) F(void, BindBuffer, (GLenum, GLuint))
-#define F(r, n, a) static r (APIENTRY *p##n) a;
+#define F(r, n, a) r (APIENTRY *p##n) a;
 FUNCS(F)
 #undef F
 
 static const char *const vs_text =
     "#version 130\n"
-    "in vec3 pos; in vec3 uvw; in vec4 col; in vec4 box; out vec3 tc; out vec4 c; out vec4 lim; out float iz; uniform vec2 screen;\n"
+    "in vec3 pos; in vec3 uvw; in vec4 col; in vec4 box; centroid out vec3 tc; centroid out vec4 c; out vec4 lim; out float iz; uniform vec2 screen;\n"
     "void main() { gl_Position = vec4(pos.x / screen.x * 2.0 - 1.0, 1.0 - pos.y / screen.y * 2.0, 0.0, 1.0); tc = uvw; c = col; lim = box; iz = pos.z; }\n";
-/* tex: width, height, address in texels, format; mode: textured, alpha test, samples along the footprint, fog */
+/* tex: width, height, address in texels, format; mode: textured, how it is cut out (1: whatever is seen at all, as the
+ * board; 2: at half, 3: at half, softly: the part of a pixel's samples), filtered by the card (mip: texcache.c), fog. centroid: with several samples
+ * a pixel, one that a triangle covers only in part does not reach past the triangle's edge */
 static const char *const fs_text =
     "#version 130\n"
-    "uniform usampler2D mem; uniform ivec4 tex; uniform ivec4 mode; uniform ivec2 wrap; uniform vec4 fog; in vec3 tc; in vec4 c; in vec4 lim; in float iz; out vec4 o;\n"
+    "uniform usampler2D mem; uniform sampler2D mip; uniform ivec4 tex; uniform ivec4 mode; uniform ivec2 wrap; uniform vec4 fog; centroid in vec3 tc; centroid in vec4 c; in vec4 lim; in float iz; out vec4 o;\n"
     "int at(int u, int w, int how) { return how == 0 ? u & (w - 1) : how == 1 ? ((u & w) != 0 ? ~u : u) & (w - 1) : clamp(u, 0, w - 1); }\n"
     "vec4 texel(int u, int v) {\n"
     "  int a = (tex.z + at(v, tex.y, wrap.y) * tex.x + at(u, tex.x, wrap.x)) & 0x1fffff;\n"
@@ -44,23 +37,19 @@ static const char *const fs_text =
     "  return mix(mix(texel(u, v), texel(u + 1, v), l.x), mix(texel(u, v + 1), texel(u + 1, v + 1), l.x), l.y);\n"
     "}\n"
     "void main() {\n"
-    "  vec4 k = vec4(max(c.rgb, 0.0), clamp(c.a, 0.0, 1.0));\n"
+    "  vec4 k = vec4(max(c.rgb, 0.0), clamp(c.a, 0.0, 1.0)); float cut = 1.0;\n"
     "  if (mode.x != 0) {\n"
     "    vec2 p = tc.xy / (tc.z == 0.0 ? 1.0 : tc.z) * vec2(tex.xy);\n"
     "    vec4 t;\n"
-    "    if (mode.z != 0) {\n"
-    "      vec2 dx = dFdx(p), dy = dFdy(p); float lx = length(dx), ly = length(dy);\n"
-    "      int nx = clamp(int(ceil(lx)), 1, 8), ny = clamp(int(ceil(ly)), 1, 8);\n"
-    "      t = vec4(0.0);\n"
-    "      for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++)\n"
-    "        t += bil(p + dx * ((float(i) + 0.5) / float(nx) - 0.5) + dy * ((float(j) + 0.5) / float(ny) - 0.5));\n"
-    "      t /= float(nx * ny);\n"
-    "    } else t = bil(p);\n"
-    "    if (mode.y != 0 && t.a < 0.004) discard;\n"
+    "    if (mode.z != 0) t = texture(mip, p / vec2(tex.xy));\n"
+    "    else t = bil(p);\n"
+    "    if (mode.y == 1 && t.a < 0.004) discard;\n"
+    "    if (mode.y >= 2) { cut = clamp((t.a - 0.5) / max(fwidth(t.a), 0.01) + 0.5, 0.0, 1.0); if (mode.y == 2 ? t.a < 0.5 : cut < 0.004) discard; }\n"
     "    k *= t;\n"
     "  }\n"
     "  k = min(k, 1.0);\n"
     "  if (mode.w != 0) k = vec4(mix(fog.rgb, k.rgb, clamp(c.a, 0.0, 1.0)), 1.0);\n"
+    "  if (mode.y == 3) k.a = cut;\n"
     "  o = k; gl_FragDepth = iz / (1.0 + iz);\n"
     "}\n";
 /* a finished layer over the picture; enlarged, its pixels keep their shape with edges one screen pixel wide */
@@ -70,9 +59,12 @@ static const char *const fs_flat =
     "#version 130\nuniform sampler2D pic; uniform vec2 screen; in vec2 tc; out vec4 o;\n"
     "void main() { vec2 p = tc * screen, w = max(fwidth(p), vec2(1e-5)), f = floor(p - 0.5) + 0.5; o = texture(pic, (f + clamp((p - f - 0.5) / w + 0.5, 0.0, 1.0)) / screen); }\n";
 
-int rgl_light = 100, rgl_filter, rgl_drawcalls, rgl_lines = 384;
+int rgl_light = 100, rgl_filter, rgl_drawcalls, rgl_lines = 384, rgl_aa, rgl_max_samples = 1, rgl_max_aniso;
 #define BELOW (ch - (int)(ch * (int64_t)rgl_lines / 400))        /* of the picture's own lines, those under the last one shown */
 static GLuint prog, flat, memtex, layer_tex, fbo[3], color[3], depth;    /* 0 back, 1 front (two buffers that change places), 2 the finished picture */
+enum { A2C = 0x809E /* alpha to coverage */ };
+static GLuint many[3]; static int samples;     /* with several samples a pixel: 0 and 1 are these instead, 2 their depth */
+static bool scene, smoothed;                   /* 3D shapes in the picture being drawn; its edges are done (FXAA, SMAA) */
 static GLint u_screen, u_tex, u_mode, u_wrap, u_fog, u_flat_screen, u_part, u_rows;
 static int cw, ch, want_w = 512, want_h = 400, back;
 static bool front_valid;
@@ -91,7 +83,7 @@ static bool shader(GLuint p, GLenum kind, const char *text)
     pAttachShader(p, s);
     return ok;
 }
-static GLuint program(const char *v, const char *f)
+GLuint rgl_program(const char *v, const char *f)
 {
     const GLuint p = pCreateProgram();
     GLint ok = 0;
@@ -100,7 +92,7 @@ static GLuint program(const char *v, const char *f)
     pLinkProgram(p); pGetProgramiv(p, 0x8B82, &ok);
     return ok ? p : 0;
 }
-static GLuint texture(GLint internal, int w, int h, GLenum fmt, GLenum type, GLint filter)
+GLuint rgl_texture(GLint internal, int w, int h, GLenum fmt, GLenum type, GLint filter)
 {
     GLuint t;
     glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
@@ -110,19 +102,33 @@ static GLuint texture(GLint internal, int w, int h, GLenum fmt, GLenum type, GLi
     return t;
 }
 
+static int want_samples(void) { const int n = rgl_aa < AA_MSAA2 ? 0 : 2 << (rgl_aa - AA_MSAA2); return n > rgl_max_samples ? (rgl_max_samples > 1 ? rgl_max_samples : 0) : n; }
 static void targets(void)
 {
-    if (cw == want_w && ch == want_h) return;
-    if (cw) { glDeleteTextures(3, color); glDeleteTextures(1, &depth); }
-    cw = want_w; ch = want_h;
-    for (int i = 0; i < 3; i++) color[i] = texture(GL_RGBA8, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
-    depth = texture(DEPTH32F, cw, ch, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST);
+    enum { RB = 0x8D41 };
+    if (cw == want_w && ch == want_h && samples == want_samples()) return;
+    if (cw) { glDeleteTextures(3, color); if (samples) pDeleteRenderbuffers(3, many); else glDeleteTextures(1, &depth); }
+    cw = want_w; ch = want_h; samples = want_samples();
+    scene = smoothed = false;
+    for (int i = 0; i < 3; i++) color[i] = rgl_texture(GL_RGBA8, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    if (!samples) depth = rgl_texture(DEPTH32F, cw, ch, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST);
+    else {
+        pGenRenderbuffers(3, many);
+        for (int i = 0; i < 3; i++) { pBindRenderbuffer(RB, many[i]); pRenderbufferStorageMultisample(RB, samples, i < 2 ? GL_RGBA8 : DEPTH32F, cw, ch); }
+        pBindRenderbuffer(RB, 0);
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
     for (int i = 0; i < 3; i++) {
         pBindFramebuffer(FB, fbo[i]);
-        pFramebufferTexture2D(FB, COLOR0, GL_TEXTURE_2D, color[i], 0);
-        if (i < 2) pFramebufferTexture2D(FB, DEPTH_AT, GL_TEXTURE_2D, depth, 0);
-        if (pCheckFramebufferStatus(FB) != FB_OK) fprintf(stderr, "[GL] a %dx%d picture cannot be drawn into\n", cw, ch);
+        if (samples && i < 2) { pFramebufferRenderbuffer(FB, COLOR0, RB, many[i]); pFramebufferRenderbuffer(FB, DEPTH_AT, RB, many[2]); }
+        else {
+            pFramebufferTexture2D(FB, COLOR0, GL_TEXTURE_2D, color[i], 0);
+            if (i < 2) pFramebufferTexture2D(FB, DEPTH_AT, GL_TEXTURE_2D, depth, 0);
+        }
+        if (pCheckFramebufferStatus(FB) != FB_OK) {
+            fprintf(stderr, "[GL] a %dx%d picture with %d samples cannot be drawn into\n", cw, ch, samples);
+            if (samples) { rgl_max_samples = samples / 2; targets(); return; }      /* the card's memory: fewer */
+        }
         glViewport(0, 0, cw, ch); glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE); glClearDepth(0); glClearColor(0, 0, 0, i < 2 ? 1 : 0);
         glClear(GL_COLOR_BUFFER_BIT | (i < 2 ? GL_DEPTH_BUFFER_BIT : 0));
     }
@@ -157,7 +163,11 @@ static void flush(void)
     glDepthFunc(d->zmode == 7 ? GL_ALWAYS : GL_GEQUAL);
     glDepthMask(d->depth_write);
     pUniform4i(u_tex, 1 << (d->format >> 28), 1 << (d->format >> 24 & 15), (int)(d->address << 1 & 0x1fffff), d->format >> 2 & 7);
-    pUniform4i(u_mode, d->textured, d->alpha_test, rgl_filter && d->zmode != 7, d->fog != 0);
+    const bool fine = rgl_filter && d->textured && d->zmode != 7;
+    const bool solid = s == 1 && t == 0, soft = d->alpha_test && solid && samples;           /* shapes cut out of a texture: signs, fences, houses */
+    if (soft) glEnable(A2C); else glDisable(A2C);
+    pUniform4i(u_mode, d->textured, !d->alpha_test ? 0 : soft ? 3 : fine && solid ? 2 : 1, fine, d->fog != 0);
+    if (fine) { pActiveTexture(TEX0 + 1); tcache_bind(d, rgl_max_aniso ? rgl_filter < rgl_max_aniso ? rgl_filter : rgl_max_aniso : 0); pActiveTexture(TEX0); }
     pUniform2i(u_wrap, d->wrap >> 17 & 7, d->wrap >> 14 & 7);
     if (d->fog) pUniform4f(u_fog, (d->fog >> 16 & 255) / 255.0f, (d->fog >> 8 & 255) / 255.0f, (d->fog & 255) / 255.0f, 1);
     pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->c); pVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->box);
@@ -192,8 +202,27 @@ static void find_box(const Draw *d, const Vtx *v, int n)
 }
 
 
+static void set_up(void);
+static void set_down(void);
+/* The scene is there and something flat comes next (the writing over it), or the picture ends: now its edges are smoothed, and only its */
+static void smooth(void)
+{
+    flush();
+    smoothed = true;
+    set_down();
+    aa_run(rgl_aa, color[back], cw, ch, fbo[2]);                               /* 2 is free until the picture is composed */
+    pBindFramebuffer(READ_FB, fbo[2]); pBindFramebuffer(DRAW_FB, fbo[back]);
+    pBlitFramebuffer(0, 0, cw, ch, 0, 0, cw, ch, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    set_up();
+}
+static bool to_smooth(void) { return scene && !smoothed && (rgl_aa == AA_FXAA || rgl_aa == AA_SMAA); }
+
 static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
 {
+    bool level = true;
+    for (int i = 0; i < n; i++) level &= v[i].z == 1;
+    if (!level) scene = true;
+    else if (to_smooth()) smooth();
     const bool line = kind != 0;
     Draw k = *d;
     if (line) { k.textured = false; k.blend = 0x00100000; k.depth_write = false; k.zmode = 7; k.fog = 0; }
@@ -226,16 +255,18 @@ static void set_up(void)                       /* the state for the chip's comma
 }
 static void set_down(void)
 {
+    glDisable(A2C);
     for (int i = 0; i < 3; i++) pDisableVertexAttribArray(i);
     pUseProgram(0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDepthMask(GL_TRUE); glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 static void clear_back(void) { glDepthMask(GL_TRUE); glClearDepth(0); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); }
-static void s_swap(void) { flush(); front_valid = true; back ^= 1; pBindFramebuffer(FB, fbo[back]); clear_back(); }
+static void s_swap(void) { if (to_smooth()) smooth(); scene = smoothed = false; flush(); front_valid = true; back ^= 1; pBindFramebuffer(FB, fbo[back]); clear_back(); }
 static void s_tex(uint32_t word, uint32_t n)
 {
     flush();                                   /* what was drawn so far used the old texels */
+    tcache_changed(word, n);
     if (word + n > 0x100000) { dirty_lo = 0; dirty_hi = 0x100000; return; }
     if (word < dirty_lo) dirty_lo = word;
     if (word + n > dirty_hi) dirty_hi = word + n;
@@ -248,13 +279,16 @@ bool rgl_init(void)
     FUNCS(F)
 #undef F
     vb = malloc(MAXV * sizeof *vb);
-    prog = program(vs_text, fs_text); flat = program(vs_flat, fs_flat);
+    prog = rgl_program(vs_text, fs_text); flat = rgl_program(vs_flat, fs_flat);
     if (!vb || !prog || !flat) return false;
     u_screen = pGetUniformLocation(prog, "screen"); u_tex = pGetUniformLocation(prog, "tex"); u_mode = pGetUniformLocation(prog, "mode");  u_wrap = pGetUniformLocation(prog, "wrap"); u_fog = pGetUniformLocation(prog, "fog"); u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
-    pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "mem"), 0); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
-    memtex = texture(R16UI, 2048, 1024, RED_INT, GL_UNSIGNED_SHORT, GL_NEAREST);
-    layer_tex = texture(GL_RGBA8, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "mem"), 0); pUniform1i(pGetUniformLocation(prog, "mip"), 1); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
+    memtex = rgl_texture(R16UI, 2048, 1024, RED_INT, GL_UNSIGNED_SHORT, GL_NEAREST);
+    layer_tex = rgl_texture(GL_RGBA8, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
     glBindTexture(GL_TEXTURE_2D, 0);
+    while (glGetError()) { }
+    { GLint n = 0; GLfloat a = 0; glGetIntegerv(0x8D57, &n); glGetFloatv(0x84FF, &a); while (glGetError()) { } rgl_max_samples = n > 8 ? 8 : n; rgl_max_aniso = a >= 2 ? (int)a : 0; }
+    fprintf(stderr, "[GL] up to %d samples a pixel, anisotropy %d\n", rgl_max_samples, rgl_max_aniso);
     pGenFramebuffers(3, fbo);
     targets();
     pBindFramebuffer(FB, 0);

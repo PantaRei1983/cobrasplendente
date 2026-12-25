@@ -64,7 +64,7 @@ static void file_notes(void (*line)(const char *fmt, ...))
 static const eng_ui_page page_file = { "Game", 220, 0, 0, file_n, file_val, NULL, file_text, file_change, file_notes };
 
 /* ---- Display: the choices of engine/eng_display.h ------------------------------ */
-enum { D_WIDE, D_MODE, D_SIZE, D_RES, D_ASPECT, D_SCALING, D_FPS, D_TEXF, D_BRIGHT, D_CONTRAST, D_N };
+enum { D_WIDE, D_MODE, D_SIZE, D_RES, D_ASPECT, D_SCALING, D_FPS, D_TEXF, D_ANISO, D_AA, D_BRIGHT, D_CONTRAST, D_N };
 static bool disp_has(int r) { return !((r == D_WIDE && g_eng_disp_no_wide) || ((r == D_BRIGHT || r == D_CONTRAST) && !g_eng_disp_adjust)); }
 static int disp_n(void) { int n = 0; for (int r = 0; r < D_N; r++) n += disp_has(r); return n; }
 static int disp_row(int i) { for (int r = 0; r < D_N; r++) if (disp_has(r) && i-- == 0) return r; return D_N - 1; }   /* menu line -> D_ row: the lines a game does not have are left out */
@@ -73,6 +73,7 @@ static bool disp_enabled(int r)
     r = disp_row(r);
     if ((r == D_MODE || r == D_SIZE) && g_eng_disp_fixed_window) return false;   /* a set's windows placed by their layout (Driver's Eyes) */
     if (r == D_SIZE) return g_eng_disp.winmode == 0;
+    if (r == D_ANISO) return g_eng_disp.tex_filter != 0;     /* it needs the smaller copies of the trilinear one */
     return true;
 }
 static void disp_text(int r, char *l, size_t ln, char *v, size_t vn)
@@ -88,7 +89,9 @@ static void disp_text(int r, char *l, size_t ln, char *v, size_t vn)
     case D_ASPECT:  snprintf(l, ln, "Aspect ratio");   /* widescreen on: the wide picture's shape; off: how the 4:3 picture is shown */
                     snprintf(v, vn, "%s", g_eng_disp.wide ? (g_eng_disp.wide_169 ? "16:9" : "Fill the window") : eng_disp_aspect_name(g_eng_disp.aspect)); break;
     case D_SCALING: snprintf(l, ln, "Scaling"); snprintf(v, vn, "%s", eng_disp_scaling_name(g_eng_disp.scaling)); break;
-    case D_TEXF:    snprintf(l, ln, "3D textures"); snprintf(v, vn, "%s", g_eng_disp.tex_filter ? "Smooth in the distance" : "Original (arcade)"); break;
+    case D_TEXF:    snprintf(l, ln, "3D texture filter"); snprintf(v, vn, "%s", g_eng_disp.tex_filter ? "Trilinear" : "Bilinear (arcade)"); break;
+    case D_ANISO:   snprintf(l, ln, "Anisotropic filter"); if (!g_eng_disp.tex_filter) snprintf(v, vn, "with Trilinear only"); else if (g_eng_disp.tex_aniso) snprintf(v, vn, "%dx", g_eng_disp.tex_aniso); else snprintf(v, vn, "OFF"); break;
+    case D_AA:      { static const char *const nm[6] = { "OFF (arcade)", "FXAA", "SMAA", "MSAA 2x", "MSAA 4x", "MSAA 8x" }; snprintf(l, ln, "Antialiasing"); snprintf(v, vn, "%s", nm[g_eng_disp.aa]); break; }
     case D_FPS:     snprintf(l, ln, "Screen refresh"); snprintf(v, vn, "%s", eng_vsync_rate_name(g_eng_disp.fps)); break;
     case D_BRIGHT:  snprintf(l, ln, "Brightness"); snprintf(v, vn, "%+d", g_eng_disp.brightness); break;     /* (a bar) */
     case D_CONTRAST: snprintf(l, ln, "Contrast"); snprintf(v, vn, "%+d", g_eng_disp.contrast); break;
@@ -113,6 +116,8 @@ static void disp_change(int r, int dir)
     case D_SCALING: eng_disp_set_scaling(cyc(g_eng_disp.scaling, d, 3)); break;
     case D_FPS:     eng_disp_set_fps(eng_vsync_rate_step(g_eng_disp.fps, d)); break;
     case D_TEXF:    eng_disp_set_texfilter(!g_eng_disp.tex_filter); break;
+    case D_ANISO:   { static const int lv[5] = { 0, 2, 4, 8, 16 }; int i = 0; for (int k = 0; k < 5; k++) if (lv[k] == g_eng_disp.tex_aniso) i = k; eng_disp_set_texaniso(lv[cyc(i, d, 5)]); break; }
+    case D_AA:      eng_disp_set_aa(cyc(g_eng_disp.aa, d, g_eng_disp_samples >= 8 ? 6 : g_eng_disp_samples >= 4 ? 5 : g_eng_disp_samples >= 2 ? 4 : 3)); break;
     case D_BRIGHT:  eng_disp_set_brightness(dir ? g_eng_disp.brightness + 5 * dir : 0); break;      /* A / Enter: back to the board's picture */
     case D_CONTRAST: eng_disp_set_contrast(dir ? g_eng_disp.contrast + 5 * dir : 0); break;
     }
@@ -125,6 +130,8 @@ static void disp_notes(void (*line)(const char *fmt, ...))
     line("Rendering %d x %d  ->  window %d x %d.", rw, rh, ow, oh);
     line("Resolution is the render size: the window keeps its own size.");
     if (g_eng_disp.wide) line("Widescreen: more of the scene at the sides.");
+    line("3D texture filter: the arcade's is bilinear. Trilinear stops the shimmering far away; anisotropic keeps what is seen at a slant (the road) sharp too.");
+    line("Antialiasing: MSAA gives the best edges, FXAA and SMAA cost the least. The writing over the scene is left alone.");
     line("Screen refresh: how often the picture goes to the monitor. The game always makes 60 frames a second: above 60 each one is shown again (none are made up), below 60 some are skipped.");
 }
 static const eng_ui_page page_display = { "Display", 580, 220, 26, disp_n, NULL, disp_enabled, disp_text, disp_change, disp_notes };
