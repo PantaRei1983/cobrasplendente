@@ -109,6 +109,7 @@ static void targets(void)
     if (cw == want_w && ch == want_h && samples == want_samples()) return;
     if (cw) { glDeleteTextures(3, color); if (samples) pDeleteRenderbuffers(3, many); else glDeleteTextures(1, &depth); }
     cw = want_w; ch = want_h; samples = want_samples();
+    fprintf(stderr, "[GL] picture %d x %d, %d samples a pixel\n", cw, ch, samples ? samples : 1);
     scene = smoothed = false;
     for (int i = 0; i < 3; i++) color[i] = rgl_texture(GL_RGBA8, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
     if (!samples) depth = rgl_texture(DEPTH32F, cw, ch, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST);
@@ -215,14 +216,49 @@ static void smooth(void)
     pBlitFramebuffer(0, 0, cw, ch, 0, 0, cw, ch, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     set_up();
 }
+/* What is drawn after that in three dimensions, the mirror of a race, gets its turn when the picture ends */
+static float late[4];                          /* its rectangle: left, top, right, bottom, of 512x400 */
+static void late_none(void) { late[0] = late[1] = 1e9f; late[2] = late[3] = -1e9f; }
+static void smooth_late(void)
+{
+    const int x0 = (int)(late[0] * cw / 512) + 1, x1 = (int)(late[2] * cw / 512) - 1, y0 = ch - ((int)(late[3] * ch / 400) - 1), y1 = ch - ((int)(late[1] * ch / 400) + 1);
+    if (x1 - x0 < 8 || y1 - y0 < 8) return;
+    flush(); set_down();
+    aa_run(rgl_aa, color[back], cw, ch, fbo[2]);
+    pBindFramebuffer(READ_FB, fbo[2]); pBindFramebuffer(DRAW_FB, fbo[back]);
+    pBlitFramebuffer(x0 < 0 ? 0 : x0, y0 < 0 ? 0 : y0, x1 > cw ? cw : x1, y1 > ch ? ch : y1, x0 < 0 ? 0 : x0, y0 < 0 ? 0 : y0, x1 > cw ? cw : x1, y1 > ch ? ch : y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    set_up();
+}
+
+/* The shapes of the last finished picture and of the one being drawn, to draw them again with other settings while the game stands still */
+typedef struct { Draw d; int first, n, kind; } Shape;
+typedef struct { Shape *s; Vtx *v; int ns, nv, rs, rv; } List;
+static List list[2]; static int now; static bool again;
+static void keep(const Draw *d, const Vtx *v, int n, int kind)
+{
+    List *l = &list[now];
+    if (again || n <= 0 || l->ns > 60000) return;             /* (a picture that never ends) */
+    if (l->ns == l->rs) { const int r = l->rs ? 2 * l->rs : 4096; Shape *p = realloc(l->s, (size_t)r * sizeof *p); if (!p) return; l->s = p; l->rs = r; }
+    if (l->nv + n > l->rv) { const int r = 2 * l->rv + n + 16384; Vtx *p = realloc(l->v, (size_t)r * sizeof *p); if (!p) return; l->v = p; l->rv = r; }
+    memcpy(l->v + l->nv, v, (size_t)n * sizeof *v);
+    l->s[l->ns++] = (Shape){ *d, l->nv, n, kind }; l->nv += n;
+}
+
 static bool to_smooth(void) { return scene && !smoothed && (rgl_aa == AA_FXAA || rgl_aa == AA_SMAA); }
 
 static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
 {
     bool level = true;
     for (int i = 0; i < n; i++) level &= v[i].z == 1;
+    keep(d, v, n, kind);
     if (!level) scene = true;
     else if (to_smooth()) smooth();
+    if (!level && smoothed) for (int i = 0; i < n; i++) {
+        if (v[i].x < late[0]) late[0] = v[i].x;
+        if (v[i].y < late[1]) late[1] = v[i].y;
+        if (v[i].x > late[2]) late[2] = v[i].x;
+        if (v[i].y > late[3]) late[3] = v[i].y;
+    }
     const bool line = kind != 0;
     Draw k = *d;
     if (line) { k.textured = false; k.blend = 0x00100000; k.depth_write = false; k.zmode = 7; k.fog = 0; }
@@ -262,7 +298,13 @@ static void set_down(void)
 }
 
 static void clear_back(void) { glDepthMask(GL_TRUE); glClearDepth(0); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); }
-static void s_swap(void) { if (to_smooth()) smooth(); scene = smoothed = false; flush(); front_valid = true; back ^= 1; pBindFramebuffer(FB, fbo[back]); clear_back(); }
+static void s_swap(void)
+{
+    if (to_smooth()) smooth(); else if (smoothed) smooth_late();
+    late_none(); scene = smoothed = false;
+    if (!again) { now ^= 1; list[now].ns = list[now].nv = 0; }
+    flush(); front_valid = true; back ^= 1; pBindFramebuffer(FB, fbo[back]); clear_back();
+}
 static void s_tex(uint32_t word, uint32_t n)
 {
     flush();                                   /* what was drawn so far used the old texels */
@@ -298,6 +340,18 @@ bool rgl_init(void)
 }
 
 void rgl_size(int w, int h) { h = (h * 400 + rgl_lines / 2) / rgl_lines; want_w = w < 64 ? 64 : w > 8192 ? 8192 : w; want_h = h < 50 ? 50 : h > 8192 ? 8192 : h; }
+static void play(const List *l) { for (int i = 0; i < l->ns; i++) s_draw(&l->s[i].d, l->v + l->s[i].first, l->s[i].n, l->s[i].kind); }
+void rgl_again(void)
+{
+    if (!list[now ^ 1].ns) return;
+    targets(); set_up();
+    flush(); clear_back();
+    late_none(); scene = smoothed = false;
+    again = true;
+    play(&list[now ^ 1]); s_swap(); play(&list[now]);
+    again = false;
+}
+int rgl_samples(void) { return samples; }
 void rgl_begin(void) { rgl_drawcalls = 0; targets(); set_up(); }
 
 /* Part of a 512x400 layer over the picture. On a wider one it stands in the middle, at its own shape */

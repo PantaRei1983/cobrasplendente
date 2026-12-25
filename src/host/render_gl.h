@@ -5,6 +5,8 @@
 bool rgl_init(void);                           /* after the context exists; false: the card cannot */
 void rgl_size(int w, int h);                   /* the shown picture's size from the next frame on */
 void rgl_begin(void);                          /* before the emulated frame: the chip's commands are drawn as they come */
+void rgl_again(void);                          /* draws the last picture once more, with the settings of now; rgl_compose comes after it as well */
+int rgl_samples(void);                         /* a pixel, in use (0 = no MSAA) */
 void rgl_compose(void);                        /* after it: tilemaps and 3D into the finished picture, which stays bound for whatever goes over it */
 void rgl_show(int win_w, int win_h, int x, int y, int w, int h, bool sharp);    /* into the window: the rectangle from the top left */
 void rgl_black(int win_w, int win_h);          /* into the window: nothing, for the menu and the hints to go over */

@@ -68,6 +68,8 @@ void eng_disp_set_crosshair(int on);       /* saved as crosshair */
 void eng_disp_set_texfilter(int mode);
 void eng_disp_set_texaniso(int level);
 void eng_disp_set_aa(int mode);
+const char *eng_disp_aa_name(int mode);
+extern int g_eng_disp_samples_now;           /* the host: those in use, for the menu's note */
 extern int g_eng_disp_samples;               /* the host: the most samples a pixel the card can do; MSAA beyond it is not offered */
 void eng_disp_set_texaniso(int level);     /* 0 off, else 2/4/8/16 (with the trilinear modes); saved as texture_aniso */
 void eng_disp_set_fx(int on);              /* saved as effects_filter (off | on) */

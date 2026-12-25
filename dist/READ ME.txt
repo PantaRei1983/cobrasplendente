@@ -17,6 +17,7 @@ One game alone is fine too.
 A NEW VERSION: unpack it over the old folder, start cobrasplendente.exe and press "Update the game", for each game.
 
 KEYS, IN BOTH GAMES (all can be changed: Esc, Controls)
+  F7  3D texture filter       F8   antialiasing    (with P first, on a picture that stands still)
   Esc  menu (gamepad: R3)     F11  full screen     F12  screenshot     P  pause     F2  test menu     9  service
 
 

@@ -91,7 +91,7 @@ static void disp_text(int r, char *l, size_t ln, char *v, size_t vn)
     case D_SCALING: snprintf(l, ln, "Scaling"); snprintf(v, vn, "%s", eng_disp_scaling_name(g_eng_disp.scaling)); break;
     case D_TEXF:    snprintf(l, ln, "3D texture filter"); snprintf(v, vn, "%s", g_eng_disp.tex_filter ? "Trilinear" : "Bilinear (arcade)"); break;
     case D_ANISO:   snprintf(l, ln, "Anisotropic filter"); if (!g_eng_disp.tex_filter) snprintf(v, vn, "with Trilinear only"); else if (g_eng_disp.tex_aniso) snprintf(v, vn, "%dx", g_eng_disp.tex_aniso); else snprintf(v, vn, "OFF"); break;
-    case D_AA:      { static const char *const nm[6] = { "OFF (arcade)", "FXAA", "SMAA", "MSAA 2x", "MSAA 4x", "MSAA 8x" }; snprintf(l, ln, "Antialiasing"); snprintf(v, vn, "%s", nm[g_eng_disp.aa]); break; }
+    case D_AA:      snprintf(l, ln, "Antialiasing"); snprintf(v, vn, "%s", eng_disp_aa_name(g_eng_disp.aa)); break;
     case D_FPS:     snprintf(l, ln, "Screen refresh"); snprintf(v, vn, "%s", eng_vsync_rate_name(g_eng_disp.fps)); break;
     case D_BRIGHT:  snprintf(l, ln, "Brightness"); snprintf(v, vn, "%+d", g_eng_disp.brightness); break;     /* (a bar) */
     case D_CONTRAST: snprintf(l, ln, "Contrast"); snprintf(v, vn, "%+d", g_eng_disp.contrast); break;
@@ -127,11 +127,13 @@ static void disp_notes(void (*line)(const char *fmt, ...))
     int rw, rh, ow, oh;
     eng_disp_render_size(&rw, &rh);
     SDL_GL_GetDrawableSize(uwin, &ow, &oh);
-    line("Rendering %d x %d  ->  window %d x %d.", rw, rh, ow, oh);
+    if (g_eng_disp_samples_now) line("Rendering %d x %d with %d samples a pixel  ->  window %d x %d.", rw, rh, g_eng_disp_samples_now, ow, oh);
+    else line("Rendering %d x %d  ->  window %d x %d.", rw, rh, ow, oh);
     line("Resolution is the render size: the window keeps its own size.");
     if (g_eng_disp.wide) line("Widescreen: more of the scene at the sides.");
     line("3D texture filter: the arcade's is bilinear. Trilinear stops the shimmering far away; anisotropic keeps what is seen at a slant (the road) sharp too.");
     line("Antialiasing: MSAA gives the best edges, FXAA and SMAA cost the least. The writing over the scene is left alone.");
+    line("To compare: P stops the game, then F8 changes the antialiasing and F7 the texture filter, without this menu.");
     line("Screen refresh: how often the picture goes to the monitor. The game always makes 60 frames a second: above 60 each one is shown again (none are made up), below 60 some are skipped.");
 }
 static const eng_ui_page page_display = { "Display", 580, 220, 26, disp_n, NULL, disp_enabled, disp_text, disp_change, disp_notes };

@@ -100,7 +100,7 @@ SDL_Rect eng_disp_picture_rect(int bw, int bh)
 bool eng_disp_sharp(void) { return g_eng_disp.scaling != 0; }
 
 /* ---- applying the window mode ---------------------------------------------- */
-int g_eng_disp_samples = 8;
+int g_eng_disp_samples = 8, g_eng_disp_samples_now;
 static const char *const aa_cfg[6] = { "off", "fxaa", "smaa", "msaa2", "msaa4", "msaa8" };
 static void set_aniso(int n) { g_eng_disp.tex_aniso = n >= 16 ? 16 : n >= 8 ? 8 : n >= 4 ? 4 : n >= 2 ? 2 : 0; }
 bool g_eng_disp_fixed_window, g_eng_disp_no_wide;
@@ -290,6 +290,7 @@ void eng_disp_set_texfilter(int mode)
     eng_cfg_set("texture_filter", mode ? "trilinear" : "bilinear");
 }
 void eng_disp_set_texaniso(int level) { set_aniso(level); eng_cfg_set_int("texture_aniso", g_eng_disp.tex_aniso); }
+const char *eng_disp_aa_name(int mode) { static const char *const nm[6] = { "OFF (arcade)", "FXAA", "SMAA", "MSAA 2x", "MSAA 4x", "MSAA 8x" }; return nm[mode]; }
 void eng_disp_set_aa(int mode) { g_eng_disp.aa = mode; eng_cfg_set("antialiasing", aa_cfg[mode]); }
 
 void eng_disp_set_fps(int fps)

@@ -71,3 +71,5 @@ windows' sizes have to be guessed, the scene is 400 lines high instead of 384 an
 - Trilinear and anisotropic (`texcache.c`): ordinary textures with mipmaps, kept by address, size and format, made again when their memory changes.
 - MSAA: the picture's buffers have several samples; shapes cut out of a texture (signs, fences, hair) get soft edges through alpha to coverage. FXAA and SMAA (`aa.c`)
   run once a picture, between the scene and the first flat shape after it, so the writing stays sharp. Tests: `ENG_AA=0..5`, `ENG_TEX_FILTER`, `ENG_TEX_ANISO`.
+- The shapes of the last picture are kept, so a changed filter shows at once while the game stands still (P, then F7 / F8). In Racing Jam DX most of the jagged look
+  is inside the textures (the road's lines): antialiasing changes about 1 % of the points, the texture filter four times as many.

@@ -90,6 +90,7 @@ static void adjust(int w, int h)               /* Display > Brightness / Contras
     eng_post_lut(lut, w, h);
 }
 
+static void filters_now(void) { rgl_filter = g_eng_disp.tex_filter ? g_eng_disp.tex_aniso ? g_eng_disp.tex_aniso : 1 : 0; }
 static int pic_w, pic_h;
 static void save_picture(const char *path)
 {
@@ -129,6 +130,17 @@ static void compose(void)
     for (int i = 0; i < nshots; i++) if (shots[i] == board_frames) { char p[512]; snprintf(p, sizeof p, "%s_%05u.bmp", shot_prefix, board_frames); save_picture(p); if (gfx_both) software_picture(); }
 }
 
+/* Was the picture drawn with the settings of now? If not it is drawn again, behind the menu too; but not for another shape of the picture, which the game
+ * has to work out */
+static bool shown_with(bool note)
+{
+    static int was[8];
+    const int is[8] = { g_eng_disp.aa, g_eng_disp.tex_filter, g_eng_disp.tex_filter ? g_eng_disp.tex_aniso : 0, rgl_light, g_eng_disp.wide, g_eng_disp.wide_169, g_eng_disp.brightness, g_eng_disp.contrast };
+    g_eng_disp_samples_now = rgl_samples();
+    if (note) { memcpy(was, is, sizeof was); return true; }
+    return !memcmp(was, is, 4 * sizeof *was) && !memcmp(was + 6, is + 6, 2 * sizeof *was) || memcmp(was + 4, is + 4, 2 * sizeof *was);
+}
+
 static void present(void)
 {
     int dw, dh;
@@ -144,6 +156,22 @@ static void present(void)
 }
 
 /* ---- events ------------------------------------------------------------------------------------------------------------------------------- */
+/* F7, F8: the filters while the game runs, or, better to compare, stands still (P): the picture is not dimmed as it is behind the menu */
+static void quick_change(bool edges)
+{
+    char h[100];
+    if (edges) {
+        eng_disp_set_aa((g_eng_disp.aa + 1) % (g_eng_disp_samples >= 8 ? 6 : g_eng_disp_samples >= 4 ? 5 : g_eng_disp_samples >= 2 ? 4 : 3));
+        snprintf(h, sizeof h, "Antialiasing: %s", eng_disp_aa_name(g_eng_disp.aa));
+    } else {
+        eng_disp_set_texfilter(!g_eng_disp.tex_filter);
+        if (!g_eng_disp.tex_filter) snprintf(h, sizeof h, "3D textures: bilinear (arcade)");
+        else if (g_eng_disp.tex_aniso) snprintf(h, sizeof h, "3D textures: trilinear, anisotropic %dx", g_eng_disp.tex_aniso);
+        else snprintf(h, sizeof h, "3D textures: trilinear");
+    }
+    eng_ui_set_hint(h, 120);
+}
+
 static bool pump(void)                         /* false: the player leaves */
 {
     SDL_Event e;
@@ -157,6 +185,7 @@ static bool pump(void)                         /* false: the player leaves */
             if (k == SDL_SCANCODE_ESCAPE) { eng_ui_set_open(true); input_neutral(); }
             else if (k == SDL_SCANCODE_P) { paused = !paused; input_neutral(); }
             else if (k == SDL_SCANCODE_F12) shot = true;
+            else if (k == SDL_SCANCODE_F7 || k == SDL_SCANCODE_F8) quick_change(k == SDL_SCANCODE_F8);
             else if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT))) eng_disp_toggle_fullscreen();
         }
         if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) { eng_ui_set_open(true); input_neutral(); }
@@ -384,9 +413,9 @@ int main(int argc, char **argv)
         if (!pump()) break;
         const int cursor = !g_eng_disp.winmode || eng_ui_is_open() ? SDL_ENABLE : SDL_DISABLE;
         if (SDL_ShowCursor(SDL_QUERY) != cursor) SDL_ShowCursor(cursor);
-        if (paused || eng_ui_is_open()) { present(); if (!vs.vsync) SDL_Delay(12); eng_vsync_resync(&vs); pace_reset(); continue; }
+        if (paused || eng_ui_is_open()) { if (!shown_with(false)) { size_now(); filters_now(); rgl_again(); compose(); shown_with(true); } present(); if (!vs.vsync) SDL_Delay(12); eng_vsync_resync(&vs); pace_reset(); continue; }
         size_now();
-        rgl_filter = g_eng_disp.tex_filter ? g_eng_disp.tex_aniso ? g_eng_disp.tex_aniso : 1 : 0;
+        filters_now(); shown_with(true);
         const uint32_t t0 = SDL_GetTicks(), pictures = gfx_frames;
         const uint64_t w0 = SDL_GetPerformanceCounter();
         do {                                   /* starting up: as many frames as fit between two pictures */
