@@ -1,3 +1,5 @@
+COBRASPLENDENTE v@VERSION@ - A KONAMI COBRA ARCADE HARDWARE STATIC RECOMPILATION FOR PC WINDOWS 10/11 64-bit
+
 RACING JAM DX (Konami, 1997) and FIGHTING WU-SHU 2ND! (Konami, 1997) ON WINDOWS
 ===============================================================================
 
