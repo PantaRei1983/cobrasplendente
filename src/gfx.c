@@ -195,8 +195,9 @@ static void draw(void)
     float vw = bits_f(G(0x90)), vh = bits_f(G(0xa4)), cx = bits_f(G(0x9c)), cy = bits_f(G(0xac));
     if (vw == 0.0f) { vw = 256; cx = 256; }
     if (vh == 0.0f) { vh = -200; cy = 200; }
-    /* Depths. Racing Jam DX's are in order by distance alone. Fighting Wu-Shu 2nd! draws what is far away in a tenth of the range at its end (glDepthRange), so
-     * that its mist goes over the lake it lies in, and never clears them: the pictures take turns with 0..0.5, where less is nearer, and 1..0.5 */
+    /* Depths. Racing Jam DX's are in order by distance alone, except for what lies flat on the screen (z 1), whose depth of -1..1 counts: the mirror starts
+     * with a black rectangle at 1, the furthest, that always passes: it clears the race's depths there. Fighting Wu-Shu 2nd! draws what is far away in a
+     * tenth of the range at its end (glDepthRange), so that its mist goes over the lake it lies in, and never clears them: the pictures take turns with 0..0.5, where less is nearer, and 1..0.5 */
     const float ds = bits_f(G(0xb8)), dc = bits_f(G(0xbc)); const bool ranges = !game->lan && ds != 0;
     for (int i = 0; i < n; i++) {
         Vtx *p = &v[i];
@@ -208,6 +209,7 @@ static void draw(void)
         p->a = popf() * 255; p->r = popf() * 255; p->g = popf() * 255; p->b = popf() * 255;
         if (word2 & 1) pop();
         p->x = x / z * vw + cx; p->y = y / z * vh + cy; p->iz = p->z = 1 / z;
+        if (game->lan && z == 1) p->z = 0.5f - 0.5f * depth;
         if (ranges) { const float at = dc + ds * depth / z; p->z = ds > 0 ? 1 - 2 * at : 2 * at - 1; }
         flat &= z == 1;
     }
@@ -215,7 +217,7 @@ static void draw(void)
     const int t = G(0x400f4) >> 29;
     Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .wrap = G(0x2908 + (t << 7)) & 0xfc000, .textured = word2 >> 21 & 1 };
     if (d.blend & 0x08000000) { d.fog = 0xff000000u | (G(0x80040) >> 7 & 0xff) << 16 | (G(0x80044) >> 7 & 0xff) << 8 | (G(0x80048) >> 7 & 0xff); d.blend = 0x00100000; }       /* the sky and what lies far behind */
-    d.depth_write = d.zmode != 7 && (G(0x80120) & 0xffff);
+    d.depth_write = (d.zmode != 7 || game->lan) && (G(0x80120) & 0xffff);
     if (ranges && G(0x8001c) >> 28 >= 12) { const uint32_t op = G(0x80054) >> 21 & 7; d.stencil = G(0x8001c) & 0xe0ff0ff0; d.stencil_op = op < 3 ? op : 0; if (d.stencil >> 29 == 7 && !d.stencil_op) d.stencil = 0; }
     const int kind = word1 >> 24 & 15;
     gfx_tris += kind == 0 && n > 2 ? n - 2 : 0;

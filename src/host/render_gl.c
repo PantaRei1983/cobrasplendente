@@ -367,12 +367,30 @@ static void part(int x0, int x1, int y0, int y1, float shift)
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
-/* In a race its left and right parts go out to the screen's edges, row of tiles by row of tiles: one with something across the border between two parts stays whole */
-enum { EDGE_L = 146, EDGE_R = 352, ROWS = 50 };
-static bool whole[ROWS];
-static void find_whole(const uint32_t *p)
+/* In a race the panels at its left and right go out to the screen's edges. They have fixed places, in three bands (points from the top):
+ *       0-79    the time (up to 124), the mirror (148-347), lap times and place (from 360)
+ *     128-207   on the gymkhana courses, from 384: MISS, PYLON, COURSE, PASS
+ *     280-399   gears, course and car set-up (up to 151), writings in the middle (184-359), the dials (from 369)
+ * Between them, and wherever it is wider than its place, a writing (TIME IS UP!, HEAT 1) is whole and in the middle. A band is moved or left as one, so
+ * that no panel and no writing comes apart */
+static const struct { int y0, y1, l, r; } band[] = { { 0, 80, 146, 352 }, { 80, 128, 0, 512 }, { 128, 208, 0, 384 }, { 208, 280, 0, 512 }, { 280, 400, 160, 364 } };
+enum { BANDS = sizeof band / sizeof *band };
+static bool apart[BANDS];
+static bool ink(const uint32_t *p, int x0, int x1, int y0, int y1)
 {
-    for (int r = 0; r < ROWS; r++) { whole[r] = false; for (int y = 8 * r; y < 8 * r + 8; y++) for (int e = 0; e < 2; e++) { const uint32_t *q = p + 512 * y + (e ? EDGE_R : EDGE_L); if (q[-1] >> 24 && q[0] >> 24) whole[r] = true; } }
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (p[512 * y + x] >> 24) return true;
+    return false;
+}
+static bool across(const uint32_t *p, int x, int y0, int y1)
+{
+    for (int y = y0; y < y1; y++) if (p[512 * y + x - 1] >> 24 && p[512 * y + x] >> 24) return true;
+    return false;
+}
+static void find_apart(const uint32_t *p)
+{
+    for (int i = 0; i < BANDS; i++) apart[i] = band[i].l && !across(p, band[i].l, band[i].y0, band[i].y1) && !across(p, band[i].r, band[i].y0, band[i].y1);
+    /* the gymkhana's: BACK TO THE COURSE ends where the panel begins, so the places the panel leaves empty tell whether a large writing is over it */
+    apart[2] = ink(p, 386, 432, 152, 176) && !ink(p, 386, 436, 128, 144) && !ink(p, 386, 512, 184, 192);
 }
 
 static void layer(bool front, bool redraw)
@@ -386,7 +404,7 @@ static void layer(bool front, bool redraw)
         for (int i = 0; i < 512 * 400; i++) p[i] = __builtin_bswap32(p[i]) >> 8 | (p[i] & 0xff000000u);      /* ARGB -> RGBA in memory */
         glBindTexture(GL_TEXTURE_2D, layer_tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, p);
-        find_whole(p);
+        find_apart(p);
         was = front;
     }
     pUseProgram(flat); pUniform2f(u_flat_screen, 512, 400);
@@ -396,10 +414,11 @@ static void layer(bool front, bool redraw)
     if (wide_k == 1 || !front || !wide_edges || !wide_race()) part(0, 512, 0, 400, 0);
     else {
         const float d = 256 * (wide_k - 1);
-        for (int r = 0, e; r < ROWS; r = e) {
-            for (e = r + 1; e < ROWS && whole[e] == whole[r]; ) e++;
-            if (whole[r]) part(0, 512, 8 * r, 8 * e, 0);
-            else { part(0, EDGE_L, 8 * r, 8 * e, -d); part(EDGE_L, EDGE_R, 8 * r, 8 * e, 0); part(EDGE_R, 512, 8 * r, 8 * e, d); }
+        for (int i = 0; i < BANDS; i++) {
+            const int y0 = band[i].y0, y1 = band[i].y1, l = apart[i] ? band[i].l : 0, r = apart[i] ? band[i].r : 512;
+            if (l > 0) part(0, l, y0, y1, -d);
+            part(l, r, y0, y1, 0);
+            if (r < 512) part(r, 512, y0, y1, d);
         }
     }
     pDisableVertexAttribArray(0); pUseProgram(0); glBindTexture(GL_TEXTURE_2D, 0);
