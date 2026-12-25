@@ -8,13 +8,13 @@ One game alone is fine too.
 
 1. Unpack this folder somewhere of yours (not in Program Files).
 2. Put the files in the roms folder (or drop them on the launcher's window: it knows which game they are of).
-3. Start cobrasplendente.exe, choose the game at the top and press "Build the game". It downloads a C compiler (99 MB, once),
+3. Start CobraSplendente.exe, choose the game at the top and press "Build the game". It downloads a C compiler (99 MB, once),
    translates the game's own programs and compiles them: a few minutes. At the end it asks whether to delete the temporary files;
    if you are going to build the other game too, keep them until then: the compiler is among them.
 4. Press Play. From then on RacingJamDX.exe and FightingWuShu2nd.exe can be started by themselves; they read the files where they
    are, so keep them.
 
-A NEW VERSION: unpack it over the old folder, start cobrasplendente.exe and press "Update the game", for each game.
+A NEW VERSION: unpack it over the old folder, start CobraSplendente.exe and press "Update the game", for each game.
 
 KEYS, IN BOTH GAMES (all can be changed: Esc, Controls)
   F7  3D texture filter       F8   antialiasing    (with P first, on a picture that stands still)
@@ -68,6 +68,10 @@ GAMEPAD (one for each player)
   With one gamepad only, Esc, Controls says whose it is.
 
 Each player has his own coin slot. Esc, Machine, Free play: Start puts the coins in.
+
+SCENERY (Esc, Machine)
+  Wide sides   ON from the start: in widescreen the stages are complete up to the edges of the picture. OFF: as in the arcade, whose test for what is in
+               sight is made for a 4:3 picture: parts at the sides come and go.
 
 SERVICE MODE (the machine's own settings: difficulty, coins, sound)
   F2. Up / Down choose, player 1's guard (Z) selects. Leave the I/O check with guard + punch + kick + Start, the service mode with

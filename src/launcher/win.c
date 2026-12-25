@@ -14,7 +14,7 @@ bool sys_download(const char *url, const char *to, volatile float *part, char *d
 {
     static char buf[1 << 16];
     bool ok = false;
-    HINTERNET net = InternetOpenW(L"cobrasplendente", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0), f = NULL;
+    HINTERNET net = InternetOpenW(L"CobraSplendente", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0), f = NULL;
     FILE *o = _wfopen(wide(to), L"wb");
     if (net) f = InternetOpenUrlW(net, wide(url), NULL, 0, INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_UI | INTERNET_FLAG_RELOAD, 0);
     if (!o) snprintf(why, (size_t)wn, "%s cannot be written.", to);

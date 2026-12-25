@@ -173,7 +173,7 @@ static bool frame(void)                        /* false: the window closes */
             if (button(40, 526, 300, 48, "Play", true, idle) && work_play()) stay = false;
             if (button(356, 526, 170, 48, "Build again", false, idle && files)) work_start();
         } else if (button(40, 526, 300, 48, is_present[work.game] ? "Update the game" : "Build the game", true, idle && files)) work_start();
-        text(560, 548, 200, f_small, c_line, 2, "cobrasplendente v" VERSION);
+        text(560, 548, 200, f_small, c_line, 2, "CobraSplendente v" VERSION);
         if (ask_tidy) {
             nk_fill_rect(cv, R(0, 0, 800, 600), 0, nk_rgba(0, 0, 0, 170));
             nk_fill_rect(cv, R(130, 200, 540, 210), 12 * ui, c_card);
@@ -212,7 +212,7 @@ int main(int argc, char **argv)
     SDL_Window *w = NULL; SDL_GLContext g = NULL;
     for (int k = 0; k < 2 && !g; k++) {        /* without smooth edges if the card has none */
         if (k) { SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0); }
-        w = SDL_CreateWindow("cobrasplendente", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (int)(800 * ui), (int)(600 * ui), SDL_WINDOW_OPENGL);
+        w = SDL_CreateWindow("CobraSplendente", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (int)(800 * ui), (int)(600 * ui), SDL_WINDOW_OPENGL);
         if (!w) continue;
 #ifdef _WIN32
         { extern SDL_GLContext eng_gl_create_win(SDL_Window **, const char **); const char *miss = NULL; g = eng_gl_create_win(&w, &miss); }
@@ -221,7 +221,7 @@ int main(int argc, char **argv)
 #endif
         if (!g && w) { SDL_DestroyWindow(w); w = NULL; }
     }
-    if (!g) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "cobrasplendente", "OpenGL could not be started: install or update the graphics driver.", NULL); return 1; }
+    if (!g) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "CobraSplendente", "OpenGL could not be started: install or update the graphics driver.", NULL); return 1; }
     SDL_GL_SetSwapInterval(1);
     nk = nk_sdl_init(w);
     fonts(); style();

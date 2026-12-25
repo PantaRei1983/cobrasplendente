@@ -20,7 +20,7 @@ Both games run, from the boot tests to races and fights, with sound, on Windows 
 ## The Windows release
 
 `dist/build-windows.sh` (Linux, with zig 0.16.0) makes `out/cobrasplendente-windows.zip`: the launcher, the program without the game, headers, fonts and
-an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd`, or `bujutsu.zip` and `645c04.chd`, in `roms`, start `cobrasplendente.exe`, choose the game and press "Build the game".
+an empty `roms` folder. On Windows: put `racjamdx.zip` and `676a04.chd`, or `bujutsu.zip` and `645c04.chd`, in `roms`, start `CobraSplendente.exe`, choose the game and press "Build the game".
 
 ## Development on Linux
 
@@ -74,7 +74,12 @@ are for a 4:3 picture: 32768 units, 16384 for small things and on the winding ro
 - The main CPU puts its drawing commands in a ring of 256 buffers and waits only when it is full, so that up to 27 pictures were waiting and every button
   answered that much later. `src/queue.c` holds the main CPU while more than one waits.
 - Widescreen: a wider aspect for the game's `gluPerspective` (`eda4`); flat shapes, all their points at depth 1, are narrowed in `src/gfx.c`.
-- Its clock counts 1/60 s per frame, so there is no "original speed" here.
+- Wide sides (`src/scene.c`): a stage is up to 256 parts. For every picture the function at `c4bd8` makes the four planes at the picture's edges, the two at
+  the sides for an aspect of 1.28 (the word at `da744`); a part, or a fighter, outside them is not drawn. The word follows the picture's width. Checked on
+  the 12 stages: nothing changes in the 4:3 middle, and at the sides nothing is missing any more against a run with far wider planes; no picture is lost up
+  to 32:9. After that test come rules written for each stage (`44ca4`): walls the camera stands behind are hidden or faded; they stay.
+  `COBRA_STAGE=0..11` makes `build/headless_bujutsu` fight on that stage.
+- Its clock counts 1/60 s per frame, so there is no "original speed" here. The monitor's own rate is not known: the program sets no video timing.
 - Main RAM: `178455` / `178471` credits of player 1 / 2, `17861e` service mode.
 
 ## Filters (`src/host/`)

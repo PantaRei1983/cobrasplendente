@@ -49,12 +49,12 @@ static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv(
 enum { LIGHT = 120 };                          /* as other versions of the game are shown on a PC (measured: 119 %) */
 static bool low_lag; static int lag_late, lag_frames;
 enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD };
-static int m_n(void) { return game->lan ? 8 : 3; }
-static int m_row(int r) { static const uint8_t wu[3] = { M_FREE, M_QUICK, M_LAG }; return game->lan ? r : wu[r]; }
+static int m_n(void) { return game->lan ? 8 : 4; }
+static int m_row(int r) { static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     r = m_row(r);
-    if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
+    if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", !game->lan ? scene_far ? "ON" : "OFF (arcade: made for 4:3)" : scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
     else if (r == M_ROAD) { snprintf(l, ln, "Course in the distance"); snprintf(v, vn, "%s", scene_fine ? "detailed from far off" : "arcade: coarse until near"); }
     else if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
     else if (r == M_SPEED) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
@@ -68,7 +68,7 @@ static void m_notes(void (*line)(const char *fmt, ...))    /* six lines of 78 le
 {
     if (game->lan) line("Speed: 55.2 Hz, the arcade's, is even only on a G-Sync / FreeSync display.");
     line("Low input lag: turns itself off if the PC cannot keep up.");
-    if (!game->lan) { line("The machine's own settings (difficulty, rounds, coins) are in its service mode: press Test (F2); Up / Down choose, 1P guard selects."); return; }
+    if (!game->lan) { line("Wide sides: in widescreen, the stage no longer appears all at once at the sides."); line("The machine's own settings (difficulty, rounds, coins) are in its service mode: press Test (F2); Up / Down choose, 1P guard selects."); return; }
     line("3D brightness: of the race, not of the writing. Enter: back to %d %%.", LIGHT);
     line("Wide sides: scenery no longer appears all at once, far off or at the sides.");
     line("Course in the distance: its finely made pieces are there from the start.");

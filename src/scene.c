@@ -59,4 +59,19 @@ static uint32_t seen_more(Cpu *c, uint32_t pc)
     return from;
 }
 
-void scene_install(Cpu *c) { if (game == &games[RACJAMDX]) ppc_hook(c, SEEN, &seen, seen_more); }
+/* Fighting Wu-Shu 2nd!: a stage is up to 256 parts. For every picture the function at c4bd8 (field of view, camera's matrix) makes the four planes at the
+ * picture's edges; parts and fighters outside them are not drawn. The two at the sides are for an aspect of 1.28, kept at da744 for this function alone. */
+enum { PLANES = 0xc4bd8, ASPECT = 0xda744 };
+static CodeFn planes;
+static uint32_t planes_wide(Cpu *c, uint32_t pc)
+{
+    const float k = 1.28f * (scene_far ? wide_k : 1); uint32_t w; memcpy(&w, &k, 4);
+    pbe32(main_ram + ASPECT, w);
+    return planes(c, pc);
+}
+
+void scene_install(Cpu *c)
+{
+    if (game == &games[RACJAMDX]) ppc_hook(c, SEEN, &seen, seen_more);
+    else ppc_hook(c, PLANES, &planes, planes_wide);
+}

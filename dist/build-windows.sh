@@ -37,7 +37,7 @@ SYS="-lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 
 L="$O/icon.res $(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) $(compile src/files.c) $(compile src/games.c) $(compile src/ppc_dec.c)"
 for f in src/launcher/*.c src/recomp/recomp.c src/recomp/game.c; do L="$L $(compile $f)"; done
 rm -rf $R; mkdir -p $R/engine/fonts $R/roms
-$CC -s -Wl,--subsystem,windows -o "$R/cobrasplendente.exe" $L $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS -lwininet -lcomdlg32
+$CC -s -Wl,--subsystem,windows -o "$R/CobraSplendente.exe" $L $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a $SYS -lwininet -lcomdlg32
 cp $O/libcobra.a $O/icon.res $SDL/lib/libSDL2main.a $SDL/lib/libSDL2.a src/ppc.h src/ppc_ops.h $R/engine/
 cp third_party/fonts/* $R/engine/fonts/
 mkdir -p $R/licenses; cp LICENSE THIRD_PARTY.md $R/licenses/; cp engine/LICENSE $R/licenses/engine.txt; cp $C/LICENSE.txt $R/licenses/libchdr.txt; cp third_party/smaa/LICENSE.txt $R/licenses/SMAA.txt; cp $DL/SDL2-$SDL_VER/LICENSE.txt $R/licenses/SDL2.txt; cp third_party/fonts/OFL-Poppins.txt $R/licenses/Poppins.txt

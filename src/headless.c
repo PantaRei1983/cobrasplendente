@@ -86,6 +86,7 @@ int main(int argc, char **argv)
         const uint32_t swaps = gfx_frames, tris = gfx_tris;
         const uint64_t was[3] = { cpu_main.n_int, cpu_sub.n_int, cpu_gfx.n_int };
         struct timespec a, b; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &a);
+        if (i > 1500 && getenv("COBRA_STAGE")) for (uint32_t o = 0; o < 14; o++) pbe32(main_ram + 0xf2288 + 4 * o, (uint32_t)atoi(getenv("COBRA_STAGE")));      /* Fighting Wu-Shu 2nd!: every opponent's stage */
         board_frame();
         wave();
         if (getenv("COBRA_WATCH")) {           /* hex,hex,...: these words of main RAM after every frame, as numbers */
