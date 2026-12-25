@@ -13,6 +13,7 @@ One game alone is fine too.
    if you are going to build the other game too, keep them until then: the compiler is among them.
 4. Press Play. From then on RacingJamDX.exe and FightingWuShu2nd.exe can be started by themselves; they read the files where they
    are, so keep them.
+The launcher's window can have any size; F11 or its button fills the screen, Esc comes back. It opens again as it was left (CobraSplendente.cfg).
 
 A NEW VERSION: unpack it over the old folder, start CobraSplendente.exe and press "Update the game", for each game.
 

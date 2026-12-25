@@ -36,6 +36,7 @@ Namco recompilation projects, Copyright (c) 2026 cmcrann (`engine/LICENSE`), tri
 | `third_party/libchdr` (with the LZMA SDK, miniz and zstd in `deps/`) | BSD-3-Clause; public domain, MIT, BSD | reading the CHD and the ROM zip |
 | `third_party/nuklear.h`, `nuklear_sdl_gl2.h` | MIT / public domain | the menu |
 | `third_party/fonts` (Poppins) | SIL Open Font License | the menu |
+| `third_party/stb_image.h` (Sean Barrett) | public domain / MIT | the logo in the launcher |
 | `third_party/smaa` (Jimenez, Echevarria, Masia, Navarro, Gutierrez) | MIT | the SMAA antialiasing |
 | SDL2 | zlib | window, input, sound |
 

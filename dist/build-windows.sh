@@ -22,7 +22,7 @@ CC="$ZIG cc -target x86_64-windows-gnu -mcpu=x86_64_v2"
 F="-std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -Wno-everything -fno-sanitize=undefined -Isrc -Iengine -I$SDL/include -I$SDL/include/SDL2 $CHD -Dmain=SDL_main"
 compile() {     # source, extra flags: an object, when the source or a header is newer
     local o=$O/$(echo "$1" | tr '/' '_' | sed 's/c$/o/')
-    if [ ! -f $o ] || [ -n "$(find "$1" src engine third_party -newer $o \( -name '*.h' -o -path "$1" \) -print -quit)" ]; then echo "  $1" >&2; $CC $F $2 -c "$1" -o $o; fi
+    if [ ! -f $o ] || [ -n "$(find "$1" src engine third_party logo -newer $o \( -name '*.h' -o -path 'logo/*' -o -path "$1" \) -print -quit)" ]; then echo "  $1" >&2; $CC $F $2 -c "$1" -o $o; fi
     echo $o
 }
 GAME="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c)"

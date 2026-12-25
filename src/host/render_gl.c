@@ -112,10 +112,10 @@ static void targets(void)
     fprintf(stderr, "[GL] picture %d x %d, %d samples a pixel\n", cw, ch, samples ? samples : 1);
     scene = smoothed = false;
     for (int i = 0; i < 3; i++) color[i] = rgl_texture(GL_RGBA8, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
-    if (!samples) depth = rgl_texture(DEPTH32F, cw, ch, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST);
+    if (!samples) depth = rgl_texture(DEPTH32F_S8, cw, ch, DEPTH_STENCIL, FLOAT_S8, GL_NEAREST);
     else {
         pGenRenderbuffers(3, many);
-        for (int i = 0; i < 3; i++) { pBindRenderbuffer(RB, many[i]); pRenderbufferStorageMultisample(RB, samples, i < 2 ? GL_RGBA8 : DEPTH32F, cw, ch); }
+        for (int i = 0; i < 3; i++) { pBindRenderbuffer(RB, many[i]); pRenderbufferStorageMultisample(RB, samples, i < 2 ? GL_RGBA8 : DEPTH32F_S8, cw, ch); }
         pBindRenderbuffer(RB, 0);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -131,7 +131,7 @@ static void targets(void)
             if (samples) { rgl_max_samples = samples / 2; targets(); return; }      /* the card's memory: fewer */
         }
         glViewport(0, 0, cw, ch); glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE); glClearDepth(0); glClearColor(0, 0, 0, i < 2 ? 1 : 0);
-        glClear(GL_COLOR_BUFFER_BIT | (i < 2 ? GL_DEPTH_BUFFER_BIT : 0));
+        glClear(GL_COLOR_BUFFER_BIT | (i < 2 ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : 0));
     }
 }
 
@@ -163,6 +163,10 @@ static void flush(void)
     if (s == 1 && t == 0) glDisable(GL_BLEND); else { glEnable(GL_BLEND); glBlendFunc(blend(s, true), blend(t, false)); }
     glDepthFunc(d->zmode == 7 ? GL_ALWAYS : GL_GEQUAL);
     glDepthMask(d->depth_write);
+    if (d->stencil) {
+        glEnable(GL_STENCIL_TEST); glStencilFunc(d->stencil >> 29 == 6 ? GL_NOTEQUAL : GL_ALWAYS, (GLint)(d->stencil >> 16 & 255), d->stencil >> 4 & 255);
+        glStencilOp(GL_KEEP, GL_KEEP, d->stencil_op == 2 ? GL_REPLACE : d->stencil_op ? GL_ZERO : GL_KEEP);
+    } else glDisable(GL_STENCIL_TEST);
     pUniform4i(u_tex, 1 << (d->format >> 28), 1 << (d->format >> 24 & 15), (int)(d->address << 1 & 0x1fffff), d->format >> 2 & 7);
     const bool fine = rgl_filter && d->textured && d->zmode != 7;
     const bool solid = s == 1 && t == 0, soft = d->alpha_test && solid && samples;           /* shapes cut out of a texture: signs, fences, houses */
@@ -182,7 +186,8 @@ static void flush(void)
 static float box[4];
 static void add(const Vtx *p) { const float k = 1 / 255.0f; vb[nv++] = (Gv){ p->x, p->y, p->z, p->u, p->v, p->w, { p->r * k, p->g * k, p->b * k, p->a * k }, { box[0], box[1], box[2], box[3] } }; }
 
-/* A letter: a small flat rectangle cut out of a page of them. Enlarged, its edges would show a little of the neighbours on the page */
+/* A letter, a piece of a panel or of a picture: a flat rectangle cut out of a page of them. Enlarged, its edges would show a little of the neighbours on the
+ * page, or of its own other side: lines where two pieces meet */
 static void find_box(const Draw *d, const Vtx *v, int n)
 {
     static const float all[4] = { -1e9f, -1e9f, 1e9f, 1e9f };
@@ -191,15 +196,15 @@ static void find_box(const Draw *d, const Vtx *v, int n)
     memcpy(box, all, sizeof box);
     if (n != 4 || !d->textured) return;
     for (int i = 0; i < 4; i++) {
-        if (v[i].z != 1 || v[i].w != 1) return;
+        if (v[i].iz != 1 || v[i].w != 1) return;
         const float x = v[i].u * w, y = v[i].v * h;
         if (x < b[0]) b[0] = x;
         if (y < b[1]) b[1] = y;
         if (x > b[2]) b[2] = x;
         if (y > b[3]) b[3] = y;
     }
-    if (b[2] - b[0] > 48 || b[3] - b[1] > 48 || b[2] - b[0] < 2 || b[3] - b[1] < 2) return;
-    box[0] = b[0] + 0.5f; box[1] = b[1] + 0.5f; box[2] = b[2] - 0.5f; box[3] = b[3] - 0.5f;
+    if (b[2] - b[0] < 2 || b[3] - b[1] < 2) return;
+    box[0] = floorf(b[0] + 0.01f) + 0.5f; box[1] = floorf(b[1] + 0.01f) + 0.5f; box[2] = ceilf(b[2] - 0.01f) - 0.5f; box[3] = ceilf(b[3] - 0.01f) - 0.5f;      /* the texels it touches */
 }
 
 
@@ -249,7 +254,7 @@ static bool to_smooth(void) { return scene && !smoothed && (rgl_aa == AA_FXAA ||
 static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
 {
     bool level = true;
-    for (int i = 0; i < n; i++) level &= v[i].z == 1;
+    for (int i = 0; i < n; i++) level &= v[i].iz == 1;
     keep(d, v, n, kind);
     if (!level) scene = true;
     else if (to_smooth()) smooth();
@@ -291,13 +296,13 @@ static void set_up(void)                       /* the state for the chip's comma
 }
 static void set_down(void)
 {
-    glDisable(A2C);
+    glDisable(A2C); glDisable(GL_STENCIL_TEST);
     for (int i = 0; i < 3; i++) pDisableVertexAttribArray(i);
     pUseProgram(0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDepthMask(GL_TRUE); glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-static void clear_back(void) { glDepthMask(GL_TRUE); glClearDepth(0); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); }
+static void clear_back(void) { glDepthMask(GL_TRUE); glClearDepth(0); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT); }
 static void s_swap(void)
 {
     if (to_smooth()) smooth(); else if (smoothed) smooth_late();

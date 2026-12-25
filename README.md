@@ -79,6 +79,10 @@ are for a 4:3 picture: 32768 units, 16384 for small things and on the winding ro
   the 12 stages: nothing changes in the 4:3 middle, and at the sides nothing is missing any more against a run with far wider planes; no picture is lost up
   to 32:9. After that test come rules written for each stage (`44ca4`): walls the camera stands behind are hidden or faded; they stay.
   `COBRA_STAGE=0..11` makes `build/headless_bujutsu` fight on that stage.
+- Depth and stencil (`src/gfx.c`): registers b8 and bc are half the size and the middle of the depth range (`glDepthRange`). The lake and the rocks far away are
+  drawn in the last tenth of it and the mist over all of it, so the mist lies on the lake although its plane is below; with depth by distance alone it was hidden.
+  Pictures take turns with the two halves of the depth buffer, which is never cleared. The stencil (8001c: test, reference, mask; 80054: what becomes of it)
+  keeps shadows on the floor, off the fighters, and never twice as dark. Racing Jam DX uses neither.
 - Its clock counts 1/60 s per frame, so there is no "original speed" here. The monitor's own rate is not known: the program sets no video timing.
 - Main RAM: `178455` / `178471` credits of player 1 / 2, `17861e` service mode.
 

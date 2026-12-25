@@ -73,6 +73,8 @@
     GLF(glScalef) \
     GLF(glScissor) \
     GLF(glShadeModel) \
+    GLF(glStencilFunc) \
+    GLF(glStencilOp) \
     GLF(glTexCoord2f) \
     GLF(glTexCoord4f) \
     GLF(glTexCoordPointer) \

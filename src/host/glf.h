@@ -5,7 +5,7 @@
 #ifndef APIENTRY
 #define APIENTRY
 #endif
-enum { FB = 0x8D40, READ_FB = 0x8CA8, DRAW_FB = 0x8CA9, COLOR0 = 0x8CE0, DEPTH_AT = 0x8D00, FB_OK = 0x8CD5, R16UI = 0x8234, RED_INT = 0x8D94, DEPTH32F = 0x8CAC, VS = 0x8B31, FS = 0x8B30, TEX0 = 0x84C0 };
+enum { FB = 0x8D40, READ_FB = 0x8CA8, DRAW_FB = 0x8CA9, COLOR0 = 0x8CE0, DEPTH_AT = 0x821A /* depth and stencil */, FB_OK = 0x8CD5, R16UI = 0x8234, RED_INT = 0x8D94, DEPTH32F_S8 = 0x8CAD, DEPTH_STENCIL = 0x84F9, FLOAT_S8 = 0x8DAD, VS = 0x8B31, FS = 0x8B30, TEX0 = 0x84C0 };
 #define FUNCS(F) F(GLuint, CreateShader, (GLenum)) F(void, ShaderSource, (GLuint, GLsizei, const char *const *, const GLint *)) F(void, CompileShader, (GLuint)) \
     F(void, GetShaderiv, (GLuint, GLenum, GLint *)) F(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei *, char *)) F(GLuint, CreateProgram, (void)) F(void, AttachShader, (GLuint, GLuint)) \
     F(void, BindAttribLocation, (GLuint, GLuint, const char *)) F(void, LinkProgram, (GLuint)) F(void, GetProgramiv, (GLuint, GLenum, GLint *)) F(void, UseProgram, (GLuint)) \

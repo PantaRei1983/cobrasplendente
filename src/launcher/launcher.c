@@ -10,6 +10,7 @@
 #include "eng_gl.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define NK_INCLUDE_FIXED_TYPES
 #define NK_INCLUDE_STANDARD_IO
@@ -22,11 +23,23 @@
 #define NK_SDL_GL2_IMPLEMENTATION
 #include "../../third_party/nuklear.h"
 #include "../../third_party/nuklear_sdl_gl2.h"
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO
+#define STBI_NO_FAILURE_STRINGS
+#include "../../third_party/stb_image.h"
 #include "work.h"
+
+/* the logo, as it is in logo/ (built from the repository's top folder) */
+__asm__(".data\n.globl logo_jpg\nlogo_jpg: .incbin \"logo/Cobra_Splendente_logo.jpg\"\n.globl logo_end\nlogo_end: .byte 0\n.text\n");
+extern const unsigned char logo_jpg[], logo_end[];
 
 static struct nk_context *nk;
 static struct nk_font *f_text, *f_small, *f_big;
-static float ui = 1;                           /* scale */
+enum { PANEL = 360, W = PANEL + 800, H = 600 }; /* the layout, in its own units: the logo on the left, the games on the right */
+static float ui = 1, ox, oy;                   /* window pixels a unit, and where its corner is: the layout fits any window, in the middle */
+static int win_w, win_h; static bool still, drawing;    /* the window; still: drawn while it is being resized, nothing can be pressed */
+static SDL_Window *window;
 static bool ask_tidy, tidy_failed; static double tidy_mb;
 
 static const struct nk_color c_bg = { 18, 20, 28, 255 }, c_card = { 30, 34, 46, 255 }, c_line = { 52, 58, 78, 255 }, c_text = { 232, 235, 243, 255 }, c_dim = { 150, 158, 180, 255 },
@@ -35,6 +48,7 @@ static const struct nk_color c_bg = { 18, 20, 28, 255 }, c_card = { 30, 34, 46, 
 static void fonts(void)
 {
     struct nk_font_atlas *a;
+    if (f_text) { nk_font_atlas_clear(&sdl.atlas); glDeleteTextures(1, &sdl.ogl.font_tex); }
     nk_sdl_font_stash_begin(&a);
     f_text = nk_font_atlas_add_from_file(a, "engine/fonts/Poppins-Medium.ttf", 18 * ui, 0);
     f_small = nk_font_atlas_add_from_file(a, "engine/fonts/Poppins-Regular.ttf", 15 * ui, 0);
@@ -54,7 +68,7 @@ static void style(void)
 }
 
 static struct nk_command_buffer *cv;
-static struct nk_rect R(float x, float y, float w, float h) { return nk_rect(x * ui, y * ui, w * ui, h * ui); }
+static struct nk_rect R(float x, float y, float w, float h) { return nk_rect(ox + x * ui, oy + y * ui, w * ui, h * ui); }
 static void text(float x, float y, float w, struct nk_font *f, struct nk_color c, int align, const char *fmt, ...)      /* align 0 left, 1 centre, 2 right; cut with dots */
 {
     char t[1200];
@@ -70,7 +84,7 @@ static void text(float x, float y, float w, struct nk_font *f, struct nk_color c
         snprintf(t, sizeof t, "%s", u);
     }
     const float px = align == 1 ? x * ui + (w * ui - tw) / 2 : align == 2 ? x * ui + w * ui - tw : x * ui;
-    nk_draw_text(cv, nk_rect(px, y * ui, tw + 4, h->height + 6), t, (int)strlen(t), h, c_bg, c);
+    nk_draw_text(cv, nk_rect(ox + px, oy + y * ui, tw + 4, h->height + 6), t, (int)strlen(t), h, c_bg, c);
 }
 static void para(float x, float y, float w, struct nk_font *f, struct nk_color c, const char *t)                        /* wrapped at spaces */
 {
@@ -89,12 +103,89 @@ static void para(float x, float y, float w, struct nk_font *f, struct nk_color c
 static bool button(float x, float y, float w, float h, const char *t, bool main, bool on)
 {
     const struct nk_rect r = R(x, y, w, h);
-    const bool over = on && nk_input_is_mouse_hovering_rect(&nk->input, r);
+    const bool over = on && !still && nk_input_is_mouse_hovering_rect(&nk->input, r);
     nk_fill_rect(cv, r, 8 * ui, !on ? c_card : main ? (over ? c_hot : c_red) : (over ? c_line : c_card));
     if (!main) nk_stroke_rect(cv, r, 8 * ui, 1, c_line);
     const float fh = (main ? f_text : f_small)->handle.height / ui;
     text(x, y + (h - fh) / 2 - 1, w, main ? f_text : f_small, on ? c_text : c_dim, 1, "%s", t);
-    return on && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, r);
+    return on && !still && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, r);
+}
+
+/* The logo fills the panel on the left; above and below it its edges go on, softer and softer, for the panel is taller than it is, and more so in a
+ * window that is taller than the layout */
+enum { TALL = 1700 };                          /* the panel's height with those parts */
+static struct nk_image logo; static bool have_logo; static struct nk_color c_panel = { 10, 18, 30, 255 };
+static void logo_load(void)
+{
+    int w, h, n; GLuint t;
+    unsigned char *p = stbi_load_from_memory(logo_jpg, (int)(logo_end - logo_jpg), &w, &h, &n, 3);
+    if (p && w > 100) { const int k = w - 12; for (int y = 1; y < h; y++) memmove(p + (size_t)y * (size_t)k * 3, p + (size_t)y * (size_t)w * 3, (size_t)k * 3); w = k; }      /* the line down its right edge */
+    const int all = w * TALL / PANEL, top = (all - h) / 2;
+    unsigned char *q = p && top >= 0 ? malloc((size_t)w * (size_t)all * 3) : NULL;
+    if (!q) { stbi_image_free(p); return; }
+    memcpy(q + (size_t)top * (size_t)w * 3, p, (size_t)w * (size_t)h * 3);
+    for (int side = 0; side < 2; side++) for (int c = 0; c < 3; c++) {
+        const unsigned char *e = p + (side ? (size_t)(h - 1) * (size_t)w * 3 : 0) + c;
+        long sum[2049] = { 0 };
+        for (int x = 0; x < w && x < 2048; x++) sum[x + 1] = sum[x] + e[3 * x];
+        for (int d = 1; d <= (side ? all - top - h : top); d++) {
+            const int y = side ? top + h - 1 + d : top - d, r = 2 + d;
+            for (int x = 0; x < w; x++) { const int x0 = x - r < 0 ? 0 : x - r, x1 = x + r + 1 > w ? w : x + r + 1; q[((size_t)y * (size_t)w + (size_t)x) * 3 + (size_t)c] = (unsigned char)((sum[x1] - sum[x0]) / (x1 - x0)); }
+        }
+    }
+    long left[3] = { 0 };
+    for (int y = 0; y < h; y++) for (int c = 0; c < 3; c++) left[c] += p[(size_t)y * (size_t)w * 3 + (size_t)c];
+    c_panel = nk_rgb((int)(left[0] / h), (int)(left[1] / h), (int)(left[2] / h));
+    glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* to the edge */); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, all, 0, GL_RGB, GL_UNSIGNED_BYTE, q);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    have_logo = !glGetError();
+    stbi_image_free(p); free(q);
+    logo = nk_image_id((int)t);
+}
+
+/* The window can have any size, fill the screen (F11) and comes back as it was left: CobraSplendente.cfg */
+static SDL_Rect normal = { -1, -1, 0, 0 };     /* where it is when it is neither maximised nor full screen */
+static bool is_full(void) { return SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP; }
+static void full_toggle(void) { SDL_SetWindowFullscreen(window, is_full() ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP); }
+static void window_note(void)
+{
+    if (SDL_GetWindowFlags(window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN_DESKTOP)) return;
+    SDL_GetWindowPosition(window, &normal.x, &normal.y); SDL_GetWindowSize(window, &normal.w, &normal.h);
+}
+static void window_save(void)
+{
+    const Uint32 f = SDL_GetWindowFlags(window);
+    FILE *o = fopen("CobraSplendente.cfg", "w");
+    if (!o) return;
+    fprintf(o, "window = %d %d %d %d\nstate = %s\n", normal.x, normal.y, normal.w, normal.h, f & SDL_WINDOW_FULLSCREEN_DESKTOP ? "full" : f & SDL_WINDOW_MAXIMIZED ? "maximised" : "normal");
+    fclose(o);
+}
+static Uint32 window_load(void)                /* the flags to open it with */
+{
+    char l[100], state[20] = "";
+    FILE *i = fopen("CobraSplendente.cfg", "r");
+    SDL_Rect r, d; bool seen = false;
+    while (i && fgets(l, sizeof l, i)) { if (sscanf(l, "window = %d %d %d %d", &r.x, &r.y, &r.w, &r.h) == 4) normal = r; sscanf(l, "state = %19s", state); }
+    if (i) fclose(i);
+    for (int k = 0; k < SDL_GetNumVideoDisplays(); k++) if (!SDL_GetDisplayBounds(k, &d) && normal.x + normal.w > d.x + 60 && normal.x < d.x + d.w - 60 && normal.y >= d.y - 10 && normal.y < d.y + d.h - 60) seen = true;      /* the monitor may be gone */
+    if (normal.w < 400 || normal.h < 200 || !seen) {      /* the first time: three fifths of the screen's height, more if the desktop is enlarged */
+        float dpi = 96, k = 1.1f;
+        SDL_GetDisplayDPI(0, NULL, &dpi, NULL);
+        if (!SDL_GetDisplayUsableBounds(0, &d)) {
+            k = d.h * 0.62f / H;
+#ifdef _WIN32
+            if (k < dpi / 96) k = dpi / 96;
+#endif
+            if (k * H > d.h - 60) k = (d.h - 60) / (float)H;
+            if (k * W > d.w - 20) k = (d.w - 20) / (float)W;
+        }
+        normal = (SDL_Rect){ SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (int)(W * k), (int)(H * k) };
+    }
+    return !strcmp(state, "full") ? SDL_WINDOW_FULLSCREEN_DESKTOP : !strcmp(state, "maximised") ? SDL_WINDOW_MAXIMIZED : 0;
 }
 
 static void file_row(float y, const char *name, const char *path, const char *title, const char *filter, bool can)
@@ -121,13 +212,13 @@ static void tab(int g, bool can)
 {
     const float x = 40 + 368 * g, w = 352;
     const struct nk_rect r = R(x, 24, w, 66);
-    const bool on = work.game == g, over = can && !on && nk_input_is_mouse_hovering_rect(&nk->input, r), files = *work.file[g].roms && *work.file[g].disk;
+    const bool on = work.game == g, over = can && !on && !still && nk_input_is_mouse_hovering_rect(&nk->input, r), files = *work.file[g].roms && *work.file[g].disk;
     nk_fill_rect(cv, r, 10 * ui, on || over ? c_card : c_bg);
     nk_stroke_rect(cv, r, 10 * ui, on ? 2 * ui : 1, on ? c_red : c_line);
     nk_fill_circle(cv, R(x + 18, 24 + 26, 14, 14), is_built[g] ? c_ok : files ? c_hot : c_line);
     text(x + 48, 32, w - 60, f_text, on ? c_text : c_dim, 0, "%s", games[g].title);
     text(x + 48, 57, w - 60, f_small, c_dim, 0, "%s", work.running && on ? "being built..." : is_built[g] ? "ready to play" : is_present[g] ? "to be updated" : files ? "files found, to be built" : "needs its two files");
-    if (can && !on && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, r)) work_choose(g);
+    if (can && !on && !still && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, r)) work_choose(g);
 }
 
 static bool frame(void)                        /* false: the window closes */
@@ -141,9 +232,16 @@ static bool frame(void)                        /* false: the window closes */
     const bool built = is_built[work.game];
     if (was && !work.running && work.done) { ask_tidy = work_leftovers(); if (ask_tidy) tidy_mb = work_leftover_mb(); }
     was = work.running;
-    if (nk_begin(nk, "main", nk_rect(0, 0, 800 * ui, 600 * ui), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
+    if (nk_begin(nk, "main", nk_rect(0, 0, (float)win_w, (float)win_h), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
+        const float corner = (win_w - W * ui) / 2;
         cv = nk_window_get_canvas(nk);
-        nk_fill_rect(cv, R(0, 0, 800, 6), 0, c_red);
+        ox = corner; oy = (win_h - H * ui) / 2;
+        nk_fill_rect(cv, nk_rect(0, 0, ox + PANEL * ui, (float)win_h), 0, c_panel);
+        if (have_logo) nk_draw_image(cv, R(0, (H - TALL) / 2 - 26, PANEL, TALL), &logo, nk_rgb(255, 255, 255));
+        nk_fill_rect(cv, nk_rect(0, 0, (float)win_w, 6 * ui), 0, c_red);
+        text(12, 520, 336, f_small, c_dim, 1, "v" VERSION);
+        if (button(105, 548, 150, 32, is_full() ? "Window (F11)" : "Full screen (F11)", false, !ask_tidy)) full_toggle();
+        ox += PANEL * ui;
         tab(0, idle); tab(1, idle);
         text(42, 100, 716, f_small, c_dim, 0, "%s", gm->about);
         char name[80], title[160];
@@ -173,9 +271,8 @@ static bool frame(void)                        /* false: the window closes */
             if (button(40, 526, 300, 48, "Play", true, idle) && work_play()) stay = false;
             if (button(356, 526, 170, 48, "Build again", false, idle && files)) work_start();
         } else if (button(40, 526, 300, 48, is_present[work.game] ? "Update the game" : "Build the game", true, idle && files)) work_start();
-        text(560, 548, 200, f_small, c_line, 2, "CobraSplendente v" VERSION);
         if (ask_tidy) {
-            nk_fill_rect(cv, R(0, 0, 800, 600), 0, nk_rgba(0, 0, 0, 170));
+            nk_fill_rect(cv, nk_rect(0, 0, (float)win_w, (float)win_h), 0, nk_rgba(0, 0, 0, 170));
             nk_fill_rect(cv, R(130, 200, 540, 210), 12 * ui, c_card);
             nk_stroke_rect(cv, R(130, 200, 540, 210), 12 * ui, 1, c_line);
             text(160, 222, 480, f_text, c_text, 0, "The game is ready.");
@@ -194,6 +291,31 @@ static bool frame(void)                        /* false: the window closes */
     return stay;
 }
 
+/* One picture of the window. The fonts are made again for a new size */
+static bool redraw(void)
+{
+    static float made; static Uint32 since; static float last;
+    SDL_GetWindowSize(window, &win_w, &win_h);
+    if (win_w < 1 || win_h < 1) return true;
+    ui = win_w / (float)W < win_h / (float)H ? win_w / (float)W : win_h / (float)H;
+    if (ui != last) { last = ui; since = SDL_GetTicks(); }
+    if (!made || (ui != made && ((!still && SDL_GetTicks() - since > 150) || ui > made * 1.15f || ui < made * 0.87f))) { made = ui; fonts(); style(); }
+    drawing = true;
+    const bool stay = frame();
+    drawing = false;
+    glViewport(0, 0, win_w, win_h);
+    glClearColor(c_bg.r / 255.f, c_bg.g / 255.f, c_bg.b / 255.f, 1); glClear(GL_COLOR_BUFFER_BIT);
+    nk_sdl_render(NK_ANTI_ALIASING_ON);
+    return stay;
+}
+static int resizing(void *u, SDL_Event *e)     /* Windows keeps the program waiting while the window's edge is dragged: drawn from here */
+{
+    (void)u;
+    if (e->type != SDL_WINDOWEVENT || e->window.event != SDL_WINDOWEVENT_SIZE_CHANGED || still || drawing || !nk) return 0;
+    still = true; redraw(); SDL_GL_SwapWindow(window); still = false;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -201,18 +323,12 @@ int main(int argc, char **argv)
 #endif
     if (!SDL_getenv("COBRA_HERE")) { char *b = SDL_GetBasePath(); if (b && chdir(b)) {} SDL_free(b); }
     if (SDL_Init(SDL_INIT_VIDEO)) return 1;
-    float dpi = 96;
-    SDL_GetDisplayDPI(0, NULL, &dpi, NULL);
-#ifdef _WIN32
-    ui = dpi / 96 < 1 ? 1 : dpi / 96;
-    SDL_Rect u;
-    if (!SDL_GetDisplayUsableBounds(0, &u) && (600 * ui > u.h - 40 || 800 * ui > u.w)) ui = (u.h - 40) / 600.0f < u.w / 800.0f ? (u.h - 40) / 600.0f : u.w / 800.0f;
-#endif
+    const Uint32 state = window_load();
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
     SDL_Window *w = NULL; SDL_GLContext g = NULL;
     for (int k = 0; k < 2 && !g; k++) {        /* without smooth edges if the card has none */
         if (k) { SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0); }
-        w = SDL_CreateWindow("CobraSplendente", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (int)(800 * ui), (int)(600 * ui), SDL_WINDOW_OPENGL);
+        w = SDL_CreateWindow("CobraSplendente", normal.x, normal.y, normal.w, normal.h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | state);
         if (!w) continue;
 #ifdef _WIN32
         { extern SDL_GLContext eng_gl_create_win(SDL_Window **, const char **); const char *miss = NULL; g = eng_gl_create_win(&w, &miss); }
@@ -223,8 +339,10 @@ int main(int argc, char **argv)
     }
     if (!g) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "CobraSplendente", "OpenGL could not be started: install or update the graphics driver.", NULL); return 1; }
     SDL_GL_SetSwapInterval(1);
+    window = w; SDL_SetWindowMinimumSize(w, W * 6 / 10, H * 6 / 10);
     nk = nk_sdl_init(w);
-    fonts(); style();
+    logo_load();
+    SDL_AddEventWatch(resizing, NULL);
     work_find();
     if (!work_built(0) || !work_built(1)) sys_new_icons();        /* a new version, seen for the first time */
     for (int g = 1; g >= 0; g--) if (work_built(g) || (*work.file[g].roms && *work.file[g].disk && !work_built(!g))) work_choose(g);      /* the one that is further on */
@@ -236,21 +354,27 @@ int main(int argc, char **argv)
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) run = false;
             if (e.type == SDL_DROPFILE) { if (!work.running) work_take(e.drop.file); SDL_free(e.drop.file); }
+            if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                const SDL_Keycode k = e.key.keysym.sym;
+                if (k == SDLK_F11 || (k == SDLK_RETURN && e.key.keysym.mod & KMOD_ALT) || (k == SDLK_ESCAPE && is_full())) full_toggle();
+            }
             nk_sdl_handle_event(&e);
         }
         nk_input_end(nk);
-        if (!frame()) run = false;
-        glViewport(0, 0, (int)(800 * ui), (int)(600 * ui));
-        glClearColor(c_bg.r / 255.f, c_bg.g / 255.f, c_bg.b / 255.f, 1); glClear(GL_COLOR_BUFFER_BIT);
-        nk_sdl_render(NK_ANTI_ALIASING_ON);
+        window_note();
+        if (!redraw()) run = false;
         static Uint32 last;
         if (shot && SDL_GetTicks() - last > 1000) {
-            static unsigned char p[800 * 600 * 3];
+            const int row = win_w * 3;
+            unsigned char *p = malloc((size_t)row * (size_t)win_h), *q = malloc((size_t)row * (size_t)win_h);
             last = SDL_GetTicks();
-            glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, 800, 600, GL_RGB, GL_UNSIGNED_BYTE, p);
-            for (int y = 0; y < 300; y++) for (int x = 0; x < 2400; x++) { const unsigned char t = p[y * 2400 + x]; p[y * 2400 + x] = p[(599 - y) * 2400 + x]; p[(599 - y) * 2400 + x] = t; }
-            SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(p, 800, 600, 24, 2400, SDL_PIXELFORMAT_RGB24);
-            SDL_SaveBMP(s, shot); SDL_FreeSurface(s);
+            if (p && q) {
+                glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, win_w, win_h, GL_RGB, GL_UNSIGNED_BYTE, p);
+                for (int y = 0; y < win_h; y++) memcpy(q + (size_t)row * (size_t)y, p + (size_t)row * (size_t)(win_h - 1 - y), (size_t)row);
+                SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(q, win_w, win_h, 24, row, SDL_PIXELFORMAT_RGB24);
+                SDL_SaveBMP(s, shot); SDL_FreeSurface(s);
+            }
+            free(p); free(q);
             fprintf(stderr, "step %d %.2f %s | %s\n", work.step, work.part, work.detail, work.error);
             if (SDL_getenv("COBRA_AUTO") && work.done && !work.running) run = false;
         }
@@ -258,6 +382,8 @@ int main(int argc, char **argv)
         SDL_Delay(8);
     }
     work.stop = true;
+    window_save();
+    SDL_DelEventWatch(resizing, NULL);
     nk_sdl_shutdown();
     SDL_Quit();
     return 0;

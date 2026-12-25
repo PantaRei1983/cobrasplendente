@@ -17,6 +17,7 @@ static uint8_t in_from[IN];
 bool gfx_no_raster, gfx_both;
 uint32_t gfx_front[1024 * 1024], gfx_back[1024 * 1024], gfx_frames, gfx_tris;
 static uint32_t zbuf[1024 * 1024], overlay[1024 * 1024], stencil[1024 * 1024];
+static uint8_t mark[1024 * 400];               /* the stencil as shapes are drawn (the other one is for the chip's self-test) */
 
 bool gfx_shows_front(void) { return display & 4; }
 const uint32_t *gfx_shown(void) { return display & 4 ? gfx_front : gfx_back; }
@@ -90,8 +91,10 @@ static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
         float p[8];
         for (int i = 0; i < 8; i++) p[i] = va[i] + g[i][0] * (x0 + 0.5f - a->x) + g[i][1] * (fy - a->y);
         uint32_t *fb = gfx_back + 1024 * y;
-        float *zb = (float *)zbuf + 1024 * y;
+        float *zb = (float *)zbuf + 1024 * y; uint8_t *mk = mark + 1024 * y;
+        const uint8_t smask = (uint8_t)(d->stencil >> 4), sref = (uint8_t)(d->stencil >> 16); const bool unlike = d->stencil >> 29 == 6;
         for (int x = x0; x < x1; x++, p[0] += g[0][0], p[1] += g[1][0], p[2] += g[2][0], p[3] += g[3][0], p[4] += g[4][0], p[5] += g[5][0], p[6] += g[6][0], p[7] += g[7][0]) {
+            if (unlike && !((mk[x] ^ sref) & smask)) continue;
             if (d->zmode != 7 && !(p[0] >= zb[x])) continue;
             int r = (int)p[4], gg = (int)p[5], bb = (int)p[6], al = (int)p[7];
             r = r < 0 ? 0 : r > 1023 ? 1023 : r; gg = gg < 0 ? 0 : gg > 1023 ? 1023 : gg; bb = bb < 0 ? 0 : bb > 1023 ? 1023 : bb; al = al < 0 ? 0 : al > 255 ? 255 : al;
@@ -114,6 +117,7 @@ static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
             }
             fb[x] = 0xff000000u | (uint32_t)r << 16 | (uint32_t)gg << 8 | (uint32_t)bb;
             if (d->depth_write) zb[x] = p[0];
+            if (d->stencil_op) mk[x] = d->stencil_op == 2 ? sref : 0;
         }
     }
 }
@@ -158,7 +162,7 @@ static void reg_w(uint64_t v)
         for (int y = 0; y < 400; y++) {
             memcpy(gfx_front + 1024 * y, gfx_back + 1024 * y, 512 * 4);
             for (int x = 0; x < 512; x++) gfx_back[1024 * y + x] = 0xff000000u;
-            memset(zbuf + 1024 * y, 0, 512 * 4);
+            memset(zbuf + 1024 * y, 0, 512 * 4); memset(mark + 1024 * y, 0, 512);
         }
     }
     if (regsel < 0x3000) regs[regsel] = v;
@@ -191,16 +195,20 @@ static void draw(void)
     float vw = bits_f(G(0x90)), vh = bits_f(G(0xa4)), cx = bits_f(G(0x9c)), cy = bits_f(G(0xac));
     if (vw == 0.0f) { vw = 256; cx = 256; }
     if (vh == 0.0f) { vh = -200; cy = 200; }
+    /* Depths. Racing Jam DX's are in order by distance alone. Fighting Wu-Shu 2nd! draws what is far away in a tenth of the range at its end (glDepthRange), so
+     * that its mist goes over the lake it lies in, and never clears them: the pictures take turns with 0..0.5, where less is nearer, and 1..0.5 */
+    const float ds = bits_f(G(0xb8)), dc = bits_f(G(0xbc)); const bool ranges = !game->lan && ds != 0;
     for (int i = 0; i < n; i++) {
         Vtx *p = &v[i];
         if (word2 & 0x40000000) pop();
         if (word2 & 0x20000000) pop();
-        const float x = popf(), y = popf(); pop(); const float z = popf();
+        const float x = popf(), y = popf(), depth = popf(), z = popf();
         p->w = 1; p->u = p->v = 0;
         if (word2 & 0x00200000) { p->w = popf(); p->u = popf(); p->v = popf(); }
         p->a = popf() * 255; p->r = popf() * 255; p->g = popf() * 255; p->b = popf() * 255;
         if (word2 & 1) pop();
-        p->x = x / z * vw + cx; p->y = y / z * vh + cy; p->z = 1 / z;
+        p->x = x / z * vw + cx; p->y = y / z * vh + cy; p->iz = p->z = 1 / z;
+        if (ranges) { const float at = dc + ds * depth / z; p->z = ds > 0 ? 1 - 2 * at : 2 * at - 1; }
         flat &= z == 1;
     }
     if (!flat) scene = true; else if (n) wide_flat(&v[0].x, n, sizeof *v / sizeof(float), (word2 >> 21 & 1) && !scene);
@@ -208,6 +216,7 @@ static void draw(void)
     Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .wrap = G(0x2908 + (t << 7)) & 0xfc000, .textured = word2 >> 21 & 1 };
     if (d.blend & 0x08000000) { d.fog = 0xff000000u | (G(0x80040) >> 7 & 0xff) << 16 | (G(0x80044) >> 7 & 0xff) << 8 | (G(0x80048) >> 7 & 0xff); d.blend = 0x00100000; }       /* the sky and what lies far behind */
     d.depth_write = d.zmode != 7 && (G(0x80120) & 0xffff);
+    if (ranges && G(0x8001c) >> 28 >= 12) { const uint32_t op = G(0x80054) >> 21 & 7; d.stencil = G(0x8001c) & 0xe0ff0ff0; d.stencil_op = op < 3 ? op : 0; if (d.stencil >> 29 == 7 && !d.stencil_op) d.stencil = 0; }
     const int kind = word1 >> 24 & 15;
     gfx_tris += kind == 0 && n > 2 ? n - 2 : 0;
     if (gfx_sink) { gfx_sink->draw(&d, v, n, kind); if (!gfx_both) return; }
