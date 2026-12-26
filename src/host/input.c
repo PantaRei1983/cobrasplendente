@@ -2,6 +2,7 @@
  * as a gamepad) is bound here, by moving it: every action can have one axis half, button or hat direction of one such device. */
 #include "input.h"
 #include "steer.h"
+#include "rumble.h"
 #include "../board.h"
 #include "eng_bind.h"
 #include "eng_cfg.h"
@@ -48,7 +49,7 @@ typedef struct { char guid[40]; int axes, buttons, kind, idx, dir, rest, nth; } 
 static Raw raw[MAXACT];
 enum { MAXDEV = 12 };
 static struct { SDL_GameController *gc; SDL_Joystick *js; SDL_JoystickID id; char guid[40]; } dev[MAXDEV];       /* js: only a device that is no gamepad */
-static int steer_range = 100, steer_curve = 15, stick_speed = 1, stick_lock = 100, stick_dead = 12, stick_help = 0, ffb = 60, auto_clutch = 1;
+static int steer_range = 100, steer_curve = 15, stick_speed = 1, stick_lock = 100, stick_dead = 12, stick_help = 0, ffb = 60, shake = 100, auto_clutch = 1;
 static bool ffb_rev;
 enum { M_PAD, M_WHEEL, M_CUSTOM };             /* how a stick or the keys steer. A real wheel always goes straight through */
 enum { LOCK = 479, STOP = 511 };               /* the game's full lock and the end of the arcade wheel's turn, from its middle */
@@ -170,11 +171,11 @@ static bool capture(const SDL_Event *e, void *u)
 }
 
 /* ---- the menu's Controls page ------------------------------------------------------------------------------------------------------------- */
-enum { R_MODE, R_SENS, R_HAND, R_BENDS, R_HELP, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RANGE, R_FFB, R_FFBREV, R_CLUTCH, R_FIRST, R_RESET, R_VIEW, R_ACT };
+enum { R_MODE, R_SENS, R_HAND, R_BENDS, R_HELP, R_CURVE, R_SPEED, R_LOCK, R_DEAD, R_RANGE, R_FFB, R_FFBREV, R_SHAKE, R_CLUTCH, R_FIRST, R_RESET, R_VIEW, R_ACT };
 static int row(int n)                          /* the page's nth row: each way of steering has its own */
 {
-    static const int8_t at[4][11] = { { R_MODE, R_SENS, R_HAND, R_BENDS, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_MODE, R_RANGE, R_FFB, R_FFBREV, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 },
-        { R_MODE, R_CURVE, R_SPEED, R_LOCK, R_HELP, R_DEAD, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_FIRST, R_RESET, R_VIEW, -1 } };
+    static const int8_t at[4][11] = { { R_MODE, R_SENS, R_HAND, R_BENDS, R_DEAD, R_SHAKE, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_MODE, R_RANGE, R_FFB, R_FFBREV, R_DEAD, R_SHAKE, R_CLUTCH, R_RESET, R_VIEW, -1 },
+        { R_MODE, R_CURVE, R_SPEED, R_LOCK, R_HELP, R_DEAD, R_SHAKE, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_FIRST, R_RESET, R_VIEW, -1 } };
     const int m = FIGHT ? 3 : mode;
     int i = 0;
     for (; at[m][i] >= 0; i++) if (i == n) return at[m][i];
@@ -183,6 +184,7 @@ static int row(int n)                          /* the page's nth row: each way o
 static int pg_n(void) { int n = 0; while (row(n) < R_ACT) n++; return n + nact; }
 static bool pg_val(int r) { return row(r) != R_RESET; }
 static bool any_wheel(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].js && eng_ffb_capable(dev[i].js)) return true; return false; }
+static bool any_shaker(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].gc && SDL_GameControllerHasRumble(dev[i].gc)) return true; return false; }
 static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     *v = 0; r = row(r);
@@ -193,6 +195,7 @@ static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
     case R_SENS: snprintf(l, ln, "Sensitivity"); snprintf(v, vn, "%d%%", pad_sens); return;
     case R_FFB: snprintf(l, ln, "Force feedback"); if (ffb) snprintf(v, vn, "%d%%%s", ffb, any_wheel() ? "" : " (no such wheel connected)"); else snprintf(v, vn, "OFF"); return;
     case R_FFBREV: snprintf(l, ln, "Force feedback direction"); snprintf(v, vn, "%s", ffb_rev ? "reversed" : "normal"); return;
+    case R_SHAKE: snprintf(l, ln, "Gamepad vibration"); if (shake) snprintf(v, vn, "%d%%%s", shake, any_shaker() ? "" : " (no such gamepad connected)"); else snprintf(v, vn, "OFF"); return;
     case R_CLUTCH: snprintf(l, ln, "Clutch"); snprintf(v, vn, "%s", auto_clutch ? "by itself with Gear up / down" : "always the player's"); return;
     case R_RANGE: snprintf(l, ln, "Steering range"); snprintf(v, vn, "%d%% of the wheel's turn is full lock", steer_range); return;
     case R_CURVE: snprintf(l, ln, "Stick steering"); snprintf(v, vn, "%s", steer_curve <= 10 ? "Linear" : steer_curve <= 15 ? "Medium" : steer_curve <= 20 ? "Smooth" : "Very smooth"); return;
@@ -226,6 +229,7 @@ static void pg_change(int r, int dir)
     case R_SENS: pad_sens = dir ? step(pad_sens, dir, 10, 60, 200) : SENS; eng_cfg_set_int("pad_sensitivity", pad_sens); return;
     case R_FFB: ffb = step(ffb, dir, 10, 0, 100); eng_cfg_set_int("ffb_strength", ffb); return;
     case R_FFBREV: ffb_rev = !ffb_rev; eng_cfg_set_int("ffb_invert", ffb_rev); return;
+    case R_SHAKE: shake = step(shake, dir, 10, 0, 200); eng_cfg_set_int("pad_vibration", shake); return;
     case R_CLUTCH: auto_clutch = !auto_clutch; eng_cfg_set_int("auto_clutch", auto_clutch); return;
     case R_RANGE: steer_range = step(steer_range, dir, 5, 10, 100); eng_cfg_set_int("steer_range", steer_range); return;
     case R_CURVE: steer_curve = step(steer_curve, dir, 5, 10, 25); eng_cfg_set_int("stick_curve", steer_curve); return;
@@ -288,7 +292,7 @@ void input_init(void)
     for (int a = 0; a < nact; a++) { bind[a].name = act[a].key; bind[a].dkey[0] = act[a].k1; bind[a].dkey[1] = act[a].k2; bind[a].slot = act[a].player; eb_pad_parse(&bind[a].dpad, act[a].pad); raw_load(a); }
     eb_load(bind, nact, eng_cfg_get);
     first_pad = eng_cfg_int("first_pad", 0) != 0;
-    ffb = eng_cfg_int("ffb_strength", 60); ffb_rev = eng_cfg_int("ffb_invert", 0); auto_clutch = eng_cfg_int("auto_clutch", 1);
+    ffb = eng_cfg_int("ffb_strength", 60); ffb_rev = eng_cfg_int("ffb_invert", 0); shake = eng_cfg_int("pad_vibration", 100); if (shake < 0 || shake > 200) shake = 100; auto_clutch = eng_cfg_int("auto_clutch", 1);
     steer_range = eng_cfg_int("steer_range", 100); steer_curve = eng_cfg_int("stick_curve", 15);
     stick_speed = eng_cfg_int("stick_speed", 1); if (stick_speed < 0 || stick_speed > 2) stick_speed = 1;
     stick_help = eng_cfg_int("stick_help", 0); if (stick_help < 0 || stick_help > 2) stick_help = 0;
@@ -317,6 +321,7 @@ void input_neutral(void)
     memset(&inputs, 0, sizeof inputs);
     inputs.wheel = 0x200; wheel = 0; memset(pedal, 0, sizeof pedal);
     eng_ffb_force_f(0, ffb, false);
+    for (int i = 0; i < MAXDEV; i++) if (dev[i].gc) rumble_send(dev[i].gc, 0, 0);
 }
 
 /* Steering help: what of full lock a stick or a key may give. The game wants an arcade wheel, which is hardly turned at speed: at 150 km/h full lock turns
@@ -434,6 +439,9 @@ void input_update(void)
         const double f = (m & 15) / 15.0;
         eng_ffb_force_f(m & 0x10 ? -f : f, ffb, (raw[A_LEFT].dir > 0) != ffb_rev);
     }
+    CarState c; uint16_t low = 0, high = 0;    /* (not the start-up test, and not next to a wheel that has the force itself) */
+    if (!real && board_car(&c)) rumble_levels(board_motor(), shake, &low, &high);
+    for (int i = 0; i < MAXDEV; i++) if (dev[i].gc) rumble_send(dev[i].gc, low, high);
 }
 
 void input_close(void) { eng_ffb_close(); }
