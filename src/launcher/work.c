@@ -51,7 +51,15 @@ static bool cfg_get(int g, const char *key, char *v, size_t n)
     return found;
 }
 bool work_present(int g) { return sys_exists(games[g].exe); }
-bool work_built(int g) { char v[32]; return work_present(g) && cfg_get(g, "version", v, sizeof v) && !strcmp(v, VERSION); }
+static bool sha_hex(const char *path, char *hex);
+/* the game's other half, engine/libcobra.a: a game linked with another one is to be built again, even when the version is the same (a test release) */
+static const char *engine(void) { static char hex[65]; static bool did; if (!did) { did = true; if (!sha_hex("engine/libcobra.a", hex)) *hex = 0; } return hex; }
+bool work_built(int g)
+{
+    char v[80];
+    if (!work_present(g) || !cfg_get(g, "version", v, sizeof v) || strcmp(v, VERSION)) return false;
+    return !*engine() || (cfg_get(g, "engine", v, sizeof v) && !strcmp(v, engine()));
+}
 
 /* ---- SHA-256 ------------------------------------------------------------------------------------------------------------------------------- */
 static void sha_block(uint32_t *h, const uint8_t *p)
@@ -72,14 +80,13 @@ static void sha_block(uint32_t *h, const uint8_t *p)
     }
     for (int i = 0; i < 8; i++) h[i] += a[i];
 }
-bool sha_is(const char *path, const char *want)
+static bool sha_hex(const char *path, char *hex)          /* hex: 65 bytes */
 {
     uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
     static uint8_t b[1 << 16];
     uint8_t last[128] = { 0 };
     uint64_t total = 0;
     size_t n, r = 0;
-    char hex[65];
     FILE *f = file_open(path, "rb");
     if (!f) return false;
     while ((n = fread(b, 1, sizeof b, f)) > 0) { total += n; for (r = 0; r + 64 <= n; r += 64) sha_block(h, b + r); if (n < sizeof b) { memcpy(last, b + r, n - r); r = n - r; break; } r = 0; }
@@ -89,8 +96,9 @@ bool sha_is(const char *path, const char *want)
     for (int i = 0; i < 8; i++) last[64 * blocks - 1 - i] = (uint8_t)(total * 8 >> (8 * i));
     for (int i = 0; i < blocks; i++) sha_block(h, last + 64 * i);
     for (int i = 0; i < 8; i++) snprintf(hex + 8 * i, 9, "%08x", h[i]);
-    return !strcmp(hex, want);
+    return true;
 }
+bool sha_is(const char *path, const char *want) { char hex[65]; return sha_hex(path, hex) && !strcmp(hex, want); }
 
 #define GAME (&games[work.game])
 #define FILES (work.file[work.game])
@@ -224,7 +232,7 @@ static bool link_game(void)
     if (!sys_copy("temp/game.exe", GAME->exe)) return fail("%s cannot be written: is the game open?", GAME->exe);
     FILE *f = file_open(built_txt(work.game), "w");
     if (!f) return fail("%s cannot be written.", built_txt(work.game));
-    fprintf(f, "version=%s\nroms=%s\ndisk=%s\n", VERSION, FILES.roms, FILES.disk);
+    fprintf(f, "version=%s\nengine=%s\nroms=%s\ndisk=%s\n", VERSION, engine(), FILES.roms, FILES.disk);
     fclose(f);
     sys_new_icons();
     return true;
