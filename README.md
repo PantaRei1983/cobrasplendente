@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://recomplauncher.com/game/cobrasplendente"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
 <p align="center">  
   <img width="50%" alt="Cobra Splendente" src="logo/Cobra_Splendente_logo.jpg" />
 </p>
