@@ -134,8 +134,22 @@ static void ecm_select(const ecm_ops *o, int t, int r)            /* select = ch
     if (o->confirm && o->confirm(t, r, &d)) { ecm_ask_t = t; ecm_ask_r = r; return; }
     o->change(t, r, 0);
 }
+/* a menu file that defines ENG_SCREENASK (and SA_LABEL, SA_MODE, SA_FIXED, SA_DISPLAY = its Display page) gets the question about a new resolution */
+#ifdef ENG_SCREENASK
+static void ecm_nav(const ecm_ops *o, int k);
+static void ecm_goto_page(int t) { if (ecm_tab != t) { ecm_tab = t; ecm_row = 0; ecm_scroll = ecm_scroll_to = 0; } ecm_focus = 0; }
+#define SA_NAV(k)    ecm_nav(ecm_cur, k)
+#define SA_GOTO(t)   ecm_goto_page(t)
+#define SA_ON_PAGE() SA_DISPLAY(ecm_tab)
+#include "eng_screenask.h"
+#endif
 static void ecm_nav(const ecm_ops *o, int k)
 {
+#ifdef ENG_SCREENASK
+    ecm_cur = o;
+    if (sa_busy()) { sa_key(k); return; }
+    if (ecm_ask_t < 0 && sa_leaves(k, ecm_focus) && sa_leave(k)) return;
+#endif
     if (ecm_ask_t >= 0) {                                         /* the question: select = yes, back = no */
         if (k == ECM_OK) { const int t = ecm_ask_t, r = ecm_ask_r; ecm_ask_t = -1; o->change(t, r, 0); }
         else if (k == ECM_BACK || k == ECM_CLOSE) ecm_ask_t = -1;
@@ -285,6 +299,20 @@ static bool ecm_bar_text(const char *v, float *frac, const char **rest)   /* a "
 static char ecm_nbuf[16][192]; static int ecm_nn;
 static void ecm_note(const char *fmt, ...) { if (ecm_nn >= 16) return; va_list ap; va_start(ap, fmt); vsnprintf(ecm_nbuf[ecm_nn], sizeof ecm_nbuf[0], fmt, ap); va_end(ap); ecm_nn++; }
 
+#ifdef ENG_SCREENASK
+#define SA_DRAW
+#define SA_U     ecm_S
+#define SA_BOX   ecm_box
+#define SA_TEXT  ecm_text
+#define SA_CLICKED ecm_clicked
+#define SA_HOVER ecm_hover
+#define SA_TITLE ecm_f_title
+#define SA_BODY  ecm_f_body
+#define SA_SMALL ecm_f_small
+#define SA_PAD   (ecm_padmode > 0)
+#include "eng_screenask.h"
+#endif
+
 static void ecm_body(const ecm_ops *o, int ww, int wh, bool mouse_ok)
 {
     const float u = ecm_S, M = 36 * u, headH = 70 * u, footH = 46 * u;
@@ -292,6 +320,9 @@ static void ecm_body(const ecm_ops *o, int ww, int wh, bool mouse_ok)
     const float bodyY = M + headH + 14 * u, bodyH = (float)wh - bodyY - M - footH - 10 * u;
     const struct nk_rect full = nk_rect(0, 0, (float)ww, (float)wh);
     if (ecm_ask_t >= 0) mouse_ok = false;
+#ifdef ENG_SCREENASK
+    if (sa_busy()) mouse_ok = false;
+#endif
     if (!ecm_shown(o, ecm_tab)) { ecm_tab = ecm_first(o); ecm_row = 0; }
 
     ecm_box(0, 0, (float)ww, (float)wh, 0, ECM_DIM);
@@ -313,7 +344,11 @@ static void ecm_body(const ecm_ops *o, int ww, int wh, bool mouse_ok)
             else if (sel) { ecm_box(r.x, r.y, r.w, r.h, 9 * u, nk_rgba(255, 255, 255, 18)); ecm_box(r.x, r.y + 10 * u, 5 * u, r.h - 20 * u, 2 * u, ECM_ACCENT); }
             else if (hov) ecm_box(r.x, r.y, r.w, r.h, 9 * u, nk_rgba(255, 255, 255, 10));
             ecm_text(sel ? ecm_f_title : ecm_f_body, r.x + 22 * u, r.y, r.w - 34 * u, r.h, o->page_name(t), sel && !ecm_focus ? ECM_DARK : sel ? ECM_TEXT : ECM_SUB, 0);
-            if (mouse_ok && ecm_clicked(r)) { if (ecm_tab != t) { ecm_tab = t; ecm_row = 0; ecm_scroll = ecm_scroll_to = 0; } ecm_focus = 0; }
+            if (mouse_ok && ecm_clicked(r)) {
+#ifdef ENG_SCREENASK
+                if (ecm_tab != t && sa_leave(SA_PAGE + t)) break;
+#endif
+                if (ecm_tab != t) { ecm_tab = t; ecm_row = 0; ecm_scroll = ecm_scroll_to = 0; } ecm_focus = 0; }
         }
     }
 
@@ -447,6 +482,9 @@ static void ecm_body(const ecm_ops *o, int ww, int wh, bool mouse_ok)
         if (ecm_clicked(yes)) { const int tt = ecm_ask_t, rr = ecm_ask_r; ecm_ask_t = -1; o->change(tt, rr, 0); }
         else if (ecm_clicked(no)) ecm_ask_t = -1;
     }
+#ifdef ENG_SCREENASK
+    if (sa_busy()) sa_draw(ww, wh);
+#endif
 }
 /* the whole menu, once a frame while it is open (before the file's own windows: they stay on top) */
 static void ecm_draw(struct nk_context *ctx, SDL_Window *win, const ecm_ops *o, bool mouse_ok)

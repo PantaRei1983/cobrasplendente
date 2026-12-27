@@ -140,7 +140,7 @@ static void compose(void)
 static bool shown_with(bool note)
 {
     static int was[8];
-    const int is[8] = { g_eng_disp.aa, g_eng_disp.tex_filter, g_eng_disp.tex_filter ? g_eng_disp.tex_aniso : 0, rgl_light, g_eng_disp.wide, g_eng_disp.wide_169, g_eng_disp.brightness, g_eng_disp.contrast };
+    const int is[8] = { g_eng_disp.aa, g_eng_disp.tex_filter, g_eng_disp.tex_filter ? g_eng_disp.tex_aniso : 0, rgl_light, g_eng_disp.wide, g_eng_disp.wide_shape, g_eng_disp.brightness, g_eng_disp.contrast };
     g_eng_disp_samples_now = rgl_samples();
     if (note) { memcpy(was, is, sizeof was); return true; }
     return !memcmp(was, is, 4 * sizeof *was) && !memcmp(was + 6, is + 6, 2 * sizeof *was) || memcmp(was + 4, is + 4, 2 * sizeof *was);
@@ -149,7 +149,7 @@ static bool shown_with(bool note)
 static void present(void)
 {
     int dw, dh;
-    { const char *g = eng_disp_guard(); if (g) { eng_ui_set_open(false); eng_ui_set_hint(g, 2); } }
+    { const char *g = eng_disp_guard(); if (g && !eng_ui_is_open()) eng_ui_set_hint(g, 2); }         /* (the open menu asks in its own window: engine/eng_screenask.h) */
     SDL_GL_GetDrawableSize(win, &dw, &dh);
     const SDL_Rect r = eng_disp_picture_rect(pic_w ? pic_w : 640, pic_h ? pic_h : 480);
     if (booting && !game->lan && board_frames < 4000) rgl_black(dw, dh);       /* the tests of its graphics memory are noise on the screen. 4000: started long ago, something is wrong, show what there is */

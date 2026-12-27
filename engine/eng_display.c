@@ -36,8 +36,11 @@ const char *eng_disp_winmode_name(int m) { return winmode_name[m < 0 ? 0 : m > 2
 const char *eng_disp_aspect_name(int a)  { return aspect_name_[a < 0 ? 0 : a > 3 ? 3 : a]; }
 const char *eng_disp_scaling_name(int s) { return scaling_name_[s < 0 ? 0 : s > 2 ? 2 : s]; }
 
+const char *eng_disp_shape_name(int k) { return eng_shape_name[k & 3]; }
+static double shape_of(int k) { return eng_shape_of(k, g_eng_disp.res_w, g_eng_disp.res_h); }
+
 /* ---- the window's size ---------------------------------------------------- */
-int eng_disp_win_w(int k) { return g_eng_disp.wide ? ((BASE_H * k * 16 / 9) + 1) & ~1 : BASE_W * k; }
+int eng_disp_win_w(int k) { return !g_eng_disp.wide ? BASE_W * k : g_eng_disp.wide_shape > 1 ? ((int)(BASE_H * k * shape_of(g_eng_disp.wide_shape) + 0.5) + 1) & ~1 : ((BASE_H * k * 16 / 9) + 1) & ~1; }
 int eng_disp_win_h(int k) { return BASE_H * k; }
 
 static void out_size(int *w, int *h)             /* the window's drawable, in pixels */
@@ -63,7 +66,7 @@ void eng_disp_render_size(int *w, int *h)
     out_size(&dw, &dh);
     double ar = 4.0 / 3.0;
     if (g_eng_disp.wide && (double)dw / dh > ar) ar = (double)dw / dh;
-    if (g_eng_disp.wide && g_eng_disp.wide_169) ar = 16.0 / 9.0;    /* Aspect ratio 16:9: that shape in any window, bars round it */
+    if (g_eng_disp.wide && g_eng_disp.wide_shape) ar = shape_of(g_eng_disp.wide_shape);    /* that shape in any window, bars round it */
     int H = g_eng_disp.res_h;
     if (H <= 0) H = g_eng_disp.wide ? dh : (dh < dw * 3 / 4 ? dh : dw * 3 / 4);   /* native */
     if (H < 240) H = 240;
@@ -132,7 +135,7 @@ static void apply_window_(int from_menu)
             SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
         } else {
             fprintf(stderr, "[DISPLAY] exclusive fullscreen %dx%d @ %d Hz%s\n", got.w, got.h, got.refresh_rate, known ? "" : ": Y keeps it");
-            if (!known) eng_mg_ask(from_menu);
+            if (!known && from_menu != 2) eng_mg_ask(from_menu);
         }
     } else SDL_SetWindowFullscreen(win, g_eng_disp.winmode ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     SDL_ShowCursor(g_eng_disp.winmode ? SDL_DISABLE : SDL_ENABLE);
@@ -140,7 +143,9 @@ static void apply_window_(int from_menu)
         const int ms = max_scale();
         const int k = g_eng_disp.scale < ms ? g_eng_disp.scale : ms;
         if (k != g_eng_disp.scale) fprintf(stderr, "[DISPLAY] %dx does not fit this display; using %dx\n", g_eng_disp.scale, k);
-        SDL_SetWindowSize(win, eng_disp_win_w(k), eng_disp_win_h(k));
+        int ww = eng_disp_win_w(k), wh = eng_disp_win_h(k); SDL_Rect b;
+        if (g_eng_disp.wide && g_eng_disp.wide_shape > 1 && SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win), &b) == 0 && ww > b.w) { wh = (int)((long)wh * b.w / ww); ww = b.w; }     /* an ultrawide window as wide as the screen */
+        SDL_SetWindowSize(win, ww, wh);
         { const int dp = SDL_GetWindowDisplayIndex(win) > 0 ? SDL_GetWindowDisplayIndex(win) : 0;   /* centred on the monitor it is on */
           SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED_DISPLAY(dp), SDL_WINDOWPOS_CENTERED_DISPLAY(dp)); }
     }
@@ -153,6 +158,27 @@ static void save_winmode(void)
     eng_cfg_set_int("window_mode", g_eng_disp.winmode);
     eng_cfg_set_int("fullscreen", g_eng_disp.winmode ? 1 : 0);
 }
+/* THE RESOLUTION, THE WINDOW MODE AND THE SHAPE in one step (eng_screenmode.h; asked by the menu, eng_screenask.h) */
+#include "eng_screenmode.h"
+static SDL_Window *scr_win(void) { return win; }
+static bool scr_no_wide(void) { return g_eng_disp_no_wide; }
+static void scr_get(eng_scr_t *s) { const eng_display_t *d = &g_eng_disp; s->w = d->res_w; s->h = d->res_h; s->mode = d->winmode; s->wide = d->wide; s->shape = d->wide_shape; }
+static void scr_put(const eng_scr_t *s, int ask)
+{
+    eng_display_t *d = &g_eng_disp;
+    const bool re = s->mode != d->winmode || (s->mode == 2 && (s->w != d->res_w || s->h != d->res_h)) || (!s->mode && (s->wide != d->wide || s->shape != d->wide_shape || (s->shape > 1 && s->w * d->res_h != s->h * d->res_w)));
+    d->res_w = s->w; d->res_h = s->h; d->winmode = s->mode; d->wide = s->wide; d->wide_shape = s->shape;
+    if (re) apply_window_(ask ? 1 : 2);
+}
+static void scr_save(void)
+{
+    const eng_display_t *d = &g_eng_disp; char v[24];
+    if (d->res_h <= 0) snprintf(v, sizeof v, "native"); else snprintf(v, sizeof v, "%dx%d", d->res_w, d->res_h);
+    eng_cfg_set("resolution", v);
+    eng_cfg_set("widescreen", d->wide ? "1" : "0");
+    eng_cfg_set("wide_aspect", eng_shape_cfg(d->wide_shape));
+    save_winmode();
+}
 /* every window frame: a new exclusive mode is kept or given up (eng_modeguard.h). The line to show while it waits, else NULL */
 const char *eng_disp_guard(void)
 {
@@ -164,8 +190,8 @@ const char *eng_disp_guard(void)
             eng_cfg_set("exclusive_ok", id);
             fprintf(stderr, "[DISPLAY] kept: %s\n", id);
         }
-        save_winmode();
-    } else if (st == ENG_MG_REVERT) {
+        if (!eng_scr_kept()) save_winmode();
+    } else if (st == ENG_MG_REVERT && !eng_scr_back()) {
         fprintf(stderr, "[DISPLAY] not kept: borderless full screen\n");
         const int menu = eng_mg_menu;
         g_eng_disp.winmode = 1;
@@ -197,7 +223,7 @@ void eng_disp_load(const char *cfg_path, int scale, bool fullscreen)
     const char *s = eng_cfg_get("scaling");
     for (int i = 0; s && i < 3; i++) if (!strcmp(s, scaling_cfg[i])) d->scaling = i;
     d->hud_edges = eng_cfg_int("wide_hud", 1) != 0;
-    { const char *wa = eng_cfg_get("wide_aspect"); d->wide_169 = wa && !strcmp(wa, "16:9"); }
+    { const char *wa = eng_cfg_get("wide_aspect"); d->wide_shape = wa ? eng_shape_parse(wa) : eng_shape_for(d->res_w, d->res_h); }      /* (none yet: an older version's settings) */
     d->gun_border = eng_cfg_int("gun_border", 0);
     if (d->gun_border < 0 || d->gun_border > 6) d->gun_border = 0;
     d->crosshair = eng_cfg_int("crosshair", 1) != 0;
@@ -229,7 +255,7 @@ void eng_disp_load(const char *cfg_path, int scale, bool fullscreen)
 void eng_disp_attach(SDL_Window *w)
 {
     win = w;
-    if (g_eng_disp.winmode == 2) apply_window_(0);                                /* exclusive: set the mode */
+    if (g_eng_disp.winmode == 2) { apply_window_(0); eng_scr_start(true); }       /* exclusive: set the mode */
     else if (!g_eng_disp.winmode && g_eng_disp.scale > max_scale()) apply_window();   /* too big for this display: shrink */
     if (g_eng_disp.winmode) SDL_ShowCursor(SDL_DISABLE);
     if (volume_hook) volume_hook(g_eng_disp.volume);
@@ -239,9 +265,7 @@ void eng_disp_attach(SDL_Window *w)
 void eng_disp_set_winmode(int m)
 {
     if (g_eng_disp_fixed_window) return;
-    g_eng_disp.winmode = m < 0 ? 0 : m > 2 ? 2 : m;
-    apply_window();
-    if (!eng_mg_until) save_winmode();                   /* a new exclusive mode: once it is kept */
+    eng_scr_apply(g_eng_disp.res_w, g_eng_disp.res_h, m < 0 ? 0 : m > 2 ? 2 : m);      /* (saved there: a new exclusive mode once it is kept) */
 }
 void eng_disp_toggle_fullscreen(void) { eng_disp_set_winmode(g_eng_disp.winmode ? 0 : 1); }
 void eng_disp_set_scale(int k)
@@ -251,16 +275,7 @@ void eng_disp_set_scale(int k)
     eng_cfg_set_int("window_scale", g_eng_disp.scale);
     if (!g_eng_disp.winmode) apply_window();
 }
-void eng_disp_set_res(int w, int h)
-{
-    g_eng_disp.res_w = w; g_eng_disp.res_h = h;
-    /* a wide resolution is what widescreen is for */
-    if (h > 0 && w * 3 > h * 4 + 8 && !g_eng_disp.wide && !g_eng_disp_no_wide) { g_eng_disp.wide = 1; eng_cfg_set("widescreen", "1"); }
-    char v[24];
-    if (h <= 0) snprintf(v, sizeof v, "native"); else snprintf(v, sizeof v, "%dx%d", w, h);
-    eng_cfg_set("resolution", v);
-    if (g_eng_disp.winmode == 2) apply_window();          /* exclusive: it is the display mode too */
-}
+void eng_disp_set_res(int w, int h) { eng_scr_apply(w, h, g_eng_disp.winmode); }
 void eng_disp_set_hud_edges(int on)
 {
     g_eng_disp.hud_edges = on != 0;
@@ -312,7 +327,12 @@ void eng_disp_set_wide(int on)
     eng_cfg_set("widescreen", g_eng_disp.wide ? "1" : "0");
     if (!g_eng_disp.winmode) apply_window();              /* a window takes the new shape */
 }
-void eng_disp_set_wide_169(int on) { g_eng_disp.wide_169 = on != 0; eng_cfg_set("wide_aspect", g_eng_disp.wide_169 ? "16:9" : "window"); }
+void eng_disp_set_wide_shape(int k)
+{
+    g_eng_disp.wide_shape = k < 0 || k > 3 ? 0 : k;
+    eng_cfg_set("wide_aspect", eng_shape_cfg(g_eng_disp.wide_shape));
+    if (!g_eng_disp.winmode) apply_window();              /* a window takes the new shape */
+}
 void eng_disp_set_aspect(int a) { g_eng_disp.aspect = a < 0 ? 0 : a > 3 ? 3 : a; eng_cfg_set("aspect", aspect_cfg[g_eng_disp.aspect]); }
 void eng_disp_set_scaling(int s) { g_eng_disp.scaling = s < 0 ? 0 : s > 2 ? 2 : s; eng_cfg_set("scaling", scaling_cfg[g_eng_disp.scaling]); }
 void eng_disp_set_volume_hook(void (*fn)(int)) { volume_hook = fn; }

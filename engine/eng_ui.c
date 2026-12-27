@@ -22,6 +22,13 @@
 #include "../third_party/nuklear_sdl_gl2.h"
 #include "eng_nk_style.h"
 #include "eng_nk_click.h"
+#include "eng_display.h"
+#define ENG_SCREENASK                    /* a new resolution is asked about when the Display page is left (eng_screenask.h) */
+#define SA_LABEL(w, h, b, n) eng_disp_res_label(w, h, b, n)
+#define SA_MODE(m) eng_disp_winmode_name(m)
+#define SA_FIXED() g_eng_disp_fixed_window
+static bool page_is_display(int t);
+#define SA_DISPLAY(t) page_is_display(t)
 #include "eng_console.h"                     /* the console-style menu (namco2x-experimental) */
 
 #include "eng_ui.h"
@@ -81,13 +88,13 @@ static void disp_text(int r, char *l, size_t ln, char *v, size_t vn)
     r = disp_row(r);
     *v = 0;
     switch (r) {
-    case D_WIDE:    snprintf(l, ln, "Widescreen"); snprintf(v, vn, "%s", !g_eng_disp.wide ? "OFF (4:3)" : g_eng_disp.wide_169 ? "ON (16:9)" : "ON (fill the window)"); break;
-    case D_MODE:    snprintf(l, ln, "Window mode"); snprintf(v, vn, "%s", g_eng_disp_fixed_window ? "Set by the screens' layout" : eng_disp_winmode_name(g_eng_disp.winmode)); break;
+    case D_WIDE:    snprintf(l, ln, "Widescreen"); snprintf(v, vn, "%s", g_eng_disp.wide ? "ON" : "OFF (4:3)"); break;
+    case D_MODE:    snprintf(l, ln, "Window mode"); snprintf(v, vn, "%s", g_eng_disp_fixed_window ? "Set by the screens' layout" : eng_disp_winmode_name(sa_mode())); break;
     case D_SIZE:    snprintf(l, ln, "Window size");
                     snprintf(v, vn, "%dx  (%d x %d)", g_eng_disp.scale, eng_disp_win_w(g_eng_disp.scale), eng_disp_win_h(g_eng_disp.scale)); break;
-    case D_RES:     snprintf(l, ln, "Resolution"); eng_disp_res_label(g_eng_disp.res_w, g_eng_disp.res_h, v, vn); break;
+    case D_RES:     snprintf(l, ln, "Resolution"); { int w, h; sa_res(&w, &h); eng_disp_res_label(w, h, v, vn); if (sa_new) strncat(v, "  (new)", vn - strlen(v) - 1); } break;
     case D_ASPECT:  snprintf(l, ln, "Aspect ratio");   /* widescreen on: the wide picture's shape; off: how the 4:3 picture is shown */
-                    snprintf(v, vn, "%s", g_eng_disp.wide ? (g_eng_disp.wide_169 ? "16:9" : "Fill the window") : eng_disp_aspect_name(g_eng_disp.aspect)); break;
+                    snprintf(v, vn, "%s", g_eng_disp.wide ? eng_disp_shape_name(g_eng_disp.wide_shape) : eng_disp_aspect_name(g_eng_disp.aspect)); break;
     case D_SCALING: snprintf(l, ln, "Scaling"); snprintf(v, vn, "%s", eng_disp_scaling_name(g_eng_disp.scaling)); break;
     case D_TEXF:    snprintf(l, ln, "3D texture filter"); snprintf(v, vn, "%s", g_eng_disp.tex_filter ? "Trilinear" : "Bilinear (arcade)"); break;
     case D_ANISO:   snprintf(l, ln, "Anisotropic filter"); if (!g_eng_disp.tex_filter) snprintf(v, vn, "with Trilinear only"); else if (g_eng_disp.tex_aniso) snprintf(v, vn, "%dx", g_eng_disp.tex_aniso); else snprintf(v, vn, "OFF"); break;
@@ -104,15 +111,16 @@ static void disp_change(int r, int dir)
     const int d = dir ? dir : 1;
     switch (r) {
     case D_WIDE:    eng_disp_set_wide(!g_eng_disp.wide); break;
-    case D_MODE:    eng_disp_set_winmode(cyc(g_eng_disp.winmode, d, 3)); break;
+    case D_MODE:    sa_pick_mode(cyc(sa_mode(), d, 3)); break;
     case D_SIZE:    eng_disp_set_scale(cyc(g_eng_disp.scale - 1, d, 4) + 1); break;
     case D_RES: {
-        int i = 0, n = eng_disp_res_count(), w, h;
-        for (int k = 0; k < n; k++) { eng_disp_res_get(k, &w, &h); if (w == g_eng_disp.res_w && h == g_eng_disp.res_h) i = k; }
+        int i = 0, n = eng_disp_res_count(), w, h, cw, ch;               /* (only noted: applied, or not, when the page is left) */
+        sa_res(&cw, &ch);
+        for (int k = 0; k < n; k++) { eng_disp_res_get(k, &w, &h); if (w == cw && h == ch) i = k; }
         eng_disp_res_get(cyc(i, d, n), &w, &h);
-        eng_disp_set_res(w, h);
+        sa_pick(w, h);
         break; }
-    case D_ASPECT:  if (g_eng_disp.wide) eng_disp_set_wide_169(!g_eng_disp.wide_169); else eng_disp_set_aspect(cyc(g_eng_disp.aspect, d, 4)); break;
+    case D_ASPECT:  if (g_eng_disp.wide) eng_disp_set_wide_shape(cyc(g_eng_disp.wide_shape, d, 4)); else eng_disp_set_aspect(cyc(g_eng_disp.aspect, d, 4)); break;
     case D_SCALING: eng_disp_set_scaling(cyc(g_eng_disp.scaling, d, 3)); break;
     case D_FPS:     eng_disp_set_fps(eng_vsync_rate_step(g_eng_disp.fps, d)); break;
     case D_TEXF:    eng_disp_set_texfilter(!g_eng_disp.tex_filter); break;
@@ -129,7 +137,8 @@ static void disp_notes(void (*line)(const char *fmt, ...))
     SDL_GL_GetDrawableSize(uwin, &ow, &oh);
     if (g_eng_disp_samples_now) line("Rendering %d x %d with %d samples a pixel  ->  window %d x %d.", rw, rh, g_eng_disp_samples_now, ow, oh);
     else line("Rendering %d x %d  ->  window %d x %d.", rw, rh, ow, oh);
-    line("Resolution is the render size: the window keeps its own size.");
+    if (sa_new) line("The new resolution is not in use yet: you are asked about it when you leave this page.");
+    else line("Resolution: applied when you leave this page, after a question. An ultrawide one (21:9, 32:9) goes full screen and fills the screen.");
     if (g_eng_disp.wide) line("Widescreen: more of the scene at the sides.");
     line("3D texture filter: the arcade's is bilinear. Trilinear stops the shimmering far away; anisotropic keeps what is seen at a slant (the road) sharp too.");
     line("Antialiasing: MSAA gives the best edges, FXAA and SMAA cost the least. The writing over the scene is left alone.");
@@ -185,6 +194,7 @@ static void ui_dump(void)
 }
 
 /* the pages, as the console-style menu reads them (engine/eng_console.h) */
+static bool page_is_display(int t) { return pages[t] == &page_display; }
 static int o_npages(void) { return npages; }
 static const char *o_name(int t) { return pages[t]->name; }
 static void o_text(int t, int r, char *l, size_t ln, char *v, size_t vn) { *l = 0; *v = 0; pages[t]->text(r, l, ln, v, vn); }
@@ -255,6 +265,7 @@ void eng_ui_cancel_quit(void) { quit_req = restart_req = false; open_ = false; }
 bool eng_ui_restart_requested(void) { return restart_req; }
 void eng_ui_set_open(bool on) {
     if (on && !open_) ecm_open(&menu_ops);     /* opens on Game > Resume */
+    if (!on || !open_) sa_drop();
     open_ = on; cap_cb = NULL; ecm_ask_t = -1; ecm_rep = -1;
     if (input_cap_cb) { input_cap_cb(NULL, cap_u); input_cap_cb = NULL; }
 }

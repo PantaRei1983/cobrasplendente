@@ -136,6 +136,10 @@ Every frame the game writes a list of OpenGL-like commands (perspective, viewpor
 `src/wide.c` gives that function a copy with a wider aspect for the views that fill the screen, and the windows and 2D figures narrowed to match; the renderer
 draws the result at its real width. The tilemaps (K001604) stand in the middle; in a race the panels at their left and right go to the screen's edges,
 in three bands of the picture that are moved as a whole or, when a writing is wider than its place (`TIME IS UP!`, `HEAT 1`), not at all (`src/host/render_gl.c`).
+The map, the cars' marks on it and the rev counter's needle are drawn by the graphics chip, in an orthographic view whose numbers are floats; they go to the same edge.
+
+A new resolution is only noted while it is being chosen; leaving the Display page asks about it (`engine/eng_screenask.h`). Resolution, window mode and shape change, are
+saved and go back together (`engine/eng_screenmode.h`): an ultrawide resolution offers exclusive full screen, if the monitor lists that mode, and desktop full screen.
 
 The game asks the graphics chip for half the screen's width (register 0x90) when it starts. It must read 256.0: with 0 it never sets a viewport, and the
 windows' sizes have to be guessed, the scene is 400 lines high instead of 384 and the mirror does not mirror.

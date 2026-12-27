@@ -4,8 +4,9 @@
  * its length in words, 16 bits. Those which place the picture:
  *     14  perspective: field of view, aspect (16.16), near, far
  *     15  viewport: centre x, centre y, width, height, of 512 x 384 (the mirror's width is negative)
- *     22  orthographic view: left, right, bottom, top, near, far
- *     24 / 2b / 25  begin, vertex (x, y, z), end
+ *     22  orthographic view: left, right, bottom, top, near, far (floats)
+ *     24 / 2b / 25  begin, vertex (x, y, z; floats), end
+ * The orthographic view is a race's map, the cars' marks on it and the rev counter's needle; the rest of the panels is a tilemap (render_gl.c).
  * On its way to that function the list is copied, with a wider aspect for the views that fill the screen and the rest narrowed to match. The graphics chip
  * then gets the wide picture squeezed into its 512 points, and the renderer draws it at its real width. The game's own list stays as it was.
  *
@@ -24,21 +25,24 @@ void wide_set(float k, bool hud_edges) { wide_k = k < 1.01f ? 1 : k > 2.7f ? 2.7
 
 static int near_int(float v) { return (int)floorf(v + 0.5f); }
 
-/* a figure of the 2D part goes to the edge it is near to; one as wide as the screen gets wider */
-static void figure(uint8_t *const *x, int n, int d)
+static float getf(const uint8_t *p) { const uint32_t u = be32(p); float f; memcpy(&f, &u, 4); return f; }
+static void putf(uint8_t *p, float f) { uint32_t u; memcpy(&u, &f, 4); pbe32(p, u); }
+
+/* a figure of the 2D part goes to the edge it is near to, as far as the tilemap's panels do; one as wide as the screen gets wider */
+static void figure(uint8_t *const *x, int n, float d)
 {
-    int lo = 1 << 30, hi = -lo;
-    for (int i = 0; i < n; i++) { const int v = (int)be32(x[i]); if (v < lo) lo = v; if (v > hi) hi = v; }
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < n; i++) { const float v = getf(x[i]); if (v < lo) lo = v; if (v > hi) hi = v; }
     if (!n) return;
-    if (lo <= 0 && hi >= 512) { for (int i = 0; i < n; i++) { const int v = (int)be32(x[i]); pbe32(x[i], (uint32_t)(v < 256 ? v - d : v + d)); } return; }
+    if (lo <= 0 && hi >= 512) { for (int i = 0; i < n; i++) { const float v = getf(x[i]); putf(x[i], v < 256 ? v - d : v + d); } return; }
     if (!wide_race() || !wide_edges) return;
-    const int by = hi <= 170 ? -d : lo >= 342 ? d : 0;
-    for (int i = 0; i < n; i++) pbe32(x[i], be32(x[i]) + (uint32_t)by);
+    const float by = hi <= 170 ? -d : lo >= 342 ? d : 0;
+    for (int i = 0; i < n; i++) putf(x[i], getf(x[i]) + by);
 }
 
 static bool rewrite(const uint8_t *s, const uint8_t *end)
 {
-    const int d = near_int(256 * (wide_k - 1));
+    const float d = 256 * (wide_k - 1);
     uint8_t *o = copy, *x[64];
     bool flat = false; int n = -1;             /* in the 2D view; the figure's vertices so far, -1 outside one */
     for (;;) {
@@ -55,8 +59,8 @@ static bool rewrite(const uint8_t *s, const uint8_t *end)
             const int cx = (int)be32(o + 4), vw = (int)be32(o + 12);
             if (cx != 256 || vw != 512) { pbe32(o + 4, (uint32_t)near_int(256 + (cx - 256) / wide_k)); pbe32(o + 12, (uint32_t)near_int(vw / wide_k)); }
         } else if (op == 0x22) {
-            flat = be32(o + 4) == 0 && be32(o + 8) == 512;
-            if (flat) { pbe32(o + 4, (uint32_t)-d); pbe32(o + 8, (uint32_t)(512 + d)); }
+            flat = getf(o + 4) == 0 && getf(o + 8) == 512;
+            if (flat) { putf(o + 4, -d); putf(o + 8, 512 + d); }
         } else if (flat && op == 0x24) n = 0;
         else if (op == 0x2b && n >= 0 && n < 64) x[n++] = o + 4;
         else if (op == 0x25 && n >= 0) { figure(x, n, d); n = -1; }
