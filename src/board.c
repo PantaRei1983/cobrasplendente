@@ -45,6 +45,10 @@ static uint8_t main_int, m2s_mode, s2m_mode, vblank_en, s2m_en, m2s_en, frame_en
 static bool mail_posted;
 /* The graphics CPU's stack is in the mailbox's page, so its reads go straight to memory there unless something waits in the box */
 static void mail(bool posted) { mail_posted = posted; ppc_map_reads(&cpu_gfx, (0x07c00000u + MAILBOX) >> 16, posted ? NULL : gfx_ram1 + (MAILBOX & ~0xffff)); }
+/* The CPUs take turns of 18 us, the main CPU first. What it sends to the sub CPU in its turn must not be there from the start of the sub CPU's: that would be before
+ * it was sent, and the answer could come before the main CPU has gone one instruction further. The game counts on that: it sends "ready?", then notes that it
+ * waits for the answer (16ae8). Now and then the turn ended between the two, and a race stopped for good at the finish */
+static int m2s_new; static int64_t m2s_at;        /* bytes the sub CPU does not see yet; the time the first of them was sent */
 static int64_t main_stall, vblank_end, next_vblank, rate_from; static uint32_t rate_n; static bool rate_was;
 bool board_original;
 static uint8_t motor; static bool motor_tested;
@@ -125,10 +129,8 @@ static void main_reg_w(int reg, uint8_t v)
     switch (reg) {
     case 0: case 1: if (leds(&led_main, reg == 0, v) == 0x6b) loaded(); return;
     case 2:
-        fpush(&m2s, v);
         if (!m2s_mode) main_int &= ~INT_M2S;
-        p403_irq(&cpu_sub, 0x10, true);
-        cpu_sub.dcr[0x40] |= 0x10;
+        if (fpush(&m2s, v) && !m2s_new++) m2s_at = ppc_now(&cpu_main) * 8 / board_main_x;
         break;
     case 3:
         m2s_mode = v >> 3 & 1;
@@ -246,8 +248,12 @@ static uint8_t sub_byte_r(uint32_t a)          /* byte registers */
 {
     bool e;
     switch (a) {
-    case 0x7e380000: { const uint8_t v = fpop(&m2s, &e); if (e) { p403_irq(&cpu_sub, 0x10, false); if (!mail_posted) stall_main(TICKS / 1000000); main_int |= INT_M2S; main_irq(); } return v; }
-    case 0x7e380001: return fstat(&s2m) | fstat(&m2s) << 4 | page << 7;
+    case 0x7e380000: {
+        if (m2s.n <= m2s_new) return 0;
+        const uint8_t v = fpop(&m2s, &e);
+        if (m2s.n == m2s_new) p403_irq(&cpu_sub, 0x10, false);
+        if (e) { if (!mail_posted) stall_main(TICKS / 1000000); main_int |= INT_M2S; main_irq(); } return v; }
+    case 0x7e380001: { const Fifo f = { .n = m2s.n - m2s_new }; return fstat(&s2m) | fstat(&f) << 4 | page << 7; }
     case 0x7e200000: return 0xff;              /* switches */
     case 0x7e200002: return 0x02;              /* boot from the disk */
     case 0x7e200003: {
@@ -465,7 +471,7 @@ void board_reset(void)                         /* the power switch */
 {
     memset(main_ram, 0, sizeof main_ram); memset(sub_ram, 0, sizeof sub_ram); memset(gfx_ram0, 0, sizeof gfx_ram0); memset(gfx_ram1, 0, sizeof gfx_ram1); memset(comram, 0, sizeof comram);
     pci_addr = 0; memset(pci_reg, 0, sizeof pci_reg); memset(gfx_pci, 0, sizeof gfx_pci);
-    memset(&m2s, 0, sizeof m2s); memset(&s2m, 0, sizeof s2m);
+    m2s_new = 0; memset(&m2s, 0, sizeof m2s); memset(&s2m, 0, sizeof s2m);
     page = 0; main_int = m2s_mode = s2m_mode = vblank_en = s2m_en = m2s_en = frame_en = gfx_flag = 0;
     sub_int = 0xff; mail(false); main_stall = 0; motor = 0; motor_tested = false;
     memset(&adc, 0, sizeof adc);
@@ -484,6 +490,12 @@ static void slice(int64_t until)
     const int64_t m = until * board_main_x / 8 - cpu_main.t0;
     if (m > 0) ppc_run(&cpu_main, (int32_t)m);
     p403_tick(&cpu_sub);
+    if (m2s_new) {                             /* up to when the main CPU's message was sent, then with it */
+        const int64_t s = (m2s_at < until ? m2s_at : until) / 25 - cpu_sub.t0;
+        if (s > 0) ppc_run(&cpu_sub, (int32_t)s);
+        m2s_new = 0;
+        p403_irq(&cpu_sub, 0x10, true); cpu_sub.dcr[0x40] |= 0x10;
+    }
     const int64_t s = until / 25 - cpu_sub.t0;
     if (s > 0) ppc_run(&cpu_sub, (int32_t)s);
     const int64_t g = until * board_gfx_x / 8 - cpu_gfx.t0;

@@ -185,6 +185,9 @@ are plain memory writes (`src/board.c`), and the outer loop finds the next piece
   16 MHz point clock that is 55.21 Hz; the Cobra's own crystal has not been seen, but the race clock agrees: it counts 1/56 s per frame, whatever the rate.
   The default is 60 Hz, 8.7 % faster than that, because most displays can only show 60 evenly. Machine > Speed gives the original one, for G-Sync and
   FreeSync displays: a timer starts every frame and the display follows.
+- The CPUs take turns of 18 us, but a message from the main CPU to the sub CPU arrives when it was sent, not at the start of the sub CPU's turn (`src/board.c`). Without that
+  an answer could come before the question was over: the game sends, then notes that it waits, and about one race in a hundred stopped for good at the finish.
+  If no new picture comes for ten seconds, the log says where the CPUs are.
 - `racingjam.log` gets a `[PACE]` line every 1800 frames: time between frames, late ones, computing time, frames without a new picture.
 
 ## Fighting Wu-Shu 2nd!
