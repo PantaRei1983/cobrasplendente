@@ -97,7 +97,7 @@ SERVICE MODE (the machine's own settings: difficulty, coins, sound)
 WIDESCREEN
   On from the start: more of the scene at the sides, nothing stretched. Esc, Display, Widescreen turns it off. The title and select screens
   stay 4:3 in the middle. Where Racing Jam DX's time, map and dials go: Esc, Machine.
-  Esc, Display, Aspect ratio is the shape of the picture: the screen's, 16:9, 21:9 or 32:9.
+  Esc, Display, Aspect ratio is the shape of the picture: automatic (the screen's, or an ultrawide resolution's), 16:9, 21:9 or 32:9.
   Resolution (Esc, Display): a new one is applied when you leave the page. A window asks whether to use it or keep the one in use.
   An ultrawide resolution (21:9 such as 3440 x 1440, 32:9 such as 3840 x 1080) asks for exclusive full screen, which switches the monitor and fills it, or
   desktop full screen, which fills an ultrawide desktop and has bars above and below on another. A new exclusive mode has to be kept with Y (keyboard or

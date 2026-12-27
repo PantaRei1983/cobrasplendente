@@ -2,7 +2,7 @@
  *
  * An ultrawide resolution (21:9, 32:9) used to be only a render size: on a 16:9 monitor the picture stayed 16:9 unless the player also found the exclusive
  * mode and the right aspect ratio. Now the three go together (eng_scr_plan): where the screen has the resolution's shape -- exclusive full screen in that
- * very mode, or a desktop that is ultrawide itself -- the picture fills it; anywhere else it keeps its shape, whole, with bars above and below.
+ * very mode, or a desktop that is ultrawide itself -- the picture fills it; anywhere else it keeps its shape, whole, with bars above and below (eng_shape_now).
  * A new exclusive mode has to be kept within 15 s (eng_modeguard.h); if it is not, everything goes back to what it was, and nothing was saved.
  *
  * Header only. The one display file of a program includes it after eng_modeguard.h and eng_reslist.h (engine/eng_display.c, s23/src/eng/eng_display.c,
@@ -10,6 +10,7 @@
 #ifndef ENG_SCREENMODE_H
 #define ENG_SCREENMODE_H
 #include "eng_screenask_api.h"
+#include "eng_fullscreen.h"
 
 static SDL_Window *scr_win(void);
 static void scr_get(eng_scr_t *s);
@@ -29,18 +30,15 @@ int eng_scr_has_mode(int w, int h)                       /* does the monitor lis
 int eng_scr_ultrawide(int w, int h) { return scr_no_wide() ? 0 : eng_shape_for(w, h); }
 int eng_scr_fills(int w, int h, int mode)                /* does this resolution's shape fill the screen in that full-screen mode? */
 {
-    SDL_DisplayMode m;
+    int dw, dh;
     if (mode == 2 && eng_scr_has_mode(w, h)) return 1;
-    if (mode == 0 || h <= 0 || SDL_GetDesktopDisplayMode(scr_display(), &m) != 0 || m.h <= 0) return 0;
-    const double a = (double)w / h, b = (double)m.w / m.h;
-    return a > b * 0.97 && a < b * 1.03;
+    return mode != 0 && h > 0 && eng_fs_size(scr_win(), true, &dw, &dh) && !eng_shape_now(0, w, h, dw, dh);
 }
 static void eng_scr_plan(eng_scr_t *s, bool new_res)
 {
     const int k = eng_scr_ultrawide(s->w, s->h);
     if (new_res && s->h > 0 && s->w * 3 > s->h * 4 + 8 && !scr_no_wide()) s->wide = 1;      /* a wide resolution is what widescreen is for */
-    if (k && (new_res || s->shape == 0 || s->shape == k)) s->shape = eng_scr_fills(s->w, s->h, s->mode) ? 0 : k;
-    else if (!k && new_res && s->shape > 1) s->shape = 0;                                   /* an ordinary resolution takes the ultrawide shape away */
+    if (new_res && (k || s->shape > 1)) s->shape = 0;      /* by itself: it fills the screen, or keeps an ultrawide resolution's shape (eng_shape_now) */
 }
 void eng_scr_current(eng_scr_t *s) { scr_get(s); }
 void eng_scr_apply(int w, int h, int mode)
@@ -70,11 +68,5 @@ static bool eng_scr_back(void)
     fprintf(stderr, "[DISPLAY] not kept: back to %dx%d, window mode %d\n", scr_before.w, scr_before.h, scr_before.mode);
     scr_put(&scr_before, 0);
     return true;
-}
-/* at start-up: an exclusive ultrawide mode saved on another monitor cannot fill this one: its shape for now (not saved) */
-static inline void eng_scr_start(bool exclusive)
-{
-    eng_scr_t s; scr_get(&s);
-    if (s.wide && s.shape == 0 && exclusive && eng_scr_ultrawide(s.w, s.h) && !eng_scr_fills(s.w, s.h, s.mode)) { s.shape = eng_scr_ultrawide(s.w, s.h); scr_put(&s, 0); }
 }
 #endif

@@ -7,6 +7,7 @@
 #include "eng_display.h"
 #include "eng_cfg.h"
 #include "eng_modeguard.h"
+#include "eng_fullscreen.h"
 
 #define BASE_W 640
 #define BASE_H 480
@@ -40,7 +41,8 @@ const char *eng_disp_shape_name(int k) { return eng_shape_name[k & 3]; }
 static double shape_of(int k) { return eng_shape_of(k, g_eng_disp.res_w, g_eng_disp.res_h); }
 
 /* ---- the window's size ---------------------------------------------------- */
-int eng_disp_win_w(int k) { return !g_eng_disp.wide ? BASE_W * k : g_eng_disp.wide_shape > 1 ? ((int)(BASE_H * k * shape_of(g_eng_disp.wide_shape) + 0.5) + 1) & ~1 : ((BASE_H * k * 16 / 9) + 1) & ~1; }
+static int shape_now(int dw, int dh) { return eng_shape_now(g_eng_disp.wide_shape, g_eng_disp.res_w, g_eng_disp.res_h, dw, dh); }
+int eng_disp_win_w(int k) { const int sh = shape_now(0, 0); return !g_eng_disp.wide ? BASE_W * k : sh > 1 ? ((int)(BASE_H * k * shape_of(sh) + 0.5) + 1) & ~1 : ((BASE_H * k * 16 / 9) + 1) & ~1; }
 int eng_disp_win_h(int k) { return BASE_H * k; }
 
 static void out_size(int *w, int *h)             /* the window's drawable, in pixels */
@@ -66,7 +68,7 @@ void eng_disp_render_size(int *w, int *h)
     out_size(&dw, &dh);
     double ar = 4.0 / 3.0;
     if (g_eng_disp.wide && (double)dw / dh > ar) ar = (double)dw / dh;
-    if (g_eng_disp.wide && g_eng_disp.wide_shape) ar = shape_of(g_eng_disp.wide_shape);    /* that shape in any window, bars round it */
+    if (g_eng_disp.wide && shape_now(dw, dh)) ar = shape_of(shape_now(dw, dh));    /* that shape in any window, bars round it */
     int H = g_eng_disp.res_h;
     if (H <= 0) H = g_eng_disp.wide ? dh : (dh < dw * 3 / 4 ? dh : dw * 3 / 4);   /* native */
     if (H < 240) H = 240;
@@ -127,24 +129,25 @@ static void apply_window_(int from_menu)
             SDL_ShowCursor(SDL_DISABLE);
             return;
         }
-        SDL_SetWindowFullscreen(win, 0);
-        SDL_SetWindowDisplayMode(win, &got);
-        if (SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN) != 0) {
-            fprintf(stderr, "[DISPLAY] exclusive %dx%d failed (%s), using desktop fullscreen\n", got.w, got.h, SDL_GetError());
+        const bool in = eng_fs_exclusive(win, g_eng_disp.res_w, g_eng_disp.res_h, &got);
+        eng_mg_id(disp, &got, id); const bool known2 = kept && !strcmp(kept, id);
+        if (!in) {
+            fprintf(stderr, "[DISPLAY] exclusive %dx%d failed, using desktop fullscreen\n", got.w, got.h);
             g_eng_disp.winmode = 1;
-            SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+            eng_fs_desktop(win);
         } else {
-            fprintf(stderr, "[DISPLAY] exclusive fullscreen %dx%d @ %d Hz%s\n", got.w, got.h, got.refresh_rate, known ? "" : ": Y keeps it");
-            if (!known && from_menu != 2) eng_mg_ask(from_menu);
+            fprintf(stderr, "[DISPLAY] exclusive fullscreen %dx%d @ %d Hz%s\n", got.w, got.h, got.refresh_rate, known2 ? "" : ": Y keeps it");
+            if (!known2 && from_menu != 2) eng_mg_ask(from_menu);
         }
-    } else SDL_SetWindowFullscreen(win, g_eng_disp.winmode ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    } else if (g_eng_disp.winmode) eng_fs_desktop(win);
+    else eng_fs_window(win);
     SDL_ShowCursor(g_eng_disp.winmode ? SDL_DISABLE : SDL_ENABLE);
     if (!g_eng_disp.winmode) {                          /* back to the chosen window size, centred */
         const int ms = max_scale();
         const int k = g_eng_disp.scale < ms ? g_eng_disp.scale : ms;
         if (k != g_eng_disp.scale) fprintf(stderr, "[DISPLAY] %dx does not fit this display; using %dx\n", g_eng_disp.scale, k);
         int ww = eng_disp_win_w(k), wh = eng_disp_win_h(k); SDL_Rect b;
-        if (g_eng_disp.wide && g_eng_disp.wide_shape > 1 && SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win), &b) == 0 && ww > b.w) { wh = (int)((long)wh * b.w / ww); ww = b.w; }     /* an ultrawide window as wide as the screen */
+        if (g_eng_disp.wide && shape_now(0, 0) > 1 && SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win), &b) == 0 && ww > b.w) { wh = (int)((long)wh * b.w / ww); ww = b.w; }     /* an ultrawide window as wide as the screen */
         SDL_SetWindowSize(win, ww, wh);
         { const int dp = SDL_GetWindowDisplayIndex(win) > 0 ? SDL_GetWindowDisplayIndex(win) : 0;   /* centred on the monitor it is on */
           SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED_DISPLAY(dp), SDL_WINDOWPOS_CENTERED_DISPLAY(dp)); }
@@ -166,8 +169,9 @@ static void scr_get(eng_scr_t *s) { const eng_display_t *d = &g_eng_disp; s->w =
 static void scr_put(const eng_scr_t *s, int ask)
 {
     eng_display_t *d = &g_eng_disp;
-    const bool re = s->mode != d->winmode || (s->mode == 2 && (s->w != d->res_w || s->h != d->res_h)) || (!s->mode && (s->wide != d->wide || s->shape != d->wide_shape || (s->shape > 1 && s->w * d->res_h != s->h * d->res_w)));
+    const int before = eng_disp_win_w(1); bool re = s->mode != d->winmode || (s->mode == 2 && (s->w != d->res_w || s->h != d->res_h));
     d->res_w = s->w; d->res_h = s->h; d->winmode = s->mode; d->wide = s->wide; d->wide_shape = s->shape;
+    if (!s->mode && eng_disp_win_w(1) != before) re = true;      /* a window takes the shape */
     if (re) apply_window_(ask ? 1 : 2);
 }
 static void scr_save(void)
@@ -223,7 +227,7 @@ void eng_disp_load(const char *cfg_path, int scale, bool fullscreen)
     const char *s = eng_cfg_get("scaling");
     for (int i = 0; s && i < 3; i++) if (!strcmp(s, scaling_cfg[i])) d->scaling = i;
     d->hud_edges = eng_cfg_int("wide_hud", 1) != 0;
-    { const char *wa = eng_cfg_get("wide_aspect"); d->wide_shape = wa ? eng_shape_parse(wa) : eng_shape_for(d->res_w, d->res_h); }      /* (none yet: an older version's settings) */
+    { const char *wa = eng_cfg_get("wide_aspect"); d->wide_shape = eng_shape_parse(wa); }
     d->gun_border = eng_cfg_int("gun_border", 0);
     if (d->gun_border < 0 || d->gun_border > 6) d->gun_border = 0;
     d->crosshair = eng_cfg_int("crosshair", 1) != 0;
@@ -255,7 +259,7 @@ void eng_disp_load(const char *cfg_path, int scale, bool fullscreen)
 void eng_disp_attach(SDL_Window *w)
 {
     win = w;
-    if (g_eng_disp.winmode == 2) { apply_window_(0); eng_scr_start(true); }       /* exclusive: set the mode */
+    if (g_eng_disp.winmode == 2) { apply_window_(0); }       /* exclusive: set the mode */
     else if (!g_eng_disp.winmode && g_eng_disp.scale > max_scale()) apply_window();   /* too big for this display: shrink */
     if (g_eng_disp.winmode) SDL_ShowCursor(SDL_DISABLE);
     if (volume_hook) volume_hook(g_eng_disp.volume);

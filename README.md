@@ -140,6 +140,7 @@ The map, the cars' marks on it and the rev counter's needle are drawn by the gra
 
 A new resolution is only noted while it is being chosen; leaving the Display page asks about it (`engine/eng_screenask.h`). Resolution, window mode and shape change, are
 saved and go back together (`engine/eng_screenmode.h`): an ultrawide resolution offers exclusive full screen, if the monitor lists that mode, and desktop full screen.
+Switches between full-screen modes go by way of a window and are checked against the monitor (`engine/eng_fullscreen.h`: what SDL 2 gets wrong there).
 
 The game asks the graphics chip for half the screen's width (register 0x90) when it starts. It must read 256.0: with 0 it never sets a viewport, and the
 windows' sizes have to be guessed, the scene is 400 lines high instead of 384 and the mirror does not mirror.
