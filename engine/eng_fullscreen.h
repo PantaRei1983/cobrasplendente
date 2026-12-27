@@ -10,6 +10,9 @@
  * And the mode does not always stay: on a real PC (RTX 2080, 621.24, custom modes, a 3840x2160 desktop) something puts the desktop's mode back a moment after a
  * switch from one full screen to another, and the picture then looks just like the borderless mode. After a second minimised the mode stays (as it did with
  * alt+tab by hand; a fifth of a second was not enough). So the mode is watched for a while (eng_fs_stays, eng_fs_watch), and if it goes, that is what is done.
+ * In front: a program that did not have the foreground when its window appeared (its launcher gone, a click elsewhere while it loaded) may be refused it by
+ * Windows; it is then full screen UNDER the browser and the taskbar until it is clicked. So for the first seconds after the start, and after every switch,
+ * that is looked at too and the window brought forward (eng_fs_front), unless the player has gone elsewhere since it was in front.
  *
  * Header only, for the one display file of a program (engine/eng_display.c, s23/src/eng/eng_display.c, raverace/src/rr_host.c). */
 #ifndef ENG_FULLSCREEN_H
@@ -46,6 +49,44 @@ static void eng_fs_listen(SDL_Window *win)
 }
 #endif
 static SDL_DisplayMode eng_fs_mode; static Uint64 eng_fs_until, eng_fs_next; static bool eng_fs_goes;      /* what is watched, until when; on this PC a mode does not stay by itself */
+static Uint64 eng_fs_front_until = 1, eng_fs_front_next, eng_fs_front_seen; static int eng_fs_front_tries;      /* until when it is seen to (1: not started yet); in front last at */
+#ifdef _WIN32
+static bool eng_fs_is_front(SDL_Window *win) { return GetForegroundWindow() == eng_fs_hwnd(win); }
+static bool eng_fs_forward(SDL_Window *win)              /* in front of the other programs' windows, with the keyboard */
+{
+    INPUT in; memset(&in, 0, sizeof in); in.type = INPUT_MOUSE;                      /* a mouse that does not move: Windows lets the program the last input came from come forward */
+    SendInput(1, &in, sizeof in);
+    SetForegroundWindow(eng_fs_hwnd(win));
+    for (int i = 0; i < 5 && !eng_fs_is_front(win); i++) { SDL_PumpEvents(); SDL_Delay(10); }
+    if (eng_fs_is_front(win)) return true;
+    const char *old = SDL_GetHint(SDL_HINT_FORCE_RAISEWINDOW); char was[8]; snprintf(was, sizeof was, "%s", old ? old : "0");      /* SDL's way, by the other window's input */
+    SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1"); SDL_RaiseWindow(win); SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, was);
+    for (int i = 0; i < 5 && !eng_fs_is_front(win); i++) { SDL_PumpEvents(); SDL_Delay(10); }
+    return eng_fs_is_front(win);
+}
+static DWORD eng_fs_last_input(void) { LASTINPUTINFO l = { sizeof l, 0 }; return GetLastInputInfo(&l) ? l.dwTime : 0; }
+#endif
+static void eng_fs_front_start(void) { eng_fs_front_until = SDL_GetTicks64() + 5000; eng_fs_front_next = eng_fs_front_seen = 0; eng_fs_front_tries = 0; }
+static void eng_fs_front(SDL_Window *win)                /* every window frame */
+{
+    if (eng_fs_front_until == 1) eng_fs_front_start();
+    const Uint64 now = SDL_GetTicks64();
+    if (!eng_fs_front_until || now < eng_fs_front_next) return;
+    eng_fs_front_next = now + 100;
+    if (now > eng_fs_front_until || !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)) { eng_fs_front_until = 0; return; }
+#ifdef _WIN32
+    static DWORD input;                                  /* the last one while it was in front */
+    const char *one = getenv("N22_ONE_PC");              /* several copies side by side: not one against the other */
+    if (!eng_fs_hwnd(win) || (one && *one)) { eng_fs_front_until = 0; return; }
+    if (eng_fs_is_front(win)) { eng_fs_front_seen = now; input = eng_fs_last_input(); return; }
+    if ((eng_fs_front_seen && eng_fs_last_input() != input) || eng_fs_front_tries >= 5) { eng_fs_front_until = 0; return; }      /* the player went elsewhere */
+    char c[64] = "nothing"; const HWND o = GetForegroundWindow(); if (o) GetClassNameA(o, c, sizeof c);
+    if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(win);
+    const bool ok = eng_fs_forward(win);
+    eng_fs_front_tries++; eng_fs_front_next = now + 400;
+    fprintf(stderr, "[DISPLAY] the game was not in front (%s was): %s\n", c, ok ? "brought forward" : "not let forward");
+#endif
+}
 /* the size of the monitor's mode now, or (desktop) the one it has without us */
 static bool eng_fs_size(SDL_Window *w, bool desktop, int *ww, int *wh)
 {
@@ -127,10 +168,10 @@ static bool eng_fs_hold(SDL_Window *win, const SDL_DisplayMode *m)              
         eng_fs_goes = true; ok = false;
         for (int ms = 1000; ms <= 2000 && !ok; ms += 1000) {
             SDL_MinimizeWindow(win); eng_fs_wait(ms);
-            const char *old = SDL_GetHint(SDL_HINT_FORCE_RAISEWINDOW); char was[8]; snprintf(was, sizeof was, "%s", old ? old : "0");
-            SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
-            SDL_RestoreWindow(win); SDL_RaiseWindow(win);
-            SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, was);
+            SDL_RestoreWindow(win);
+#ifdef _WIN32
+            eng_fs_forward(win);
+#endif
             ok = eng_fs_there(win, m); eng_fs_cover(win);
             ok = ok && eng_fs_stays(win, m, 600);
             fprintf(stderr, "[DISPLAY] %dx%d after %d ms minimised: %s\n", m->w, m->h, ms, ok ? "it stays" : "it does not stay");
@@ -139,8 +180,9 @@ static bool eng_fs_hold(SDL_Window *win, const SDL_DisplayMode *m)              
     eng_fs_mode = *m; eng_fs_until = ok ? SDL_GetTicks64() + 5000 : 0;
     return ok;
 }
-static void eng_fs_watch(SDL_Window *win)                /* every window frame: for the first seconds, is it still there? */
+static void eng_fs_watch(SDL_Window *win)                /* every window frame: for the first seconds, is it still there, and in front? */
 {
+    eng_fs_front(win);
     int w, h; const Uint64 now = SDL_GetTicks64();
     if (!eng_fs_until || now < eng_fs_next) return;
     eng_fs_next = now + 200;
@@ -169,6 +211,7 @@ static bool eng_fs_exclusive(SDL_Window *win, int w, int h, SDL_DisplayMode *got
 #ifdef _WIN32
                 eng_fs_hold(win, got);
 #endif
+                eng_fs_front_start(); eng_fs_front(win);
                 return true;
             }
         }

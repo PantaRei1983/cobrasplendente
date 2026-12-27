@@ -40,6 +40,7 @@ enum { PANEL = 360, W = PANEL + 800, H = 600 }; /* the layout, in its own units:
 static float ui = 1, ox, oy;                   /* window pixels a unit, and where its corner is: the layout fits any window, in the middle */
 static int win_w, win_h; static bool still, drawing;    /* the window; still: drawn while it is being resized, nothing can be pressed */
 static SDL_Window *window;
+static bool played;                      /* a game was started: it gets the foreground */
 static bool ask_tidy, tidy_failed; static double tidy_mb;
 
 static const struct nk_color c_bg = { 18, 20, 28, 255 }, c_card = { 30, 34, 46, 255 }, c_line = { 52, 58, 78, 255 }, c_text = { 232, 235, 243, 255 }, c_dim = { 150, 158, 180, 255 },
@@ -274,7 +275,7 @@ static bool frame(void)                        /* false: the window closes */
         else if (!files) text(40, 478, 720, f_small, c_dim, 0, "Both files are needed. They are only read, never changed.");
         if (work.running) { if (button(40, 526, 220, 48, "Stop", false, true)) work.stop = true; }
         else if (built) {
-            if (button(40, 526, 300, 48, "Play", true, idle) && work_play()) stay = false;
+            if (button(40, 526, 300, 48, "Play", true, idle) && work_play()) { stay = false; played = true; }
             if (button(356, 526, 170, 48, "Build again", false, idle && files)) work_start();
         } else if (button(40, 526, 300, 48, is_present[work.game] ? "Update the game" : "Build the game", true, idle && files)) work_start();
         if (ask_tidy) {
@@ -414,6 +415,7 @@ int main(int argc, char **argv)
     while (update.state == U_REPLACING) SDL_Delay(20);                        /* never half of the files */
     window_save();
     SDL_DelEventWatch(resizing, NULL);
+    if (played) sys_hand_over();
     nk_sdl_shutdown();
     SDL_Quit();
     return 0;

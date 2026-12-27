@@ -49,6 +49,7 @@ bool sha_is(const char *path, const char *want);                             /* 
 bool sys_download(const char *url, const char *to, volatile float *part, char *detail, int dn, volatile bool *stop, char *why, int wn);
 int sys_run(const char *cmd, const char *dir, const char *log);        /* waits; the exit code, -1 = did not start */
 bool sys_spawn(const char *exe);
+void sys_hand_over(void);               /* waits for the window of what was started, and puts it in front */
 bool sys_open_dialog(const char *title, const char *filter, char *path, int n);
 bool sys_mkdir(const char *path);
 bool sys_exists(const char *path);

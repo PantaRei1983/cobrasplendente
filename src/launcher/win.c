@@ -6,6 +6,7 @@
 #include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <SDL2/SDL.h>
 #include "work.h"
 
 static wchar_t *wide(const char *s) { static __thread wchar_t b[4][4096]; static __thread int k; k = (k + 1) & 3; b[k][0] = 0; MultiByteToWideChar(CP_UTF8, 0, s, -1, b[k], 4096); return b[k]; }
@@ -62,13 +63,38 @@ int sys_run(const char *cmd, const char *dir, const char *log)
     return (int)code;
 }
 
+static HANDLE game_is; static DWORD game_id;             /* what was started last (sys_hand_over) */
 bool sys_spawn(const char *exe)
 {
     STARTUPINFOW si = { .cb = sizeof si };
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(wide(exe), NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return false;
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    if (game_is) CloseHandle(game_is);
+    game_is = pi.hProcess; game_id = pi.dwProcessId;
     return true;
+}
+
+/* the game just started gets the foreground from the launcher, which has it: gone before the game's window is there, it would leave it to the next window
+ * (a browser), and Windows may refuse it to the game after that */
+static BOOL CALLBACK its_window(HWND h, LPARAM to)
+{
+    DWORD id = 0; RECT r;
+    GetWindowThreadProcessId(h, &id);
+    if (id != game_id || !IsWindowVisible(h) || GetWindow(h, GW_OWNER) || !GetClientRect(h, &r) || !r.right) return TRUE;
+    *(HWND *)to = h; return FALSE;
+}
+void sys_hand_over(void)
+{
+    if (!game_is) return;
+    AllowSetForegroundWindow(game_id);
+    HWND h = NULL;
+    for (int t = 0; t < 750 && !h && WaitForSingleObject(game_is, 20) == WAIT_TIMEOUT && !SDL_HasEvent(SDL_QUIT); t++) { SDL_PumpEvents(); EnumWindows(its_window, (LPARAM)&h); }
+    if (h) {
+        AllowSetForegroundWindow(game_id); SetForegroundWindow(h);
+        for (int t = 0; t < 25 && GetForegroundWindow() != h; t++) { SDL_PumpEvents(); Sleep(20); }
+    }
+    CloseHandle(game_is); game_is = NULL;
 }
 
 bool sys_open_dialog(const char *title, const char *filter, char *path, int n)
