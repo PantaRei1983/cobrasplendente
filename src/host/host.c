@@ -444,7 +444,7 @@ int main(int argc, char **argv)
         if (eng_vsync_show(&vs)) present();
         if (!booting) { eng_vsync_after_frame(&vs, win); low_lag_wait(); pace(work, gfx_frames != pictures); } else eng_vsync_resync(&vs);
         { static uint32_t seen, at; static bool told;    /* no new picture for ten seconds: what the CPUs are doing, for a report */
-          if (gfx_frames != seen) { seen = gfx_frames; at = board_frames; told = false; }
+          if (gfx_frames != seen || booting) { seen = gfx_frames; at = board_frames; told = false; }
           else if (board_frames - at > 600 && !told) { told = true; fprintf(stderr, "[HOST] no new picture for ten seconds, machine frame %u\n", board_frames); ppc_dump(&cpu_main); ppc_dump(&cpu_sub); ppc_dump(&cpu_gfx); } }
         if (board_frames % 1800 == 0) board_nvram(nv_file, true);
     }
