@@ -14,7 +14,7 @@ translates the game's three programs to C, compiles them and leaves an executabl
 Actual version is v0.30b (public beta, for Windows only at moment)
 
 <p align="center">  
-  <img width="100%" alt="Cobra Splendente launcher Win v0.20b" src="logo/launcher.jpg" />
+  <img width="100%" alt="Cobra Splendente launcher Win v0.30b" src="logo/launcher.jpg" />
 </p>
 
 ## New in v0.30b
