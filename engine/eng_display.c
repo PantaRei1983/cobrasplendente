@@ -186,6 +186,7 @@ static void scr_save(void)
 /* every window frame: a new exclusive mode is kept or given up (eng_modeguard.h). The line to show while it waits, else NULL */
 const char *eng_disp_guard(void)
 {
+    if (win) eng_fs_watch(win);
     const int st = eng_mg_poll();
     if (st == ENG_MG_KEEP) {
         SDL_DisplayMode m; char id[ENG_MG_IDLEN];

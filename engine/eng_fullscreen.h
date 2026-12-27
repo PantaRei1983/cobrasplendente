@@ -7,10 +7,9 @@
  *   - it takes the mode at the last WM_DISPLAYCHANGE for the desktop's, so one that comes late makes the exclusive mode "the desktop", and it does not go back.
  * By hand it worked by way of a window. So that is what is done here: back to a window, the desktop's own mode restored if SDL left it, time for Windows'
  * messages, SDL made to read its list again, then the new mode; the monitor is asked whether it is there (if not, again), and the window laid over it.
- * And Windows having the mode is not the monitor having it: the graphics card may go on sending the desktop's own signal and scale the picture into it, which
- * looks just like the borderless mode (RTX 2080, 621.24, custom modes on a 3840x2160 monitor; it went only once the window had been minimised by hand). So the
- * signal itself is looked at (eng_fs_signal). If it is not the mode's, Windows is asked for the mode without scaling; if that does nothing, the window is
- * minimised for a second and brought back. If nothing helps, the card is set to scale everything, and that is that for this run.
+ * And the mode does not always stay: on a real PC (RTX 2080, 621.24, custom modes, a 3840x2160 desktop) something puts the desktop's mode back a moment after a
+ * switch from one full screen to another, and the picture then looks just like the borderless mode. After a second minimised the mode stays (as it did with
+ * alt+tab by hand; a fifth of a second was not enough). So the mode is watched for a while (eng_fs_stays, eng_fs_watch), and if it goes, that is what is done.
  *
  * Header only, for the one display file of a program (engine/eng_display.c, s23/src/eng/eng_display.c, raverace/src/rr_host.c). */
 #ifndef ENG_FULLSCREEN_H
@@ -46,6 +45,7 @@ static void eng_fs_listen(SDL_Window *win)
     if (h && h != done) { done = h; eng_fs_proc = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)eng_fs_hear); }
 }
 #endif
+static SDL_DisplayMode eng_fs_mode; static Uint64 eng_fs_until, eng_fs_next; static bool eng_fs_goes;      /* what is watched, until when; on this PC a mode does not stay by itself */
 /* the size of the monitor's mode now, or (desktop) the one it has without us */
 static bool eng_fs_size(SDL_Window *w, bool desktop, int *ww, int *wh)
 {
@@ -78,6 +78,7 @@ static void eng_fs_own_mode(SDL_Window *w)               /* the monitor in the d
 }
 static void eng_fs_window(SDL_Window *w)                 /* out of full screen, the monitor in the desktop's own mode */
 {
+    eng_fs_until = 0;                                    /* the mode before is no longer to be kept */
     if (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN_DESKTOP) { SDL_SetWindowFullscreen(w, 0); eng_fs_wait(150); }      /* (either kind has a bit of it) */
     eng_fs_own_mode(w);
 }
@@ -107,60 +108,48 @@ static bool eng_fs_there(SDL_Window *win, const SDL_DisplayMode *m)             
     fprintf(stderr, "[DISPLAY] exclusive %dx%d asked, the monitor is at %dx%d\n", m->w, m->h, w, h);
     return false;
 }
-#ifdef _WIN32
-/* the signal that goes to the window's monitor. plain: ask for it as large as the picture, without scaling */
-static bool eng_fs_signal(SDL_Window *win, int *w, int *h, bool plain)
+/* does the mode stay, for this long, with pictures shown? */
+static bool eng_fs_stays(SDL_Window *win, const SDL_DisplayMode *m, int ms)
 {
-    UINT32 np = 0, nm = 0; bool ok = false; DEVMODEW d; WCHAR dev[CCHDEVICENAME];
-    if (!eng_fs_ask(win, ENUM_CURRENT_SETTINGS, &d, dev) || GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != ERROR_SUCCESS || !np || !nm) return false;
-    DISPLAYCONFIG_PATH_INFO *p = calloc(np, sizeof *p); DISPLAYCONFIG_MODE_INFO *m = calloc(nm, sizeof *m);
-    if (p && m && QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, p, &nm, m, NULL) == ERROR_SUCCESS)
-        for (UINT32 i = 0; i < np && !ok; i++) {
-            DISPLAYCONFIG_SOURCE_DEVICE_NAME n; memset(&n, 0, sizeof n);
-            n.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME; n.header.size = sizeof n; n.header.adapterId = p[i].sourceInfo.adapterId; n.header.id = p[i].sourceInfo.id;
-            if (DisplayConfigGetDeviceInfo(&n.header) != ERROR_SUCCESS || lstrcmpiW(n.viewGdiDeviceName, dev)) continue;
-            const UINT32 k = p[i].targetInfo.modeInfoIdx;
-            if (k >= nm || m[k].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_TARGET) break;
-            *w = (int)m[k].targetMode.targetVideoSignalInfo.activeSize.cx; *h = (int)m[k].targetMode.targetVideoSignalInfo.activeSize.cy; ok = true;
-            fprintf(stderr, "[DISPLAY] picture %lux%lu, signal %dx%d, scaling %d\n", d.dmPelsWidth, d.dmPelsHeight, *w, *h, (int)p[i].targetInfo.scaling);
-            if (!plain) break;
-            p[i].targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;               /* the signal: for Windows to find, for an unscaled picture */
-            p[i].targetInfo.scaling = DISPLAYCONFIG_SCALING_IDENTITY;
-            LONG r = SetDisplayConfig(np, p, nm, m, SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG);
-            if (r != ERROR_SUCCESS) { const LONG r2 = SetDisplayConfig(np, p, nm, m, SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES); fprintf(stderr, "[DISPLAY] unscaled: %ld, then %ld\n", r, r2); r = r2; }
-            ok = r == ERROR_SUCCESS;
+    int w = 0, h = 0;
+    for (const Uint64 end = SDL_GetTicks64() + (Uint64)ms; SDL_GetTicks64() < end; ) {
+        if (SDL_GL_GetCurrentWindow() == win) SDL_GL_SwapWindow(win);
+        eng_fs_wait(50);
+        if (eng_fs_size(win, false, &w, &h) && (w != m->w || h != m->h)) { fprintf(stderr, "[DISPLAY] %dx%d did not stay: the monitor is back at %dx%d\n", m->w, m->h, w, h); return false; }
+    }
+    return true;
+}
+static bool eng_fs_hold(SDL_Window *win, const SDL_DisplayMode *m)               /* see to it that it does. False: nothing helped */
+{
+    int dw = 0, dh = 0; bool ok = true;
+    if (eng_fs_size(win, true, &dw, &dh) && dw == m->w && dh == m->h) return true;                         /* the desktop's own size */
+    if (eng_fs_goes || !(ok = eng_fs_stays(win, m, 600))) {
+        eng_fs_goes = true; ok = false;
+        for (int ms = 1000; ms <= 2000 && !ok; ms += 1000) {
+            SDL_MinimizeWindow(win); eng_fs_wait(ms);
+            const char *old = SDL_GetHint(SDL_HINT_FORCE_RAISEWINDOW); char was[8]; snprintf(was, sizeof was, "%s", old ? old : "0");
+            SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+            SDL_RestoreWindow(win); SDL_RaiseWindow(win);
+            SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, was);
+            ok = eng_fs_there(win, m); eng_fs_cover(win);
+            ok = ok && eng_fs_stays(win, m, 600);
+            fprintf(stderr, "[DISPLAY] %dx%d after %d ms minimised: %s\n", m->w, m->h, ms, ok ? "it stays" : "it does not stay");
         }
-    free(p); free(m);
+    }
+    eng_fs_mode = *m; eng_fs_until = ok ? SDL_GetTicks64() + 5000 : 0;
     return ok;
 }
-static bool eng_fs_reaches(SDL_Window *win, const SDL_DisplayMode *m, int tries)  /* does the signal get to the mode? (not to be known: yes) */
+static void eng_fs_watch(SDL_Window *win)                /* every window frame: for the first seconds, is it still there? */
 {
-    int w, h;
-    for (int t = 0; t < tries; t++) { if (t) eng_fs_wait(200); if (!eng_fs_signal(win, &w, &h, false) || (w == m->w && h == m->h)) return true; }
-    return false;
+    int w, h; const Uint64 now = SDL_GetTicks64();
+    if (!eng_fs_until || now < eng_fs_next) return;
+    eng_fs_next = now + 200;
+    const Uint32 f = SDL_GetWindowFlags(win);
+    if (now > eng_fs_until || (f & SDL_WINDOW_FULLSCREEN_DESKTOP) != SDL_WINDOW_FULLSCREEN) { eng_fs_until = 0; return; }
+    if ((f & SDL_WINDOW_MINIMIZED) || !(f & SDL_WINDOW_INPUT_FOCUS) || !eng_fs_size(win, false, &w, &h) || (w == eng_fs_mode.w && h == eng_fs_mode.h)) return;
+    fprintf(stderr, "[DISPLAY] %dx%d is gone: the monitor is back at %dx%d\n", eng_fs_mode.w, eng_fs_mode.h, w, h);
+    eng_fs_goes = true; const SDL_DisplayMode m = eng_fs_mode; eng_fs_hold(win, &m); eng_fs_until = 0;     /* (once) */
 }
-static void eng_fs_send(SDL_Window *win, const SDL_DisplayMode *m)               /* Windows has the mode: see that the monitor gets it */
-{
-    static bool scaled; int w, h;
-    if (!eng_fs_hwnd(win) || scaled) return;
-    if (SDL_GL_GetCurrentWindow() == win) for (int i = 0; i < 3; i++) SDL_GL_SwapWindow(win);
-    if (eng_fs_reaches(win, m, 3)) return;
-    if (eng_fs_signal(win, &w, &h, true) && (eng_fs_wait(300), eng_fs_there(win, m)) && eng_fs_reaches(win, m, 4)) { fprintf(stderr, "[DISPLAY] the monitor has it, unscaled\n"); eng_fs_cover(win); return; }
-    for (int ms = 1000; ms <= 2000; ms += 1000) {        /* as by hand: long enough for the desktop to be there */
-        SDL_MinimizeWindow(win); eng_fs_wait(ms);
-        const char *old = SDL_GetHint(SDL_HINT_FORCE_RAISEWINDOW); char was[8]; snprintf(was, sizeof was, "%s", old ? old : "0");
-        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
-        SDL_RestoreWindow(win); SDL_RaiseWindow(win);
-        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, was);
-        eng_fs_there(win, m); eng_fs_cover(win);
-        if (eng_fs_reaches(win, m, 4)) { fprintf(stderr, "[DISPLAY] the monitor has it, after %d ms minimised\n", ms); return; }
-    }
-    scaled = true;
-    fprintf(stderr, "[DISPLAY] the monitor keeps its own signal: the graphics card scales the picture\n");
-}
-#else
-static void eng_fs_send(SDL_Window *win, const SDL_DisplayMode *m) { (void)win; (void)m; }
-#endif
 /* the monitor's mode nearest to w x h (h 0: the desktop's), exclusively. False: not to be had, the window is no longer full screen */
 static bool eng_fs_exclusive(SDL_Window *win, int w, int h, SDL_DisplayMode *got)
 {
@@ -176,7 +165,12 @@ static bool eng_fs_exclusive(SDL_Window *win, int w, int h, SDL_DisplayMode *got
 #endif
         if (SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN) != 0) fprintf(stderr, "[DISPLAY] exclusive %dx%d refused: %s\n", got->w, got->h, SDL_GetError());
         else {
-            if (eng_fs_there(win, got)) { eng_fs_cover(win); eng_fs_send(win, got); return true; }
+            if (eng_fs_there(win, got)) { eng_fs_cover(win);
+#ifdef _WIN32
+                eng_fs_hold(win, got);
+#endif
+                return true;
+            }
         }
         eng_fs_wait(200);
     }
