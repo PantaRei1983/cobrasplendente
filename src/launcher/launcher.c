@@ -44,7 +44,7 @@ static bool played;                      /* a game was started: it gets the fore
 static bool ask_tidy, tidy_failed; static double tidy_mb;
 
 static const struct nk_color c_bg = { 18, 20, 28, 255 }, c_card = { 30, 34, 46, 255 }, c_line = { 52, 58, 78, 255 }, c_text = { 232, 235, 243, 255 }, c_dim = { 150, 158, 180, 255 },
-                             c_red = { 226, 52, 44, 255 }, c_hot = { 244, 84, 60, 255 }, c_ok = { 88, 200, 120, 255 }, c_bad = { 255, 150, 110, 255 };
+                             c_red = { 226, 52, 44, 255 }, c_hot = { 244, 84, 60, 255 }, c_ok = { 88, 200, 120, 255 }, c_bad = { 255, 150, 110, 255 }, c_cobra = { 62, 182, 214, 255 };      /* the light around the logo's cobra */
 
 static void fonts(void)
 {
@@ -240,7 +240,7 @@ static bool frame(void)                        /* false: the window closes */
         ox = corner; oy = (win_h - H * ui) / 2;
         nk_fill_rect(cv, nk_rect(0, 0, ox + PANEL * ui, (float)win_h), 0, c_panel);
         if (have_logo) nk_draw_image(cv, R(0, (H - TALL) / 2 - 26, PANEL, TALL), &logo, nk_rgb(255, 255, 255));
-        nk_fill_rect(cv, nk_rect(0, 0, (float)win_w, 6 * ui), 0, c_red);
+        nk_fill_rect(cv, nk_rect(0, 0, (float)win_w, 6 * ui), 0, c_cobra);
         text(12, 482, 336, f_small, c_dim, 1, "v" VERSION);
         char up[80];
         snprintf(up, sizeof up, update.state == U_CHECKING ? "Looking for updates..." : update.state == U_NEWEST ? "This is the newest version" : update.state == U_FOUND ? "Update to %s" : "Check for updates", update.version);
@@ -357,7 +357,7 @@ int main(int argc, char **argv)
     SDL_Window *w = NULL; SDL_GLContext g = NULL;
     for (int k = 0; k < 2 && !g; k++) {        /* without smooth edges if the card has none */
         if (k) { SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0); }
-        w = SDL_CreateWindow("CobraSplendente", normal.x, normal.y, normal.w, normal.h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | state);
+        w = SDL_CreateWindow("CobraSplendente v" VERSION, normal.x, normal.y, normal.w, normal.h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | state);
         if (!w) continue;
 #ifdef _WIN32
         { extern SDL_GLContext eng_gl_create_win(SDL_Window **, const char **); const char *miss = NULL; g = eng_gl_create_win(&w, &miss); }

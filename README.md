@@ -11,11 +11,23 @@ Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, 
 The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
-Actual version is v0.21b (public beta, for Windows only at moment)
+Actual version is v0.30b (public beta, for Windows only at moment)
 
 <p align="center">  
   <img width="100%" alt="Cobra Splendente launcher Win v0.20b" src="logo/launcher.jpg" />
 </p>
+
+## New in v0.30b
+
+- **Ultrawide**: Display, "Aspect ratio" has 21:9 and 32:9, and an ultrawide resolution (3440x1440, 3840x1080, the custom ones of the graphics card's
+  driver too) fills the screen, in exclusive and desktop full screen. A new resolution is only noted while it is being chosen: leaving the page asks whether
+  to use it.
+- **Exclusive full screen** is there at the first try and stays, from any resolution to any other. The game starts in front of the other windows.
+- **Racing Jam DX, gamepad vibration** with what the arcade's steering motor does: a light hum in the bends, a jolt against a wall or another car. Esc, Controls,
+  "Gamepad vibration": OFF to 200%.
+- **Racing Jam DX, the race in widescreen**: the course map, the cars' marks and the rev counter's needle are in shape and in their place.
+- **Racing Jam DX**: now and then (about one race in a hundred) the game stopped for good at the finish. It does not any more.
+- **The launcher** says by itself when a game is to be built again with the "Update the game" button, and shows its version in the title.
 
 ## New in v0.21b
 
