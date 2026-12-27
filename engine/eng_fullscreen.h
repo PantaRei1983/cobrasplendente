@@ -7,9 +7,10 @@
  *   - it takes the mode at the last WM_DISPLAYCHANGE for the desktop's, so one that comes late makes the exclusive mode "the desktop", and it does not go back.
  * By hand it worked by way of a window. So that is what is done here: back to a window, the desktop's own mode restored if SDL left it, time for Windows'
  * messages, SDL made to read its list again, then the new mode; the monitor is asked whether it is there (if not, again), and the window laid over it.
- * That was still not enough on a real PC (RTX 2080, 621.24): Windows had the mode, but the screen went exclusive only once the window had been minimised and
- * brought back. SDL changes the window's style without activating it again; coming back it is activated as the full-screen window it is by then. So the window
- * is minimised and brought back here too (eng_fs_back_in).
+ * And Windows having the mode is not the monitor having it: the graphics card may go on sending the desktop's own signal and scale the picture into it, which
+ * looks just like the borderless mode (RTX 2080, 621.24, custom modes on a 3840x2160 monitor; it went only once the window had been minimised by hand). So the
+ * signal itself is looked at (eng_fs_signal). If it is not the mode's, Windows is asked for the mode without scaling; if that does nothing, the window is
+ * minimised for a second and brought back. If nothing helps, the card is set to scale everything, and that is that for this run.
  *
  * Header only, for the one display file of a program (engine/eng_display.c, s23/src/eng/eng_display.c, raverace/src/rr_host.c). */
 #ifndef ENG_FULLSCREEN_H
@@ -36,6 +37,14 @@ static bool eng_fs_ask(SDL_Window *w, DWORD what, DEVMODEW *m, WCHAR *dev)      
     if (dev) memcpy(dev, mi.szDevice, sizeof mi.szDevice);
     return EnumDisplaySettingsW(mi.szDevice, what, m) && m->dmPelsHeight > 0;
 }
+/* SDL takes the mode at a late WM_DISPLAYCHANGE for the desktop's and then does not give the monitor back: it does not hear of any while the mode is ours */
+static WNDPROC eng_fs_proc; static bool eng_fs_ours;
+static LRESULT CALLBACK eng_fs_hear(HWND h, UINT m, WPARAM w, LPARAM l) { return m == WM_DISPLAYCHANGE && eng_fs_ours ? 0 : CallWindowProcW(eng_fs_proc, h, m, w, l); }
+static void eng_fs_listen(SDL_Window *win)
+{
+    static HWND done; const HWND h = eng_fs_hwnd(win);
+    if (h && h != done) { done = h; eng_fs_proc = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)eng_fs_hear); }
+}
 #endif
 /* the size of the monitor's mode now, or (desktop) the one it has without us */
 static bool eng_fs_size(SDL_Window *w, bool desktop, int *ww, int *wh)
@@ -52,6 +61,7 @@ static void eng_fs_wait(int ms) { for (const Uint64 end = SDL_GetTicks64() + (Ui
 static void eng_fs_own_mode(SDL_Window *w)               /* the monitor in the desktop's own mode, and SDL's list read again */
 {
 #ifdef _WIN32
+    eng_fs_ours = false;
     DEVMODEW is, own; WCHAR dev[CCHDEVICENAME];
     if (eng_fs_ask(w, ENUM_CURRENT_SETTINGS, &is, dev) && eng_fs_ask(w, ENUM_REGISTRY_SETTINGS, &own, NULL) &&
         (is.dmPelsWidth != own.dmPelsWidth || is.dmPelsHeight != own.dmPelsHeight || is.dmDisplayFrequency != own.dmDisplayFrequency)) {
@@ -98,38 +108,58 @@ static bool eng_fs_there(SDL_Window *win, const SDL_DisplayMode *m)             
     return false;
 }
 #ifdef _WIN32
-static void eng_fs_tell(SDL_Window *win, const char *when)                       /* for a report: the window, and the signal that goes to each monitor */
+/* the signal that goes to the window's monitor. plain: ask for it as large as the picture, without scaling */
+static bool eng_fs_signal(SDL_Window *win, int *w, int *h, bool plain)
 {
-    const HWND h = eng_fs_hwnd(win); RECT r = { 0, 0, 0, 0 }; char t[160] = ""; UINT32 np = 0, nm = 0;
-    GetWindowRect(h, &r);
-    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) == ERROR_SUCCESS && np && nm) {
-        DISPLAYCONFIG_PATH_INFO *p = calloc(np, sizeof *p); DISPLAYCONFIG_MODE_INFO *m = calloc(nm, sizeof *m);
-        if (p && m && QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, p, &nm, m, NULL) == ERROR_SUCCESS)
-            for (UINT32 i = 0; i < nm; i++) if (m[i].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_TARGET) {
-                const DISPLAYCONFIG_VIDEO_SIGNAL_INFO *v = &m[i].targetMode.targetVideoSignalInfo; const size_t n = strlen(t);
-                snprintf(t + n, sizeof t - n, " %ux%u", v->activeSize.cx, v->activeSize.cy);
-            }
-        free(p); free(m);
-    }
-    fprintf(stderr, "[DISPLAY] %s: window %ldx%ld, style %08lx, %s; signal%s\n", when, r.right - r.left, r.bottom - r.top, (unsigned long)GetWindowLongPtrW(h, GWL_STYLE),
-            GetForegroundWindow() == h ? "in front" : "NOT in front", t);
+    UINT32 np = 0, nm = 0; bool ok = false; DEVMODEW d; WCHAR dev[CCHDEVICENAME];
+    if (!eng_fs_ask(win, ENUM_CURRENT_SETTINGS, &d, dev) || GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != ERROR_SUCCESS || !np || !nm) return false;
+    DISPLAYCONFIG_PATH_INFO *p = calloc(np, sizeof *p); DISPLAYCONFIG_MODE_INFO *m = calloc(nm, sizeof *m);
+    if (p && m && QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, p, &nm, m, NULL) == ERROR_SUCCESS)
+        for (UINT32 i = 0; i < np && !ok; i++) {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME n; memset(&n, 0, sizeof n);
+            n.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME; n.header.size = sizeof n; n.header.adapterId = p[i].sourceInfo.adapterId; n.header.id = p[i].sourceInfo.id;
+            if (DisplayConfigGetDeviceInfo(&n.header) != ERROR_SUCCESS || lstrcmpiW(n.viewGdiDeviceName, dev)) continue;
+            const UINT32 k = p[i].targetInfo.modeInfoIdx;
+            if (k >= nm || m[k].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_TARGET) break;
+            *w = (int)m[k].targetMode.targetVideoSignalInfo.activeSize.cx; *h = (int)m[k].targetMode.targetVideoSignalInfo.activeSize.cy; ok = true;
+            fprintf(stderr, "[DISPLAY] picture %lux%lu, signal %dx%d, scaling %d\n", d.dmPelsWidth, d.dmPelsHeight, *w, *h, (int)p[i].targetInfo.scaling);
+            if (!plain) break;
+            p[i].targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;               /* the signal: for Windows to find, for an unscaled picture */
+            p[i].targetInfo.scaling = DISPLAYCONFIG_SCALING_IDENTITY;
+            LONG r = SetDisplayConfig(np, p, nm, m, SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG);
+            if (r != ERROR_SUCCESS) { const LONG r2 = SetDisplayConfig(np, p, nm, m, SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES); fprintf(stderr, "[DISPLAY] unscaled: %ld, then %ld\n", r, r2); r = r2; }
+            ok = r == ERROR_SUCCESS;
+        }
+    free(p); free(m);
+    return ok;
 }
-static void eng_fs_back_in(SDL_Window *win, const SDL_DisplayMode *m)            /* minimised and brought back, as by hand */
+static bool eng_fs_reaches(SDL_Window *win, const SDL_DisplayMode *m, int tries)  /* does the signal get to the mode? (not to be known: yes) */
 {
-    if (!eng_fs_hwnd(win)) return;
-    if (SDL_GL_GetCurrentWindow() == win) for (int i = 0; i < 3; i++) SDL_GL_SwapWindow(win);      /* (by hand it had shown pictures by then) */
-    eng_fs_tell(win, "switched");
-    SDL_MinimizeWindow(win); eng_fs_wait(200);           /* (SDL gives the monitor back) */
-    eng_fs_own_mode(win);
-    const char *old = SDL_GetHint(SDL_HINT_FORCE_RAISEWINDOW); char was[8]; snprintf(was, sizeof was, "%s", old ? old : "0");
-    SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
-    SDL_RestoreWindow(win); SDL_RaiseWindow(win);        /* (and takes it again) */
-    SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, was);
-    eng_fs_there(win, m); eng_fs_cover(win);
-    eng_fs_tell(win, "brought back");
+    int w, h;
+    for (int t = 0; t < tries; t++) { if (t) eng_fs_wait(200); if (!eng_fs_signal(win, &w, &h, false) || (w == m->w && h == m->h)) return true; }
+    return false;
+}
+static void eng_fs_send(SDL_Window *win, const SDL_DisplayMode *m)               /* Windows has the mode: see that the monitor gets it */
+{
+    static bool scaled; int w, h;
+    if (!eng_fs_hwnd(win) || scaled) return;
+    if (SDL_GL_GetCurrentWindow() == win) for (int i = 0; i < 3; i++) SDL_GL_SwapWindow(win);
+    if (eng_fs_reaches(win, m, 3)) return;
+    if (eng_fs_signal(win, &w, &h, true) && (eng_fs_wait(300), eng_fs_there(win, m)) && eng_fs_reaches(win, m, 4)) { fprintf(stderr, "[DISPLAY] the monitor has it, unscaled\n"); eng_fs_cover(win); return; }
+    for (int ms = 1000; ms <= 2000; ms += 1000) {        /* as by hand: long enough for the desktop to be there */
+        SDL_MinimizeWindow(win); eng_fs_wait(ms);
+        const char *old = SDL_GetHint(SDL_HINT_FORCE_RAISEWINDOW); char was[8]; snprintf(was, sizeof was, "%s", old ? old : "0");
+        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+        SDL_RestoreWindow(win); SDL_RaiseWindow(win);
+        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, was);
+        eng_fs_there(win, m); eng_fs_cover(win);
+        if (eng_fs_reaches(win, m, 4)) { fprintf(stderr, "[DISPLAY] the monitor has it, after %d ms minimised\n", ms); return; }
+    }
+    scaled = true;
+    fprintf(stderr, "[DISPLAY] the monitor keeps its own signal: the graphics card scales the picture\n");
 }
 #else
-static void eng_fs_back_in(SDL_Window *win, const SDL_DisplayMode *m) { (void)win; (void)m; }
+static void eng_fs_send(SDL_Window *win, const SDL_DisplayMode *m) { (void)win; (void)m; }
 #endif
 /* the monitor's mode nearest to w x h (h 0: the desktop's), exclusively. False: not to be had, the window is no longer full screen */
 static bool eng_fs_exclusive(SDL_Window *win, int w, int h, SDL_DisplayMode *got)
@@ -141,9 +171,12 @@ static bool eng_fs_exclusive(SDL_Window *win, int w, int h, SDL_DisplayMode *got
         if (h <= 0) eng_fs_size(win, true, &want.w, &want.h);
         if (!SDL_GetClosestDisplayMode(disp, &want, got)) SDL_GetDesktopDisplayMode(disp, got);
         SDL_SetWindowDisplayMode(win, got);
+#ifdef _WIN32
+        eng_fs_listen(win); eng_fs_ours = true;
+#endif
         if (SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN) != 0) fprintf(stderr, "[DISPLAY] exclusive %dx%d refused: %s\n", got->w, got->h, SDL_GetError());
         else {
-            if (eng_fs_there(win, got)) { eng_fs_cover(win); eng_fs_back_in(win, got); return true; }
+            if (eng_fs_there(win, got)) { eng_fs_cover(win); eng_fs_send(win, got); return true; }
         }
         eng_fs_wait(200);
     }
