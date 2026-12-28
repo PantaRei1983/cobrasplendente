@@ -22,7 +22,7 @@ Actual version is v0.40b (public beta, for Windows only at moment)
 - **Easy Setup in RecompLauncher**: choose the folder with your MAME files once, folders inside are searched too, and the games are built by themselves. Play then
   starts the game at once.
 - **5.1 surround**, in both games: Esc, Audio, "Speakers". The rear speakers also play what is in front, softer and a moment later, and the subwoofer the bass. The arcade is
-  stereo, and so is the setting from the start.
+  stereo, and so is the setting from the start. It is among the settings in RecompLauncher too.
 - **Fighting Wu-Shu 2nd!, the rain** looks as on the arcade: its drops have their own light and transparency and pass behind things. They were plain white lines, in front of
   everything.
 - **Fighting Wu-Shu 2nd! in widescreen**: rain, snow and petals fall over the whole width of the picture, no longer in its middle only.
