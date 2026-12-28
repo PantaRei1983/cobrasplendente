@@ -105,6 +105,10 @@ WIDESCREEN
   desktop full screen, which fills an ultrawide desktop and has bars above and below on another. A new exclusive mode has to be kept with Y (keyboard or
   pad) within 15 seconds: if the monitor shows nothing, wait, and the old settings come back.
 
+SPEAKERS (Esc, Audio)
+  Stereo         as the arcade, whose board has two outputs.
+  5.1 surround   for a 5.1 system: the rear speakers also play what is in front, softer and a moment later, and the subwoofer the bass. With two speakers leave Stereo.
+
 SMOOTHER PICTURE (Esc, Display; from the start everything is as in the arcade)
   3D texture filter   Bilinear is the arcade's. Trilinear stops the shimmering far away; with it, Anisotropic filter 2x to 16x keeps what is seen at a
                       slant, such as the road, sharp too.

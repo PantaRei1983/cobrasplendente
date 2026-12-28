@@ -32,6 +32,8 @@ static bool page_is_display(int t);
 #include "eng_console.h"                     /* the console-style menu (namco2x-experimental) */
 
 #include "eng_ui.h"
+#include "eng_cfg.h"
+#include "audio_out.h"
 #include "eng_vsync.h"
 #include "eng_display.h"
 
@@ -150,14 +152,17 @@ static const eng_ui_page page_display = { "Display", 580, 220, 26, disp_n, NULL,
 /* ---- Audio ------------------------------------------------------------------- */
 static const eng_ui_mixer *mixer;                              /* the game's speakers under the Volume row (eng_ui_set_mixer) */
 void eng_ui_set_mixer(const eng_ui_mixer *m) { mixer = m; }
-static int aud_n(void) { return 1 + (mixer ? mixer->rows() : 0); }   /* Volume, then the speakers (each drawn as a bar) */
+static int aud_bars(void) { return 1 + (mixer ? mixer->rows() : 0); }   /* Volume, then the speakers (each drawn as a bar) */
+static int aud_n(void) { return aud_bars() + 1; }              /* and at the end stereo or 5.1 (eng_speakers.h) */
 static void aud_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
+    if (r == aud_bars()) { snprintf(l, ln, "Speakers"); snprintf(v, vn, "%s", eng_audio_speakers()); return; }
     if (r > 0) { snprintf(l, ln, "%s", mixer->name(r - 1)); snprintf(v, vn, "%d%%", mixer->get(r - 1)); return; }
     snprintf(l, ln, "Volume"); snprintf(v, vn, "%d%%", g_eng_disp.volume);
 }
 static void aud_change(int r, int dir)
 {
+    if (r == aud_bars()) { eng_cfg_set_int("speakers", eng_audio_step_speakers(dir)); return; }
     if (r > 0) {                                             /* a mixer row: 5% steps, Enter back to 100% */
         const int m = mixer->get(r - 1) + dir * 5;
         mixer->set(r - 1, dir == 0 ? 100 : m < 0 ? 0 : m > mixer->max ? mixer->max : m);
@@ -170,7 +175,8 @@ static void aud_change(int r, int dir)
 }
 static void aud_notes(void (*line)(const char *fmt, ...))
 {
-    line("Left / Right: 5%% steps (hold to slide).  Select: the volume +10%%, from 100%% back to mute; a speaker back to 100%%.");
+    line("Left / Right: 5%% steps (hold to slide).  Select: the volume +10%%, from 100%% back to mute.");
+    line("Speakers, for a 5.1 system: surround puts what plays in front behind you too, softer and a moment later, and the bass on the subwoofer.");
 }
 static const eng_ui_page page_audio = { "Audio", 300, 120, 26, aud_n, NULL, NULL, aud_text, aud_change, aud_notes };
 
@@ -206,7 +212,7 @@ static int disp_bar(int t, int r) { if (pages[t] != &page_display) return -1; r 
 static bool o_bar(int t, int r, float *f)
 {
     { const int d = disp_bar(t, r); if (d >= 0) { *f = ((d == D_BRIGHT ? g_eng_disp.brightness : g_eng_disp.contrast) + 50) / 100.f; return true; } }   /* -50..+50 */
-    if (!is_audio(t)) return false;
+    if (!is_audio(t) || r >= aud_bars()) return false;
     if (r == 0) { *f = g_eng_disp.volume / 100.f; return true; }
     *f = mixer && mixer->max > 0 ? (float)mixer->get(r - 1) / (float)mixer->max : 0; return true;
 }
@@ -214,7 +220,7 @@ static void o_bar_set(int t, int r, float f)
 {
     { const int d = disp_bar(t, r); if (d >= 0) { const int v = (int)(f * 100 + 0.5f) - 50, old = d == D_BRIGHT ? g_eng_disp.brightness : g_eng_disp.contrast;
                                                   if (v != old) (d == D_BRIGHT ? eng_disp_set_brightness : eng_disp_set_contrast)(v); return; } }
-    if (!is_audio(t)) return;
+    if (!is_audio(t) || r >= aud_bars()) return;
     if (r == 0) { const int v = (int)(f * 100 + 0.5f); if (v != g_eng_disp.volume) eng_disp_set_volume(v); return; }
     if (mixer) { const int v = (int)(f * mixer->max + 0.5f); if (v != mixer->get(r - 1)) mixer->set(r - 1, v); }
 }

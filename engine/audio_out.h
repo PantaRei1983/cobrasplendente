@@ -15,5 +15,8 @@ bool eng_audio_open(void);                          /* SDL audio device, stereo 
 void eng_audio_push(const int16_t *in2, int n);     /* n stereo frames at 44.1 kHz */
 void eng_audio_set_volume(int percent);             /* 0..100 */
 void eng_audio_set_gain(double gain);               /* this game's speaker gain (before eng_audio_open); <= 0 keeps the default; ENG_OUTPUT_GAIN wins */
+void eng_audio_set_speakers(int mode);               /* eng_speakers.h: 0 stereo, 2 5.1 surround */
+int  eng_audio_step_speakers(int dir);
+const char *eng_audio_speakers(void);
 void eng_audio_close(void);
 #endif

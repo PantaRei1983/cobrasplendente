@@ -191,6 +191,8 @@ are plain memory writes (`src/board.c`), and the outer loop finds the next piece
   time from that one's end, for the converter never stops; and the music starts 512 samples late as a margin.
 - A frame brings a 60th of a second of sound however long it took. On a variable-refresh display frames of 17 to 21 ms are not seen, but they would drain the
   sound card's reserve, so the sound goes as slowly as the frames do (`engine/audio_out.c`); the reserve is 90 ms.
+- Esc, Audio, "Speakers": stereo, or 5.1 surround (`engine/eng_speakers.h`). The board has two outputs, so the rear speakers get what plays in front, half as loud,
+  15 ms late and without what is above 6 kHz, and the subwoofer what is below 120 Hz. The centre is left alone.
 
 ## Timing
 

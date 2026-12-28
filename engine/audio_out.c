@@ -7,6 +7,7 @@
 #include <stdatomic.h>
 #include <SDL2/SDL.h>
 #include "audio_out.h"
+#include "eng_speakers.h"
 
 #define OUT_HZ 48000
 #define RING 16384                            /* stereo frames, power of two */
@@ -46,13 +47,13 @@ static void audio_cb(void *u, Uint8 *stream, int len)
 {
     (void)u;
     int16_t *o = (int16_t *)stream;
-    int n = len / 4;
+    int n = len / (2 * spk_ch);
     unsigned t = atomic_load_explicit(&r_tail, memory_order_relaxed);
     unsigned h = atomic_load_explicit(&r_head, memory_order_acquire);
     if ((int)(h - t) > 4 * TARGET) { t = h - TARGET; latency_resets++; atomic_fetch_add(&reset_total, 1); }   /* far behind: drop to the target once */
     if (!atomic_load(&primed) && fade_phase != 1) {       /* waiting for the cushion (start-up, or after a dry spell: the fade-out first) */
         if ((int)(h - t) < TARGET) {
-            for (int i = 0; i < n; i++) { o[2*i] = o[2*i+1] = 0; }
+            for (int i = 0; i < n; i++) spk_put(o, i, 0, 0, 0, 0);
             last_out[0] = last_out[1] = 0;
             if (fade_phase == 0) { fade_phase = 2; fade_step = 0; }         /* the sound fades back in when it resumes */
             return;
@@ -83,7 +84,7 @@ static void audio_cb(void *u, Uint8 *stream, int len)
                 if (++fade_step >= FADE) { fade_phase = 0; fade_step = 0; }
             }
         }
-        o[2*i] = l; o[2*i+1] = r; last_out[0] = l; last_out[1] = r;
+        spk_put(o, i, l, r, 0, 0); last_out[0] = l; last_out[1] = r;
     }
     if (ur_now) atomic_fetch_add(&ur_total, ur_now);
     atomic_store_explicit(&r_tail, t, memory_order_release);
@@ -100,7 +101,7 @@ bool eng_audio_open(void)
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) { fprintf(stderr, "[AUDIO] SDL audio: %s\n", SDL_GetError()); return false; }
     SDL_AudioSpec want, have;
     memset(&want, 0, sizeof want);
-    want.freq = OUT_HZ; want.format = AUDIO_S16SYS; want.channels = 2; want.callback = audio_cb;
+    want.freq = OUT_HZ; want.format = AUDIO_S16SYS; want.channels = (Uint8)spk_open(OUT_HZ); want.callback = audio_cb;
 #ifdef _WIN32
     want.samples = 1024;                         /* WASAPI's callback thread is scheduled less tightly than ALSA's: a 10 ms buffer crackles when it is late (the ring sets the latency, not this) */
 #else
@@ -112,9 +113,20 @@ bool eng_audio_open(void)
     if (getenv("ENG_AUDIO_MAXMS")) { int ms = atoi(getenv("ENG_AUDIO_MAXMS")); if (ms < 90) ms = 90; if (ms > 300) ms = 300; target_max = OUT_HZ * ms / 1000; }
     if (getenv("ENG_OUTPUT_GAIN")) { g_out_gain = atof(getenv("ENG_OUTPUT_GAIN")); if (g_out_gain < 0) g_out_gain = 0; }
     SDL_PauseAudioDevice(dev, 0);
-    fprintf(stderr, "[AUDIO] output %d Hz stereo, %d-sample buffer, gain x%.2f\n", have.freq, have.samples, g_out_gain);
+    fprintf(stderr, "[AUDIO] output %d Hz %s, %d-sample buffer, gain x%.2f\n", have.freq, spk_ch == 6 ? "5.1" : "stereo", have.samples, g_out_gain);
     return true;
 }
+
+/* Audio > Speakers (eng_speakers.h): the board has a stereo pair, so stereo or surround. The card is opened again with the other number of channels */
+void eng_audio_set_speakers(int mode)
+{
+    mode = spk_valid(mode, false);
+    if (mode == spk_mode) return;
+    if (dev) { SDL_CloseAudioDevice(dev); dev = 0; spk_mode = mode; atomic_store(&primed, 0); fade_phase = 0; eng_audio_open(); }
+    spk_mode = mode;
+}
+int eng_audio_step_speakers(int dir) { eng_audio_set_speakers(spk_step(dir, false)); return spk_mode; }
+const char *eng_audio_speakers(void) { return spk_name(); }
 
 void eng_audio_set_gain(double gain) { if (gain > 0) g_out_gain = gain; }
 void eng_audio_set_volume(int percent) { g_volume = (percent < 0 ? 0 : percent > 100 ? 100 : percent) / 100.0f; }

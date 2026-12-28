@@ -406,6 +406,7 @@ int main(int argc, char **argv)
     if (!eng_ui_init(win, game->title)) fprintf(stderr, "[HOST] no menu\n");
     else if (eng_pad_present()) eng_ui_set_hint(ENG_PAD_MENU_HINT, 480);
     eng_disp_set_volume_hook(eng_audio_set_volume);
+    eng_audio_set_speakers(eng_cfg_int("speakers", 0));
     eng_audio_open();
     eng_disp_attach(win);
     gfx_both = getenv("COBRA_BOTH") != NULL;

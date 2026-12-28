@@ -28,6 +28,7 @@ They are under the BSD-3-Clause licence:
 
 `engine/` (the menu, display settings, key and pad bindings, frame pacing, sound output, force feedback) comes from the MIT-licensed engine of the
 Namco recompilation projects, Copyright (c) 2026 cmcrann (`engine/LICENSE`), trimmed to what this board needs.
+`engine/eng_speakers.h` (5.1) starts from LuKa-86's in Polygonizer, MIT too.
 
 ## Libraries
 
