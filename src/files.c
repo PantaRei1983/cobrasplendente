@@ -8,6 +8,7 @@
 #include <windows.h>
 #else
 #include <dirent.h>
+#include <sys/stat.h>
 #endif
 
 FILE *file_open(const char *path, const char *mode)
@@ -133,27 +134,60 @@ static void look(const Game *g, const char *path, char *roms, int romsn, char *d
     }
 }
 
-void files_find(const Game *g, const char *dir, char *roms, int romsn, char *disk, int diskn)
+/* every entry of a folder, and of the folders in it down to a depth; false = the caller has seen enough */
+static bool walk(const char *dir, int depth, bool (*each)(void *u, const char *path, const char *name, bool folder), void *u)
 {
     char p[2048];
+    bool on = true;
 #ifdef _WIN32
     wchar_t w[1024];
     WIN32_FIND_DATAW f;
     snprintf(p, sizeof p, "%s\\*", *dir ? dir : ".");
-    if (!MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 1024)) return;
+    if (!MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 1024)) return true;
     const HANDLE h = FindFirstFileW(w, &f);
-    if (h == INVALID_HANDLE_VALUE) return;
+    if (h == INVALID_HANDLE_VALUE) return true;
     do {
         char name[1024];
-        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || !WideCharToMultiByte(CP_UTF8, 0, f.cFileName, -1, name, sizeof name, NULL, NULL)) continue;
+        if (!WideCharToMultiByte(CP_UTF8, 0, f.cFileName, -1, name, sizeof name, NULL, NULL) || !strcmp(name, ".") || !strcmp(name, "..")) continue;
         snprintf(p, sizeof p, "%s\\%s", *dir ? dir : ".", name);
-        look(g, p, roms, romsn, disk, diskn);
-    } while (FindNextFileW(h, &f));
+        const bool folder = f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+        on = each(u, p, name, folder);
+        if (on && folder && depth > 0 && !(f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) on = walk(p, depth - 1, each, u);
+    } while (on && FindNextFileW(h, &f));
     FindClose(h);
 #else
     DIR *d = opendir(*dir ? dir : ".");
-    if (!d) return;
-    for (struct dirent *e; (e = readdir(d)); ) { snprintf(p, sizeof p, "%s/%s", *dir ? dir : ".", e->d_name); look(g, p, roms, romsn, disk, diskn); }
+    if (!d) return true;
+    for (struct dirent *e; on && (e = readdir(d)); ) {
+        struct stat st;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        snprintf(p, sizeof p, "%s/%s", *dir ? dir : ".", e->d_name);
+        const bool folder = !lstat(p, &st) && S_ISDIR(st.st_mode);
+        on = each(u, p, e->d_name, folder);
+        if (on && folder && depth > 0) on = walk(p, depth - 1, each, u);
+    }
     closedir(d);
 #endif
+    return on;
+}
+
+typedef struct { const Game *g; char *roms, *disk; int romsn, diskn; bool by_name; } Find;
+static bool same_name(const char *a, const char *b, size_t n) { for (size_t i = 0; i < n; i++) if ((a[i] | 32) != (b[i] | 32)) return false; return !a[n]; }
+static bool found_one(void *u, const char *path, const char *name, bool folder)
+{
+    const Find *f = u;
+    const size_t id = strlen(f->g->id);
+    if (folder) {                              /* the ROMs unpacked, in a folder of the game's name */
+        uint8_t *t = *f->roms || !same_name(name, f->g->id, id) ? NULL : malloc(3 * ROM);
+        if (t && roms_load(path, t, t + ROM, t + 2 * ROM, NULL, 0) == f->g) snprintf(f->roms, (size_t)f->romsn, "%s", path);
+        free(t);
+    } else if (!f->by_name || same_name(name, f->g->chd, strlen(f->g->chd)) || (strlen(name) == id + 4 && !strncmp(name, f->g->id, id))) look(f->g, path, f->roms, f->romsn, f->disk, f->diskn);
+    return !*f->roms || !*f->disk;
+}
+
+void files_find(const Game *g, const char *dir, char *roms, int romsn, char *disk, int diskn) { Find f = { g, roms, disk, romsn, diskn, false }; walk(dir, 0, found_one, &f); }
+void files_search(const Game *g, const char *dir, char *roms, int romsn, char *disk, int diskn)
+{
+    Find f = { g, roms, disk, romsn, diskn, true };
+    if (walk(dir, 4, found_one, &f)) { f.by_name = false; walk(dir, 4, found_one, &f); }                    /* under other names: every zip and CHD is opened */
 }

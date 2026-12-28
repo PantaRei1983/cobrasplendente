@@ -23,6 +23,8 @@ THE RIGHT FILES
    if you are going to build the other game too, keep them until then: the compiler is among them.
 4. Press Play. From then on RacingJamDX.exe and FightingWuShu2nd.exe can be started by themselves; they read the files where they
    are, so keep them.
+WITH RECOMPLAUNCHER: its Easy Setup does steps 2 and 3. Choose the folder with your MAME files (the two of one game are enough) and press Set Up; Play
+then starts the game at once. For the other game later, put its two files in the same folder and set up again.
 The launcher's window can have any size; F11 or its button fills the screen, Esc comes back. It opens again as it was left (CobraSplendente.cfg).
 
 A NEW VERSION: press "Check for updates", under the launcher's version. It asks GitHub, and if there is a newer one downloads it, puts it in this folder and

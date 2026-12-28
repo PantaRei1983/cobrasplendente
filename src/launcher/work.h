@@ -29,6 +29,9 @@ bool work_leftovers(void);                     /* temp/ exists */
 double work_leftover_mb(void);
 bool work_tidy(void);                          /* deletes temp/ */
 bool work_play(void);
+void work_search(const char *dir);             /* looks through a folder and those inside it */
+int work_prepare(const char *dir);             /* for RecompLauncher, without a window: builds what is to be built, prints how far it is; the exit code */
+bool work_play_now(const char *id, const char *dir);                         /* starts a game without the window; false: it is not built */
 
 /* update.c: the launcher's own new versions */
 enum { U_NONE, U_CHECKING, U_NEWEST, U_FOUND, U_LOADING, U_REPLACING, U_READY, U_FAILED };
@@ -49,6 +52,8 @@ bool sha_is(const char *path, const char *want);                             /* 
 bool sys_download(const char *url, const char *to, volatile float *part, char *detail, int dn, volatile bool *stop, char *why, int wn);
 int sys_run(const char *cmd, const char *dir, const char *log);        /* waits; the exit code, -1 = did not start */
 bool sys_spawn(const char *exe);
+int sys_wait(void);                     /* for the end of what was started; its exit code */
+void sys_print(const char *line);       /* to whoever started the launcher and listens */
 void sys_hand_over(void);               /* waits for the window of what was started, and puts it in front */
 bool sys_open_dialog(const char *title, const char *filter, char *path, int n);
 bool sys_mkdir(const char *path);

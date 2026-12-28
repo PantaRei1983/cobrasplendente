@@ -17,4 +17,5 @@ const char *disk_sha1(const Disk *d);          /* of a CHD, as its header says (
 const Game *roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uint8_t *rom_gfx, char *why, int whyn);
 /* looks through a folder for the zip with a game's ROMs and its disk's CHD; each is filled only when found */
 void files_find(const Game *g, const char *dir, char *roms, int romsn, char *disk, int diskn);
+void files_search(const Game *g, const char *dir, char *roms, int romsn, char *disk, int diskn);               /* the same, and in the folders inside it: a whole MAME collection */
 #endif

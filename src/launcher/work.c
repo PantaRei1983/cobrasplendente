@@ -23,6 +23,8 @@ void work_find(void)
     for (int g = 0; g < 2; g++) for (int i = 0; i < 2; i++) files_find(&games[g], d[i], work.file[g].roms, sizeof work.file[g].roms, work.file[g].disk, sizeof work.file[g].disk);
 }
 
+void work_search(const char *dir) { for (int g = 0; g < 2; g++) files_search(&games[g], dir, work.file[g].roms, sizeof work.file[g].roms, work.file[g].disk, sizeof work.file[g].disk); }
+
 void work_take(const char *path)
 {
     static uint8_t t[3 * 0x80000];
@@ -52,6 +54,16 @@ static bool cfg_get(int g, const char *key, char *v, size_t n)
 }
 bool work_present(int g) { return sys_exists(games[g].exe); }
 static bool sha_hex(const char *path, char *hex);
+static const char *engine(void);
+/* the player's files as the built game knows them; built and with both where they were: nothing to do */
+static bool work_has_files(int g) { char a[1024], b[1024]; return cfg_get(g, "roms", a, sizeof a) && cfg_get(g, "disk", b, sizeof b) && *a && *b && sys_exists(a) && sys_exists(b); }
+static bool note(int g)
+{
+    FILE *f = file_open(built_txt(g), "w");
+    if (!f) return false;
+    fprintf(f, "version=%s\nengine=%s\nroms=%s\ndisk=%s\n", VERSION, engine(), work.file[g].roms, work.file[g].disk);
+    return fclose(f) == 0;
+}
 /* the game's other half, engine/libcobra.a: a game linked with another one is to be built again, even when the version is the same (a test release) */
 static const char *engine(void) { static char hex[65]; static bool did; if (!did) { did = true; if (!sha_hex("engine/libcobra.a", hex)) *hex = 0; } return hex; }
 bool work_built(int g)
@@ -230,10 +242,7 @@ static bool link_game(void)
     static const char *const font[] = { "Poppins-Regular.ttf", "Poppins-Medium.ttf", "Poppins-Bold.ttf", "OFL-Poppins.txt" };
     for (int i = 0; i < 4; i++) { char a[80], b[80]; snprintf(a, sizeof a, "engine/fonts/%s", font[i]); snprintf(b, sizeof b, "fonts/%s", font[i]); sys_copy(a, b); }
     if (!sys_copy("temp/game.exe", GAME->exe)) return fail("%s cannot be written: is the game open?", GAME->exe);
-    FILE *f = file_open(built_txt(work.game), "w");
-    if (!f) return fail("%s cannot be written.", built_txt(work.game));
-    fprintf(f, "version=%s\nengine=%s\nroms=%s\ndisk=%s\n", VERSION, engine(), FILES.roms, FILES.disk);
-    fclose(f);
+    if (!note(work.game)) return fail("%s cannot be written.", built_txt(work.game));
     sys_new_icons();
     return true;
 }
@@ -254,12 +263,71 @@ static int thread(void *u)
     return 0;
 }
 
+static void begin(void)
+{
+    SDL_setenv("ZIG_GLOBAL_CACHE_DIR", "temp\\cache", 1); SDL_setenv("ZIG_LOCAL_CACHE_DIR", "temp\\cache", 1);       /* nothing is left elsewhere on the PC */
+    work.running = true; work.done = work.stop = false; work.error[0] = 0; work.step = 0;
+}
 void work_start(void)
 {
     if (work.running) return;
-    SDL_setenv("ZIG_GLOBAL_CACHE_DIR", "temp\\cache", 1); SDL_setenv("ZIG_LOCAL_CACHE_DIR", "temp\\cache", 1);       /* nothing is left elsewhere on the PC */
-    work.running = true; work.done = work.stop = false; work.error[0] = 0; work.step = 0;
+    begin();
     SDL_DetachThread(SDL_CreateThread(thread, "work", NULL));
+}
+
+/* ---- without a window, for RecompLauncher (recomplauncher.json, "prepare") ------------------------------------------------------------------
+ * CobraSplendente --prepare --files=FOLDER builds every game whose files are in the folder (or beside the launcher, or in roms/) and is not built yet. It
+ * prints "progress 0..1 what", at the end what went wrong; "wrong-input game why" when the folder is to be chosen again. 0 = there is a game to play */
+static int prepared(const char *say) { FILE *f = file_open("prepared.txt", "w"); if (f) { fprintf(f, "version=%s\n", VERSION); fclose(f); } sys_print(say); return 0; }      /* the file RecompLauncher looks for */
+int work_prepare(const char *dir)
+{
+    static const float at[S_COUNT + 1] = { 0, 0, 0.25f, 0.35f, 0.95f, 1 };          /* where each step begins, of a game's share */
+    static const char *const what[S_COUNT] = { "Starting", "Getting the C compiler", "Translating", "Compiling", "Putting together" };
+    int todo[2], n = 0, ready = 0;
+    char line[1200];
+    sys_print("progress 0 Looking for the games' files");
+    work_find();
+    if (dir && *dir) work_search(dir);
+    for (int g = 0; g < 2; g++) {
+        const bool roms = *work.file[g].roms, disk = *work.file[g].disk;
+        if (work_built(g) && ((roms && disk) || work_has_files(g))) { if (roms && disk) note(g); ready++; }          /* the folder may be another one than last time */
+        else if (roms && disk) todo[n++] = g;
+        else if (roms || disk) { snprintf(line, sizeof line, "%s: %s is there, %s%s is not.", games[g].title, roms ? "its ROMs' zip" : games[g].chd, roms ? "" : games[g].id, roms ? games[g].chd : ".zip"); sys_print(line); }
+    }
+    if (!n && ready) return prepared("progress 1 Already built");
+    if (!n) {
+        sys_print("wrong-input game Neither game is complete in that folder. Each needs its two files: racjamdx.zip and 676a04.chd, or bujutsu.zip and 645c04.chd.");
+        return 1;
+    }
+    { char old[] = "prepared.txt"; remove(old); }
+    for (int i = 0; i < n; i++) {
+        work_choose(todo[i]); begin();
+        SDL_Thread *t = SDL_CreateThread(thread, "work", NULL);
+        char last[1200] = "";
+        for (bool on = true; on; SDL_Delay(200)) {
+            on = work.running;
+            const int s = work.step < S_COUNT ? work.step : S_COUNT - 1;
+            float p = work.part < 0 ? 0 : work.part > 1 ? 1 : work.part;
+            if (!on) p = work.done ? 1 : 0;
+            snprintf(line, sizeof line, "progress %.3f %s: %s%s%s", (i + at[s] + (at[s + 1] - at[s]) * p) / n, GAME->title, what[s], *work.detail && on ? ", " : "", on ? work.detail : "");
+            if (on && strcmp(line, last)) { sys_print(line); snprintf(last, sizeof last, "%s", line); }
+        }
+        SDL_WaitThread(t, NULL);
+        if (!work.done) { snprintf(line, sizeof line, "%s could not be built. %s", GAME->title, work.error); sys_print(line); return 1; }           /* temp/ stays: the logs are there */
+        ready++;
+    }
+    work_tidy();
+    return prepared("progress 1 Ready to play");
+}
+/* starts a game built before, as Play does; the files may have moved with their folder. False: the window is needed */
+bool work_play_now(const char *id, const char *dir)
+{
+    const int g = !strcmp(id, games[1].id);
+    if (strcmp(id, games[g].id)) return false;
+    work_choose(g);
+    if (!work_built(g)) return false;
+    if (!work_has_files(g)) { if (dir && *dir) work_search(dir); if (*work.file[g].roms && *work.file[g].disk) note(g); }
+    return work_play();
 }
 
 bool work_leftovers(void) { return sys_exists("temp"); }

@@ -121,11 +121,16 @@ static void triangle(const Draw *d, const Vtx *a, const Vtx *b, const Vtx *c)
     }
 }
 
-static void line(const Vtx *a, const Vtx *b)
+/* A line or a point as a strip of two triangles, w x h of the 512 x 400 screen thick. The chip draws it like any other shape, with its texture, light,
+ * depth and blending: the rain of Fighting Wu-Shu 2nd! is lines behind and between the fighters, each with a narrow strip of texture along it, bright at the
+ * drop and fading out behind it */
+void gfx_line(const Vtx *a, const Vtx *b, float w, float h, Vtx *q)
 {
-    const float dx = b->x - a->x, dy = b->y - a->y, n = ceilf(fmaxf(fabsf(dx), fabsf(dy)));
-    if (!(n >= 1 && n < 2048)) return;
-    for (int i = 0; i <= (int)n; i++) { const int x = (int)(a->x + dx * i / n), y = (int)(a->y + dy * i / n); if (x >= 0 && x < 512 && y >= 0 && y < 400) gfx_back[y * 1024 + x] = 0xffffffffu; }
+    const float dx = b->x - a->x, dy = b->y - a->y;
+    const bool point = a == b, steep = fabsf(dy) * w >= fabsf(dx) * h;
+    q[0] = q[1] = *a; q[2] = q[3] = *b;
+    if (point) { q[1].x += w; q[2].y += h; q[3].x += w; q[3].y += h; }
+    else for (int i = 0; i < 4; i++) *(steep ? &q[i].x : &q[i].y) += (i & 1 ? 0.5f : -0.5f) * (steep ? w : h);
 }
 
 /* ---- registers -------------------------------------------------------------------------------------------------------------------------- */
@@ -216,18 +221,22 @@ static void draw(void)
     }
 #undef popf
     if (at != in_r) { fifo_no = in_from[(at - 1) % IN]; in_n -= at - in_r; in_r = at % IN; }
+    const int kind = word1 >> 24 & 15;
+    if (kind == 3 && (G(0x80020) >> 17 & 7) != 7) flat = false;               /* the rain: a scene's, for all that the game itself brings its lines to the screen, and cuts them there */
     if (!flat) scene = true; else if (n) wide_flat(&v[0].x, n, sizeof *v / sizeof(float), (word2 >> 21 & 1) && !scene);
     const int t = G(0x400f4) >> 29;
     Draw d = { .alpha_test = G(0x40198) >> 31, .zmode = G(0x80020) >> 17 & 7, .blend = G(0x80050), .format = G(0x2910 + (t << 7)), .address = G(0x2914 + (t << 7)) >> 12, .wrap = G(0x2908 + (t << 7)) & 0xfc000, .textured = word2 >> 21 & 1 };
     if (d.blend & 0x08000000) { d.fog = 0xff000000u | (G(0x80040) >> 7 & 0xff) << 16 | (G(0x80044) >> 7 & 0xff) << 8 | (G(0x80048) >> 7 & 0xff); d.blend = 0x00100000; }       /* the sky and what lies far behind */
     d.depth_write = (d.zmode != 7 || game->lan) && (G(0x80120) & 0xffff);
     if (ranges && G(0x8001c) >> 28 >= 12) { const uint32_t op = G(0x80054) >> 21 & 7; d.stencil = G(0x8001c) & 0xe0ff0ff0; d.stencil_op = op < 3 ? op : 0; if (d.stencil >> 29 == 7 && !d.stencil_op) d.stencil = 0; }
-    const int kind = word1 >> 24 & 15;
     gfx_tris += kind == 0 && n > 2 ? n - 2 : 0;
     if (gfx_sink) { gfx_sink->draw(&d, v, n, kind); if (!gfx_both) return; }
     if (kind == 0) for (int i = 2; i < n; i++) triangle(&d, &v[i - 2], &v[i - 1], &v[i]);
-    else if (kind == 2) { for (int i = 0; i < n; i++) if (v[i].x >= 0 && v[i].x < 512 && v[i].y >= 0 && v[i].y < 400) gfx_back[(int)v[i].y * 1024 + (int)v[i].x] = 0xffffffffu; }
-    else for (int i = 0; i + 1 < n; i += 2) line(&v[i], &v[i + 1]);
+    else for (int i = 0; i + (kind == 3) < n; i += kind == 3 ? 2 : 1) {
+        Vtx q[4];
+        gfx_line(&v[i], &v[kind == 3 ? i + 1 : i], 1, 1, q);
+        triangle(&d, &q[0], &q[1], &q[2]); triangle(&d, &q[1], &q[2], &q[3]);
+    }
 }
 
 static void run(void)

@@ -94,7 +94,23 @@ void sys_hand_over(void)
         AllowSetForegroundWindow(game_id); SetForegroundWindow(h);
         for (int t = 0; t < 25 && GetForegroundWindow() != h; t++) { SDL_PumpEvents(); Sleep(20); }
     }
-    CloseHandle(game_is); game_is = NULL;
+}
+
+int sys_wait(void)
+{
+    DWORD code = 1;
+    if (!game_is) return 1;
+    WaitForSingleObject(game_is, INFINITE);
+    GetExitCodeProcess(game_is, &code);
+    return (int)code;
+}
+void sys_print(const char *line)
+{
+    const HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    char b[1300];
+    DWORD done;
+    const int n = snprintf(b, sizeof b, "%s\n", line);
+    if (h && h != INVALID_HANDLE_VALUE) WriteFile(h, b, (DWORD)(n < (int)sizeof b ? n : (int)sizeof b - 1), &done, NULL);
 }
 
 bool sys_open_dialog(const char *title, const char *filter, char *path, int n)

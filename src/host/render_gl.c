@@ -168,7 +168,7 @@ static void flush(void)
         glStencilOp(GL_KEEP, GL_KEEP, d->stencil_op == 2 ? GL_REPLACE : d->stencil_op ? GL_ZERO : GL_KEEP);
     } else glDisable(GL_STENCIL_TEST);
     pUniform4i(u_tex, 1 << (d->format >> 28), 1 << (d->format >> 24 & 15), (int)(d->address << 1 & 0x1fffff), d->format >> 2 & 7);
-    const bool fine = rgl_filter && d->textured && d->zmode != 7;
+    const bool fine = rgl_filter && d->textured && d->zmode != 7 && !cur_line;       /* a line's texture is a strip two texels wide: no smaller copies of it */
     const bool solid = s == 1 && t == 0, soft = d->alpha_test && solid && samples;           /* shapes cut out of a texture: signs, fences, houses */
     if (soft) glEnable(A2C); else glDisable(A2C);
     pUniform4i(u_mode, d->textured, !d->alpha_test ? 0 : soft ? 3 : fine && solid ? 2 : 1, fine, d->fog != 0);
@@ -177,7 +177,7 @@ static void flush(void)
     if (d->fog) pUniform4f(u_fog, (d->fog >> 16 & 255) / 255.0f, (d->fog >> 8 & 255) / 255.0f, (d->fog & 255) / 255.0f, 1);
     pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &vb->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->c); pVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), vb->box);
     pEnableVertexAttribArray(3);
-    glDrawArrays(cur_line ? GL_LINES : GL_TRIANGLES, 0, nv);
+    glDrawArrays(GL_TRIANGLES, 0, nv);
     pDisableVertexAttribArray(3);
     rgl_drawcalls++;
     nv = 0;
@@ -253,7 +253,8 @@ static bool to_smooth(void) { return scene && !smoothed && (rgl_aa == AA_FXAA ||
 
 static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
 {
-    bool level = true;
+    const bool line = kind != 0;
+    bool level = !(line && d->zmode != 7);
     for (int i = 0; i < n; i++) level &= v[i].iz == 1;
     keep(d, v, n, kind);
     if (!level) scene = true;
@@ -264,20 +265,16 @@ static void s_draw(const Draw *d, const Vtx *v, int n, int kind)
         if (v[i].x > late[2]) late[2] = v[i].x;
         if (v[i].y > late[3]) late[3] = v[i].y;
     }
-    const bool line = kind != 0;
     Draw k = *d;
-    if (line) { k.textured = false; k.blend = 0x00100000; k.depth_write = false; k.zmode = 7; k.fog = 0; }
     if (!k.textured) { k.format = k.address = k.wrap = 0; k.alpha_test = false; }
-    if (!have || line != cur_line || memcmp(&k, &cur, sizeof k) || nv + 3 * n + 4 > MAXV) { flush(); cur = k; cur_line = line; have = true; }
+    if (!have || line != cur_line || memcmp(&k, &cur, sizeof k) || nv + 6 * n + 4 > MAXV) { flush(); cur = k; cur_line = line; have = true; }
     find_box(&k, v, n);
     if (kind == 0) for (int i = 2; i < n; i++) { add(&v[i - 2]); add(&v[i - 1]); add(&v[i]); }
-    else {
-        for (int i = 0; i + (kind == 3) < n; i += kind == 3 ? 2 : 1) {
-            Vtx a = v[i], b = kind == 3 ? v[i + 1] : v[i];
-            a.r = a.g = a.b = a.a = b.r = b.g = b.b = b.a = 255;
-            if (kind == 2) b.x += 1;
-            add(&a); add(&b);
-        }
+    else for (int i = 0; i + (kind == 3) < n; i += kind == 3 ? 2 : 1) {       /* as thick as on the arcade's screen, but no less than a point of this one */
+        const float px = ch > 400 ? ch / 400.0f : 1;
+        Vtx q[4];
+        gfx_line(&v[i], &v[kind == 3 ? i + 1 : i], px * 512 / cw, px * 400 / ch, q);
+        add(&q[0]); add(&q[1]); add(&q[2]); add(&q[1]); add(&q[2]); add(&q[3]);
     }
 }
 
@@ -292,7 +289,6 @@ static void set_up(void)                       /* the state for the chip's comma
     for (int i = 0; i < 3; i++) pEnableVertexAttribArray(i);
     glEnable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST); glDisable(GL_ALPHA_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-    glLineWidth(ch >= 800 ? ch / 400.0f : 1.0f);
 }
 static void set_down(void)
 {

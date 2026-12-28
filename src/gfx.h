@@ -16,6 +16,7 @@ typedef struct {
     void (*swap)(void);                                                /* the picture is finished */
     void (*tex)(uint32_t word, uint32_t count);                        /* texture memory changed */
 } GfxSink;
+void gfx_line(const Vtx *a, const Vtx *b, float w, float h, Vtx *q);           /* a line's (a == b: a point's) four corners, as a strip, that thick */
 extern const GfxSink *gfx_sink;                /* NULL: the software rasteriser */
 extern bool gfx_both;                          /* tests: the software rasteriser draws too */
 extern uint32_t gfx_tex[0x100000];

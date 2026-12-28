@@ -70,8 +70,31 @@ static uint32_t planes_wide(Cpu *c, uint32_t pc)
     return planes(c, pc);
 }
 
+/* What falls or drifts through the air (rain, snow, leaves) has planes of its own, for 4:3 too, at 94 of the one that blows it: left, right, below, above. The function at
+ * 33e58 (it, a point, a radius) says which of them the point is outside of */
+enum { OUTSIDE = 0x33e58 };
+static CodeFn outside_air;
+static float getf(uint32_t a) { const uint32_t u = be32(main_ram + (a & 0x7ffffc)); float f; memcpy(&f, &u, 4); return f; }
+static uint32_t outside_wide(Cpu *c, uint32_t pc)
+{
+    if (!scene_far || wide_k == 1) return outside_air(c, pc);
+    float n[4][4], v[4], across = 0, ahead = 0;
+    for (int i = 0; i < 4; i++) {
+        for (int k = 0; k < 4; k++) n[i][k] = getf(c->g.r[3] + 0x94 + 16 * i + 4 * k);
+        v[i] = n[i][0] * getf(c->g.r[4]) + n[i][1] * getf(c->g.r[4] + 4) + n[i][2] * getf(c->g.r[4] + 8) + n[i][3];
+    }
+    for (int k = 0; k < 3; k++) { const float a = n[0][k] - n[1][k], b = n[0][k] + n[1][k]; across += a * a; ahead += b * b; }     /* the two at the sides: how far the point is from the middle, and ahead */
+    const float side = v[0] - v[1], front = (v[0] + v[1]) * wide_k, by = 0.5f * sqrtf((across + ahead) / (across + ahead * wide_k * wide_k));
+    v[0] = (front + side) * by; v[1] = (front - side) * by;
+    uint32_t out = 0;
+    for (int i = 0; i < 4; i++) if (v[i] + (float)c->g.f[1] <= 0) out |= 1u << i;
+    c->g.r[3] = out;
+    c->left -= 50;
+    return c->g.lr;
+}
+
 void scene_install(Cpu *c)
 {
     if (game == &games[RACJAMDX]) ppc_hook(c, SEEN, &seen, seen_more);
-    else ppc_hook(c, PLANES, &planes, planes_wide);
+    else { ppc_hook(c, PLANES, &planes, planes_wide); ppc_hook(c, OUTSIDE, &outside_air, outside_wide); }
 }

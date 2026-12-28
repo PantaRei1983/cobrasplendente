@@ -99,6 +99,9 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 3. Start `CobraSplendente.exe`, choose the game and press **Build the game**. The first time it downloads a C compiler (99 MB); it takes a few minutes.
 4. Press **Play**. `RacingJamDX.exe` and `FightingWuShu2nd.exe` can then be started by themselves too; they read the files where they are, so keep them.
 
+**With [RecompLauncher](https://recomplauncher.com)** its Easy Setup does all this: choose the folder with your MAME files (the two of one game are enough, folders
+inside are searched too) and press **Set Up**. **Play** then starts the game at once.
+
 **"Windows protected your PC"?** `CobraSplendente.exe` has no digital signature, so Windows may show this blue window the first time you start it. Press
 **More info**, then **Run anyway**. Do so only with a package downloaded from this repository's Releases page.
 
@@ -124,7 +127,8 @@ Both games run, from the boot tests to races and fights, with sound, on Windows 
 an empty `roms` folder.
 
 `recomplauncher.json` goes into the zip too: it tells [RecompLauncher](https://recomplauncher.com) which program to start, where the saves are and which settings
-to show. When RecompLauncher starts the launcher, the button for updates is not there: RecompLauncher brings the new versions itself.
+to show. Its Easy Setup runs `CobraSplendente.exe --prepare --files=FOLDER`, which builds without a window every game whose files are there, prints how far it is and
+leaves `prepared.txt`; `--play=racjamdx` or `--play=bujutsu` starts a built game directly, and opens the launcher's window for one that is not. When RecompLauncher starts the launcher, the button for updates is not there: RecompLauncher brings the new versions itself.
 
 The launcher's update (`src/launcher/update.c`) takes the release with the highest version in its tag (`v0.21b`; one without letters is newer than its betas)
 that is not a draft and has a zip with `windows` in its name. The version of the launcher itself is `VERSION` in `src/launcher/work.h`. Tests:

@@ -351,7 +351,18 @@ int main(int argc, char **argv)
     SetProcessDPIAware();
 #endif
     if (!SDL_getenv("COBRA_HERE")) { char *b = SDL_GetBasePath(); if (b && chdir(b)) {} SDL_free(b); }
+    /* RecompLauncher's ways in (recomplauncher.json): --prepare builds without a window; --play=ID starts a game that is built, the window comes only for one
+     * that is not; --files=FOLDER, for both, is where the player keeps the games' files */
+    const char *files = NULL, *play = NULL;
+    bool prepare = false;
+    for (int i = 1; i < argc; i++) {
+        if (!strncmp(argv[i], "--files=", 8)) files = argv[i] + 8;
+        else if (!strncmp(argv[i], "--play=", 7)) play = argv[i] + 7;
+        else if (!strcmp(argv[i], "--prepare")) prepare = true;
+    }
+    if (prepare) return work_prepare(files);
     if (SDL_Init(SDL_INIT_VIDEO)) return 1;
+    if (play && work_play_now(play, files)) { sys_hand_over(); const int code = sys_wait(); SDL_Quit(); return code; }
     const Uint32 state = window_load();
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
     SDL_Window *w = NULL; SDL_GLContext g = NULL;
@@ -376,7 +387,9 @@ int main(int argc, char **argv)
     work_find();
     if (!work_built(0) || !work_built(1)) sys_new_icons();        /* a new version, seen for the first time */
     for (int g = 1; g >= 0; g--) if (work_built(g) || (*work.file[g].roms && *work.file[g].disk && !work_built(!g))) work_choose(g);      /* the one that is further on */
-    if (argc > 1) { if (!strcmp(argv[1], "--build")) { if (argc > 2) work_choose(!strcmp(argv[2], games[1].id)); work_start(); } else work_take(argv[1]); }
+    if (files) work_search(files);
+    if (play) work_choose(!strcmp(play, games[1].id));
+    else if (argc > 1 && !files) { if (!strcmp(argv[1], "--build")) { if (argc > 2) work_choose(!strcmp(argv[2], games[1].id)); work_start(); } else work_take(argv[1]); }
     const char *shot = SDL_getenv("COBRA_LSHOT") ? SDL_strdup(SDL_getenv("COBRA_LSHOT")) : NULL;              /* tests: FILE.bmp, the window every second */
     for (bool run = true; run; ) {
         SDL_Event e;

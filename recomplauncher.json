@@ -7,14 +7,43 @@
     "program": [
       "CobraSplendente.exe"
     ],
-    "opens": "launcher"
+    "args": [
+      "--files={input:game}"
+    ],
+    "opens": "game"
+  },
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Folder with your MAME files",
+      "help": "racjamdx.zip and 676a04.chd for Racing Jam DX, bujutsu.zip and 645c04.chd for Fighting Wu-Shu 2nd!. One game is enough; folders inside are searched too. The games read the files from there: keep them.",
+      "formats": [
+        { "type": "folder" }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": [
+      "CobraSplendente.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--files={input:game}"
+    ],
+    "label": "Building the games from your files: a C compiler (99 MB) is downloaded, then a few minutes each",
+    "done": [
+      "{install}/prepared.txt"
+    ]
   },
   "games": [
     {
       "id": "racjamdx",
       "name": "Racing Jam DX",
       "console": "arcade",
-      "opens": "launcher",
+      "args": [
+        "--play=racjamdx"
+      ],
+      "opens": "game",
       "saves": [
         "{install}/racingjam_settings.nv",
         "{install}/racingjam.cfg"
@@ -24,7 +53,10 @@
       "id": "bujutsu",
       "name": "Fighting Wu-Shu 2nd!",
       "console": "arcade",
-      "opens": "launcher",
+      "args": [
+        "--play=bujutsu"
+      ],
+      "opens": "game",
       "saves": [
         "{install}/wushu_settings.nv",
         "{install}/wushu.cfg"
