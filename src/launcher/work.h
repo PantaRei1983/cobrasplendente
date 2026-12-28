@@ -6,7 +6,7 @@
 
 #include "../games.h"
 
-#define VERSION "0.30b"                              /* a game built by another version is offered to be built again */
+#define VERSION "0.40b"                              /* a game built by another version is offered to be built again */
 
 enum { S_FILES, S_TOOLS, S_TRANSLATE, S_COMPILE, S_LINK, S_COUNT };
 typedef struct {

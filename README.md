@@ -11,11 +11,21 @@ Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, 
 The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
-Actual version is v0.30b (public beta, for Windows only at moment)
+Actual version is v0.40b (public beta, for Windows only at moment)
 
 <p align="center">  
   <img width="100%" alt="Cobra Splendente launcher Win v0.30b" src="logo/launcher.jpg" />
 </p>
+
+## New in v0.40b
+
+- **Easy Setup in RecompLauncher**: choose the folder with your MAME files once, folders inside are searched too, and the games are built by themselves. Play then
+  starts the game at once.
+- **5.1 surround**, in both games: Esc, Audio, "Speakers". The rear speakers also play what is in front, softer and a moment later, and the subwoofer the bass. The arcade is
+  stereo, and so is the setting from the start.
+- **Fighting Wu-Shu 2nd!, the rain** looks as on the arcade: its drops have their own light and transparency and pass behind things. They were plain white lines, in front of
+  everything.
+- **Fighting Wu-Shu 2nd! in widescreen**: rain, snow and petals fall over the whole width of the picture, no longer in its middle only.
 
 ## New in v0.30b
 
