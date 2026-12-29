@@ -15,7 +15,7 @@
 #define ZIG  "temp/ziglang/zig.exe"
 #define FOR_THIS "cc -target x86_64-windows-gnu -mcpu=x86_64_v2"
 #define LINKED "-Wl,--subsystem,windows"
-#define LIBRARIES "engine/icon.res engine/libcobra.a engine/libSDL2main.a engine/libSDL2.a -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32"
+#define LIBRARIES "engine/icon.res engine/%s engine/libSDL2main.a engine/libSDL2.a -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32"
 #define NOT_THERE " (not Program Files)"
 #define CACHE "temp\\cache"
 #else
@@ -24,7 +24,7 @@
 #define ZIG  "temp/ziglang/zig"
 #define FOR_THIS "cc -target x86_64-linux-gnu.2.28 -mcpu=x86_64_v2"
 #define LINKED ""
-#define LIBRARIES "engine/libcobra.a engine/libSDL2.a -lm -ldl -lpthread"
+#define LIBRARIES "engine/%s engine/libSDL2.a -lm -ldl -lpthread"
 #define NOT_THERE ""
 #define CACHE "temp/cache"
 #endif
@@ -36,10 +36,12 @@ void work_choose(int g) { if (g == work.game || work.running) return; work.game 
 void work_find(void)
 {
     static const char *const d[] = { "roms", "." };
-    for (int g = 0; g < 2; g++) for (int i = 0; i < 2; i++) files_find(&games[g], d[i], work.file[g].roms, sizeof work.file[g].roms, work.file[g].disk, sizeof work.file[g].disk);
+    for (int g = 0; g < GAMES; g++) for (int i = 0; i < 2; i++) files_find(&games[g], d[i], work.file[g].roms, sizeof work.file[g].roms, work.file[g].disk, sizeof work.file[g].disk);
 }
 
-void work_search(const char *dir) { for (int g = 0; g < 2; g++) files_search(&games[g], dir, work.file[g].roms, sizeof work.file[g].roms, work.file[g].disk, sizeof work.file[g].disk); }
+bool work_complete(int g) { return *work.file[g].roms && (*work.file[g].disk || !games[g].chd); }
+int work_id(const char *id) { for (int g = 0; g < GAMES; g++) if (!strcmp(id, games[g].id)) return g; return -1; }
+void work_search(const char *dir) { for (int g = 0; g < GAMES; g++) files_search(&games[g], dir, work.file[g].roms, sizeof work.file[g].roms, work.file[g].disk, sizeof work.file[g].disk); }
 
 void work_take(const char *path)
 {
@@ -47,9 +49,11 @@ void work_take(const char *path)
     char why[200];
     Disk *d;
     const Game *g = roms_load(path, t, t + 0x80000, t + 0x100000, why, sizeof why);
+    char why2[300];
+    if (!g) g = nwk_load(path, NULL, why2, sizeof why2);
     if (g) { work_choose((int)(g - games)); snprintf(work.file[work.game].roms, sizeof work.file[0].roms, "%s", path); work.error[0] = 0; return; }
     d = disk_open(path);
-    for (int i = 0; d && i < 2; i++) if (!strcmp(disk_sha1(d), games[i].sha1)) { g = &games[i]; work_choose(i); snprintf(work.file[i].disk, sizeof work.file[i].disk, "%s", path); work.error[0] = 0; }
+    for (int i = 0; d && i < COBRA_GAMES; i++) if (!strcmp(disk_sha1(d), games[i].sha1)) { g = &games[i]; work_choose(i); snprintf(work.file[i].disk, sizeof work.file[i].disk, "%s", path); work.error[0] = 0; }
     if (g) ;
     else if (d && *disk_sha1(d)) snprintf(work.error, sizeof work.error, "This CHD is neither game's (%s, %s): %s", games[0].chd, games[1].chd, path);
     else snprintf(work.error, sizeof work.error, "Not one of the files needed: %s", path);
@@ -70,23 +74,29 @@ static bool cfg_get(int g, const char *key, char *v, size_t n)
 }
 bool work_present(int g) { return sys_exists(games[g].exe); }
 static bool sha_hex(const char *path, char *hex);
-static const char *engine(void);
+static const char *engine(int g);
 /* the player's files as the built game knows them; built and with both where they were: nothing to do */
-static bool work_has_files(int g) { char a[1024], b[1024]; return cfg_get(g, "roms", a, sizeof a) && cfg_get(g, "disk", b, sizeof b) && *a && *b && sys_exists(a) && sys_exists(b); }
+static bool work_has_files(int g) { char a[1024], b[1024]; return cfg_get(g, "roms", a, sizeof a) && cfg_get(g, "disk", b, sizeof b) && *a && sys_exists(a) && (!games[g].chd || (*b && sys_exists(b))); }
 static bool note(int g)
 {
     FILE *f = file_open(built_txt(g), "w");
     if (!f) return false;
-    fprintf(f, "version=%s\nengine=%s\nroms=%s\ndisk=%s\n", VERSION, engine(), work.file[g].roms, work.file[g].disk);
+    fprintf(f, "version=%s\nengine=%s\nroms=%s\ndisk=%s\n", VERSION, engine(g), work.file[g].roms, work.file[g].disk);
     return fclose(f) == 0;
 }
-/* the game's other half, engine/libcobra.a: a game linked with another one is to be built again, even when the version is the same (a test release) */
-static const char *engine(void) { static char hex[65]; static bool did; if (!did) { did = true; if (!sha_hex("engine/libcobra.a", hex)) *hex = 0; } return hex; }
+/* the game's other half, engine/libcobra.a or libnwk.a: a game linked with another one is to be built again, even when the version is the same (a test release) */
+static const char *library(int g) { return games[g].nwk ? "libnwk.a" : "libcobra.a"; }
+static const char *engine(int g)
+{
+    static char hex[2][65]; static bool did[2]; const int k = games[g].nwk;
+    if (!did[k]) { char p[40]; did[k] = true; snprintf(p, sizeof p, "engine/%s", library(g)); if (!sha_hex(p, hex[k])) *hex[k] = 0; }
+    return hex[k];
+}
 bool work_built(int g)
 {
     char v[80];
     if (!work_present(g) || !cfg_get(g, "version", v, sizeof v) || strcmp(v, VERSION)) return false;
-    return !*engine() || (cfg_get(g, "engine", v, sizeof v) && !strcmp(v, engine()));
+    return !*engine(g) || (cfg_get(g, "engine", v, sizeof v) && !strcmp(v, engine(g)));
 }
 
 /* ---- SHA-256 ------------------------------------------------------------------------------------------------------------------------------- */
@@ -205,6 +215,10 @@ static bool rd(void *d, uint64_t at, void *b, uint32_t n) { return disk_read(d, 
 
 static bool translate(void)
 {
+    if (GAME->nwk) {
+        say("the game starts once, unseen"); work.part = 0.1f;
+        return recompile_nwk(GAME, FILES.roms, folder("gen"), say) > 0 || fail("The programs could not be translated: %s", work.detail);
+    }
     uint8_t *t = malloc(3 * 0x80000);
     char why[200] = "";
     Disk *d = disk_open(FILES.disk);
@@ -235,9 +249,10 @@ static int compiler(void *u)
 
 static bool compile(void)
 {
-    static const char *const cpu[3] = { "main", "sub", "gfx" };
+    static const char *const cpu[3] = { "main", "sub", "gfx" }, *const nwk[2] = { "sub", "sharc" };
     nunits = 0;
-    for (int i = 0; i < 3; i++) { for (int k = 0; k < recomp_files(GAME, i); k++) snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_%d", cpu[i], k); snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_table", cpu[i]); }
+    if (GAME->nwk) for (int i = 0; i < 2; i++) { for (int k = 0; k < nwk_rec_files[i]; k++) snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_%d", nwk[i], k); snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_table", nwk[i]); }
+    else for (int i = 0; i < 3; i++) { for (int k = 0; k < recomp_files(GAME, i); k++) snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_%d", cpu[i], k); snprintf(unit[nunits++].name, sizeof unit[0].name, "%s_table", cpu[i]); }
     SDL_AtomicSet(&next_unit, 0); SDL_AtomicSet(&units_done, 0); SDL_AtomicSet(&units_bad, 0);
     snprintf(work.detail, sizeof work.detail, "0 of %d files", nunits);
     SDL_Thread *t[64];
@@ -255,7 +270,7 @@ static bool link_game(void)
     static char cmd[8000];
     size_t n = (size_t)snprintf(cmd, sizeof cmd, ZIG " " FOR_THIS " -s " LINKED " -o temp/game" EXE);
     for (int i = 0; i < nunits; i++) n += (size_t)snprintf(cmd + n, sizeof cmd - n, " temp/%s/obj/%s.o", GAME->id, unit[i].name);
-    snprintf(cmd + n, sizeof cmd - n, " " LIBRARIES);
+    snprintf(cmd + n, sizeof cmd - n, " " LIBRARIES, library(work.game));
     work.part = 0.2f; snprintf(work.detail, sizeof work.detail, "a moment");
     if (sys_run(cmd, ".", "temp/log_link.txt") != 0) return fail("The game could not be put together: the reason is in temp/log_link.txt.");
     work.part = 0.8f;
@@ -304,20 +319,20 @@ int work_prepare(const char *dir)
 {
     static const float at[S_COUNT + 1] = { 0, 0, 0.25f, 0.35f, 0.95f, 1 };          /* where each step begins, of a game's share */
     static const char *const what[S_COUNT] = { "Starting", "Getting the C compiler", "Translating", "Compiling", "Putting together" };
-    int todo[2], n = 0, ready = 0;
+    int todo[GAMES], n = 0, ready = 0;
     char line[1200];
     sys_print("progress 0 Looking for the games' files");
     work_find();
     if (dir && *dir) work_search(dir);
-    for (int g = 0; g < 2; g++) {
-        const bool roms = *work.file[g].roms, disk = *work.file[g].disk;
+    for (int g = 0; g < GAMES; g++) {
+        const bool roms = *work.file[g].roms, disk = *work.file[g].disk || !games[g].chd;
         if (work_built(g) && ((roms && disk) || work_has_files(g))) { if (roms && disk) note(g); ready++; }          /* the folder may be another one than last time */
         else if (roms && disk) todo[n++] = g;
-        else if (roms || disk) { snprintf(line, sizeof line, "%s: %s is there, %s%s is not.", games[g].title, roms ? "its ROMs' zip" : games[g].chd, roms ? "" : games[g].id, roms ? games[g].chd : ".zip"); sys_print(line); }
+        else if ((roms || disk) && games[g].chd) { snprintf(line, sizeof line, "%s: %s is there, %s%s is not.", games[g].title, roms ? "its ROMs' zip" : games[g].chd, roms ? "" : games[g].id, roms ? games[g].chd : ".zip"); sys_print(line); }
     }
     if (!n && ready) return prepared("progress 1 Already built");
     if (!n) {
-        sys_print("wrong-input game Neither game is complete in that folder. Each needs its two files: racjamdx.zip and 676a04.chd, or bujutsu.zip and 645c04.chd.");
+        sys_print("wrong-input game No game is complete in that folder. They need: racjamdx.zip and 676a04.chd; bujutsu.zip and 645c04.chd; racingj.zip; racingj2.zip; thrilld.zip.");
         return 1;
     }
     { char old[] = "prepared.txt"; remove(old); }
@@ -343,11 +358,11 @@ int work_prepare(const char *dir)
 /* starts a game built before, as Play does; the files may have moved with their folder. False: the window is needed */
 bool work_play_now(const char *id, const char *dir)
 {
-    const int g = !strcmp(id, games[1].id);
-    if (strcmp(id, games[g].id)) return false;
+    const int g = work_id(id);
+    if (g < 0) return false;
     work_choose(g);
     if (!work_built(g)) return false;
-    if (!work_has_files(g)) { if (dir && *dir) work_search(dir); if (*work.file[g].roms && *work.file[g].disk) note(g); }
+    if (!work_has_files(g)) { if (dir && *dir) work_search(dir); if (work_complete(g)) note(g); }
     return work_play();
 }
 

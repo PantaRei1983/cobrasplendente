@@ -24,7 +24,7 @@ static const Patch wu_main[] = {
 static const Patch wu_sub[] = { { 0x0568, 0x4082001c, 0x60000000, "interrupt test" } };
 static const Patch wu_gfx[] = { { 0x38632c, 0x4bfffb99, 0x38600000, "check_one_scene()" } };
 
-const Game games[2] = {
+const Game games[GAMES] = {
     { "racjamdx", "Racing Jam DX", "RacingJamDX" EXE, "racingjam",
       "Car racing, Konami 1997. Needs racjamdx.zip and 676a04.chd.", 384, "676a04.chd", "8e89d3e5099e871b99fccba13adaa3cf8a6b71f0",
       { { "676a01.33d", 0x1e6238f1 }, { "676a02.24r", 0x371978ed }, { "676a03.u17", 0x66f77cbd } }, 0x5b400, 0x18c00, 0x49600, 0x9800, 0x3800, 0x5b400,
@@ -33,4 +33,20 @@ const Game games[2] = {
       "One against one fighting, for one or two players, Konami 1997. Needs bujutsu.zip and 645c04.chd.", 400, "645c04.chd", "c0aabe69f6eb4e4cf748d606ae50674297af6a04",
       { { "645a01.33d", 0xcb1a8683 }, { "645a02.24r", 0x7d1c31bd }, { "645a03.u17", 0x086abd0b } }, 0xe5c00, 0x11600, 0x3da00, 0x7200, 0x3000, 0xcd3e8,
       wu_main, wu_sub, wu_gfx, COUNT(wu_main), COUNT(wu_sub), COUNT(wu_gfx), { 0x62094, 0 }, { 0x022d4, 0 }, { 'G', 'N', '6', '4', '5', 0, 0, 0, 0, 0, 'J', 'A', 'A', 0 }, false },
+    { .id = "racingj", .title = "Racing Jam", .exe = "RacingJam" EXE, .base = "racingj", .about = "Car racing on the NWK-TR board, Konami 1998. Needs racingj.zip.", .lines = 384, .lan = true, .nwk = true },
+    { .id = "racingj2", .title = "Racing Jam: Chapter II", .exe = "RacingJam2" EXE, .base = "racingj2", .about = "Car racing on the NWK-TR board, Konami 1998. Needs racingj2.zip.", .lines = 384, .lan = true, .nwk = true },
+    { .id = "thrilld", .title = "Thrill Drive", .exe = "ThrillDrive" EXE, .base = "thrilld", .about = "A race through the traffic on the NWK-TR board, Konami 1998. Needs thrilld.zip.", .lines = 384, .lan = true, .nwk = true, .handbrake = true },
+};
+
+const NwkGame nwk_games[3] = {
+    { { { "676gnc01.27p", 0x690346b5, 0x200000, R_PROG, 0 }, { "676a04.16t", 0xd7808cb6, 0x200000, R_DATA, 0 }, { "676a05.14t", 0xfb4de1ad, 0x200000, R_DATA, 2 },
+        { "676a13.8x", 0x29077763, 0x400000, R_TEX, 0 }, { "676a14.16x", 0x50a7e3c0, 0x400000, R_TEX, 2 }, { "676gna08.7s", 0x8973f6f2, 0x80000, R_SOUND, 0 },
+        { "676a09.16p", 0xf85c8dc6, 0x400000, R_PCM, 0 }, { "676a10.14p", 0x7b5b7828, 0x400000, R_PCM, 0x400000 }, { "gq676ua_m48t58y.35d", 0xcd182438, 0x2000, R_CLOCK, 0 } }, .code = { { 0, 0x56000 } } },
+    { { { "888a01.27p", 0xd077890a, 0x200000, R_PROG, 0 }, { "676a04.16t", 0xd7808cb6, 0x200000, R_DATA, 0 }, { "676a05.14t", 0xfb4de1ad, 0x200000, R_DATA, 2 }, { "888a06.12t", 0x00cbec4d, 0x200000, R_DATA, 0x400000 },
+        { "888a13.8x", 0x2292f530, 0x400000, R_TEX, 0 }, { "888a14.16x", 0x6a834a26, 0x400000, R_TEX, 2 }, { "888a08.7s", 0x55fbea65, 0x80000, R_SOUND, 0 },
+        { "888a09.16p", 0x11e2fed2, 0x400000, R_PCM, 0 }, { "888a10.14p", 0x328ce610, 0x400000, R_PCM, 0x400000 }, { "gq888ua_m48t58y.35d", 0x1903f6c1, 0x2000, R_CLOCK, 0 } }, .code = { { 0, 0x66000 } } },
+    { { { "713be01.27p", 0xd84a7723, 0x200000, R_PROG, 0 }, { "713a04.16t", 0xc994aaa8, 0x200000, R_DATA, 0 }, { "713a05.14t", 0x6f1e6802, 0x200000, R_DATA, 2 },
+        { "713a13.8x", 0xb795c66b, 0x400000, R_TEX, 0 }, { "713a14.16x", 0x5275a629, 0x400000, R_TEX, 2 }, { "713a08.7s", 0x6a72a825, 0x80000, R_SOUND, 0 },
+        { "713a09.16p", 0x058f250a, 0x400000, R_PCM, 0 }, { "713a10.14p", 0x27f9833e, 0x400000, R_PCM, 0x400000 }, { "gm676ua_m48t58y.35d", 0x2aeeda76, 0x2000, R_CLOCK, 0 }, { "gc713ud.2g", 0xfc9563f5, 0x224, R_KEY, 0 } },
+      .lan_b = true, .code = { { 0, 0xb4000 }, { 0x230000, 0x10000 } } },
 };

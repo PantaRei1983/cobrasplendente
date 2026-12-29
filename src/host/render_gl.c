@@ -11,10 +11,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define F(r, n, a) r (APIENTRY *p##n) a;
-FUNCS(F)
-#undef F
-
 static const char *const vs_text =
     "#version 130\n"
     "in vec3 pos; in vec3 uvw; in vec4 col; in vec4 box; centroid out vec3 tc; centroid out vec4 c; out vec4 lim; out float iz; uniform vec2 screen;\n"
@@ -73,34 +69,6 @@ static uint32_t dirty_lo = 0, dirty_hi = 0x100000;
 typedef struct { float x, y, z, u, v, w, c[4], box[4]; } Gv;          /* box: the texels a shape may show, from middle to middle */
 enum { MAXV = 24576 };
 static Gv *vb; static int nv; static Draw cur; static bool cur_line, have;
-
-static bool shader(GLuint p, GLenum kind, const char *text)
-{
-    const GLuint s = pCreateShader(kind);
-    GLint ok = 0;
-    pShaderSource(s, 1, &text, NULL); pCompileShader(s); pGetShaderiv(s, 0x8B81, &ok);
-    if (!ok) { char log[2000] = ""; pGetShaderInfoLog(s, sizeof log, NULL, log); fprintf(stderr, "[GL] shader: %s\n", log); }
-    pAttachShader(p, s);
-    return ok;
-}
-GLuint rgl_program(const char *v, const char *f)
-{
-    const GLuint p = pCreateProgram();
-    GLint ok = 0;
-    if (!shader(p, VS, v) || !shader(p, FS, f)) return 0;
-    pBindAttribLocation(p, 0, "pos"); pBindAttribLocation(p, 1, "uvw"); pBindAttribLocation(p, 2, "col"); pBindAttribLocation(p, 3, "box");
-    pLinkProgram(p); pGetProgramiv(p, 0x8B82, &ok);
-    return ok ? p : 0;
-}
-GLuint rgl_texture(GLint internal, int w, int h, GLenum fmt, GLenum type, GLint filter)
-{
-    GLuint t;
-    glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, internal, w, h, 0, fmt, type, NULL);
-    return t;
-}
 
 static int want_samples(void) { const int n = rgl_aa < AA_MSAA2 ? 0 : 2 << (rgl_aa - AA_MSAA2); return n > rgl_max_samples ? (rgl_max_samples > 1 ? rgl_max_samples : 0) : n; }
 static void targets(void)
@@ -318,9 +286,7 @@ static const GfxSink sink = { s_draw, s_swap, s_tex };
 
 bool rgl_init(void)
 {
-#define F(r, n, a) *(void **)&p##n = SDL_GL_GetProcAddress("gl" #n); if (!p##n) { fprintf(stderr, "[GL] no gl" #n "\n"); return false; }
-    FUNCS(F)
-#undef F
+    if (!rgl_functions()) return false;
     vb = malloc(MAXV * sizeof *vb);
     prog = rgl_program(vs_text, fs_text); flat = rgl_program(vs_flat, fs_flat);
     if (!vb || !prog || !flat) return false;

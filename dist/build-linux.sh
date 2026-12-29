@@ -41,8 +41,8 @@ C=third_party/libchdr
 CHD="-I$C/include -I$C/deps/lzma-26.02/include -I$C/deps/miniz-3.1.2 -I$C/deps/zstd-1.5.7"
 CC="$ZIG cc $FOR"
 F="-std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -DENG_GL_DYN -Wno-everything -fno-sanitize=undefined -Isrc -Iengine -I$SDL/include -I$SDL/include/SDL2 $CHD -isystem $SDL/system"
-compile() {     # source, extra flags: an object, when the source or a header is newer
-    local o=$O/$(echo "$1" | tr '/' '_' | sed 's/c$/o/')
+compile() {     # source, extra flags, a name for this way of compiling it: an object, when the source or a header is newer
+    local o=$O/$3$(echo "$1" | tr '/' '_' | sed 's/c$/o/')
     if [ ! -f $o ] || [ -n "$(find "$1" src engine third_party logo -newer $o \( -name '*.h' -o -path 'logo/*' -o -path "$1" \) -print -quit)" ]; then echo "  $1" >&2; $CC $F $2 -c "$1" -o $o; fi
     echo $o
 }
@@ -50,23 +50,30 @@ GAME="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libc
 for f in $(ls src/*.c | grep -vE 'headless|board.c') src/host/*.c engine/*.c; do GAME="$GAME $(compile $f)"; done
 GAME="$GAME $(compile src/board.c -DRECOMPILED)"
 rm -f $O/libcobra.a; $ZIG ar rcs $O/libcobra.a $GAME
+# the same for the NWK-TR games: another board, the same window and controls
+NWK_CORE="$(ls src/nwk/*.c | grep -vE 'render.c|cobra.c|headless.c')"; SHARED="src/ppc.c src/ppc_dec.c src/p403.c src/psac.c src/sound.c src/files.c src/games.c"
+NWK="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c)"
+for f in $SHARED engine/*.c $(ls src/host/*.c | grep -vE 'host/host.c|input.c|render_gl.c|texcache.c'); do NWK="$NWK $(compile $f)"; done
+for f in $NWK_CORE src/nwk/render.c src/nwk/cobra.c src/host/host.c src/host/input.c; do NWK="$NWK $(compile $f '-DNWK -DRECOMPILED' nwk_)"; done
+rm -f $O/libnwk.a; $ZIG ar rcs $O/libnwk.a $NWK
 SYS="-lm -ldl -lpthread"
 
 # --- the launcher and what it takes along
 VERSION=$(sed -n 's/^#define VERSION "\([^"]*\)".*/\1/p' src/launcher/work.h)
-L="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) $(compile src/files.c) $(compile src/games.c) $(compile src/ppc_dec.c)"
-for f in src/launcher/*.c src/recomp/recomp.c src/recomp/game.c; do L="$L $(compile $f)"; done
+L="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c) $(compile engine/gl_dyn.c) "
+for f in $SHARED $NWK_CORE src/launcher/*.c $(ls src/recomp/*.c | grep -v main.c); do          # (with the NWK-TR board: its games unpack their programs themselves)
+    L="$L $(compile $f)"; done
 rm -rf $R; mkdir -p $R/engine/fonts $R/roms $R/licenses
 $CC -s -o $R/CobraSplendente $L $SDL/lib/libSDL2.a $SYS
 cp dist/CobraSplendente.sh $R/
-cp $O/libcobra.a $SDL/lib/libSDL2.a src/ppc.h src/ppc_ops.h $R/engine/
+cp $O/libcobra.a $O/libnwk.a $SDL/lib/libSDL2.a src/ppc.h src/ppc_ops.h src/nwk/sharc.h src/nwk/sharc_ops.h $R/engine/
 cp third_party/fonts/* $R/engine/fonts/
 cp dist/icon.bmp $R/engine/                 # the windows' icon
 cp LICENSE THIRD_PARTY.md $R/licenses/; cp engine/LICENSE $R/licenses/engine.txt; cp $C/LICENSE.txt $R/licenses/libchdr.txt; cp third_party/smaa/LICENSE.txt $R/licenses/SMAA.txt; cp $SDL/SDL2-$SDL_VER/LICENSE.txt $R/licenses/SDL2.txt; cp third_party/fonts/OFL-Poppins.txt $R/licenses/Poppins.txt
 # the notes: a beginning of its own, then the same as on Windows
-{ sed "s/@VERSION@/$VERSION/" dist/README-linux.txt; sed -n '/^KEYS, IN BOTH GAMES/,$p' "dist/READ ME.txt" | tr -d '\r'; } > "$R/READ ME.txt"
+{ sed "s/@VERSION@/$VERSION/" dist/README-linux.txt; sed -n '/^KEYS, IN ALL THE GAMES/,$p' "dist/READ ME.txt" | tr -d '\r'; } > "$R/READ ME.txt"
 cp recomplauncher.json $R/                 # how RecompLauncher (and others) set this up, read only from the release
-printf 'Racing Jam DX: racjamdx.zip and 676a04.chd\nFighting Wu-Shu 2nd!: bujutsu.zip and 645c04.chd\n' > "$R/roms/put the files here.txt"
+printf 'Racing Jam DX: racjamdx.zip and 676a04.chd\nFighting Wu-Shu 2nd!: bujutsu.zip and 645c04.chd\nRacing Jam: racingj.zip\nRacing Jam, Chapter II: racingj2.zip\nThrill Drive: thrilld.zip\n' > "$R/roms/put the files here.txt"
 find $R -type f -exec chmod 644 {} +; chmod 755 $R/CobraSplendente $R/CobraSplendente.sh
 (cd $OUT && rm -f cobrasplendente-linux.zip && zip -q -r cobrasplendente-linux.zip cobrasplendente-linux)
 ls -la $R $OUT/cobrasplendente-linux.zip
@@ -74,7 +81,7 @@ ls -la $R $OUT/cobrasplendente-linux.zip
 if [ $# -ge 2 ]; then
     T=$OUT/test-linux; mkdir -p $T/fonts $T/roms $T/engine $OUT/gen; rm -f $OUT/gen/*
     [ -f build/lib/libchdr.a ] || ./build.sh
-    gcc -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -w -Isrc $CHD src/recomp/*.c src/ppc_dec.c src/files.c src/games.c build/lib/libchdr.a -o $OUT/recomp -lm
+    gcc -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -w -Isrc $CHD src/recomp/*.c $SHARED $NWK_CORE build/lib/libchdr.a -o $OUT/recomp -lm
     $OUT/recomp "$1" "$2" $OUT/gen
     ls $OUT/gen/*.c | xargs -P 2 -I{} sh -c '[ {}.o -nt {} ] || '"$CC -std=gnu11 -O2 -Wno-everything -fno-sanitize=undefined -Isrc"' -c {} -o {}.o'
     $CC -s -o $T/$($OUT/recomp "$1") $OUT/gen/*.o $O/libcobra.a $SDL/lib/libSDL2.a $SYS

@@ -81,8 +81,7 @@ static size_t zip_read(void *u, mz_uint64 at, void *b, size_t n) { FILE *f = u; 
 const Game *roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uint8_t *rom_gfx, char *why, int whyn)
 {
     uint8_t *const to[3] = { rom_main, rom_sub, rom_gfx };
-    enum { GAMES = sizeof games / sizeof *games };
-    bool got[GAMES][3] = { { false } };
+    bool got[COBRA_GAMES][3] = { { false } };
     FILE *f = file_open(path, "rb");
     char magic[4] = "";
     if (f && fread(magic, 1, 4, f) == 4 && !memcmp(magic, "PK", 2)) {
@@ -94,11 +93,11 @@ const Game *roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uin
             for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); i++) {
                 mz_zip_archive_file_stat st;
                 if (!mz_zip_reader_file_stat(&z, i, &st) || st.m_uncomp_size != ROM) continue;
-                for (int g = 0; g < GAMES; g++) for (int k = 0; k < 3; k++) if (st.m_crc32 == games[g].rom[k].crc) got[g][k] = mz_zip_reader_extract_to_mem(&z, i, to[k], ROM, 0);
+                for (int g = 0; g < COBRA_GAMES; g++) for (int k = 0; k < 3; k++) if (st.m_crc32 == games[g].rom[k].crc) got[g][k] = mz_zip_reader_extract_to_mem(&z, i, to[k], ROM, 0);
             }
             mz_zip_reader_end(&z);
         }
-    } else for (int g = 0; g < GAMES; g++) for (int k = 0; k < 3; k++) {       /* a folder with the three files */
+    } else for (int g = 0; g < COBRA_GAMES; g++) for (int k = 0; k < 3; k++) {       /* a folder with the three files */
         char p[1200];
         snprintf(p, sizeof p, "%s/%s", path, games[g].rom[k].name);
         FILE *r = file_open(p, "rb");
@@ -108,7 +107,7 @@ const Game *roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uin
     }
     if (f) fclose(f);
     int best = 0, most = 0;
-    for (int g = 0; g < GAMES; g++) {
+    for (int g = 0; g < COBRA_GAMES; g++) {
         const int n = got[g][0] + got[g][1] + got[g][2];
         if (n == 3) return &games[g];
         if (n > most) { most = n; best = g; }
@@ -118,12 +117,56 @@ const Game *roms_load(const char *path, uint8_t *rom_main, uint8_t *rom_sub, uin
     return NULL;
 }
 
+const Game *nwk_load(const char *path, void (*each)(const NwkRom *, const uint8_t *), char *why, int whyn)
+{
+    enum { N = GAMES - RACINGJ, ZIPS = N + 1 };
+    char p[ZIPS][1200]; FILE *f[ZIPS] = { NULL }; mz_zip_archive z[ZIPS]; bool open[ZIPS] = { false };
+    const Game *found = NULL; int most = 0; const char *miss = ""; int near_game = 0;
+    size_t cut = strlen(path); while (cut && path[cut - 1] != '/' && path[cut - 1] != '\\') cut--;
+    for (int i = 0; i < ZIPS; i++) {
+        if (i) snprintf(p[i], sizeof p[i], "%.*s%s.zip", (int)cut, path, games[RACINGJ + i - 1].id); else snprintf(p[i], sizeof p[i], "%s", path);
+        if (i && !open[0]) break;
+        if (i && !strcmp(p[i], path)) continue;
+        f[i] = file_open(p[i], "rb");
+        if (!f[i]) continue;
+        memset(&z[i], 0, sizeof z[i]); z[i].m_pRead = zip_read; z[i].m_pIO_opaque = f[i];
+        fseeko(f[i], 0, SEEK_END);
+        open[i] = mz_zip_reader_init(&z[i], (mz_uint64)ftello(f[i]), 0);
+    }
+    for (int g = 0; g < N && !found && open[0]; g++) {
+        const NwkRom *const r = nwk_games[g].rom; int zip[12], at[12], own = 0, have = 0, all = 0; const char *m = "";
+        for (; all < 12 && r[all].name; all++) {
+            zip[all] = -1;
+            for (int k = 0; k < ZIPS && zip[all] < 0; k++) for (mz_uint i = 0; open[k] && i < mz_zip_reader_get_num_files(&z[k]); i++) {
+                mz_zip_archive_file_stat st;
+                if (mz_zip_reader_file_stat(&z[k], i, &st) && st.m_crc32 == r[all].crc && st.m_uncomp_size == r[all].size) { zip[all] = k; at[all] = (int)i; if (!k) own++; break; }
+            }
+            if (zip[all] < 0) m = r[all].name; else have++;
+        }
+        /* its own program is what makes it this game: the rest can be shared */
+        if (own && have > most) { most = have; miss = m; near_game = g; }
+        if (have < all || zip[0]) continue;
+        found = &games[RACINGJ + g];
+        for (int k = 0; k < all && each; k++) {
+            size_t n; void *const d = mz_zip_reader_extract_to_heap(&z[zip[k]], (mz_uint)at[k], &n, 0);
+            if (!d) { found = NULL; most = 1; miss = r[k].name; near_game = g; break; }
+            each(&r[k], d); free(d);
+        }
+        if (!found) break;
+    }
+    for (int i = 0; i < ZIPS; i++) { if (open[i]) mz_zip_reader_end(&z[i]); if (f[i]) fclose(f[i]); }
+    if (!found && why) { if (most) snprintf(why, (size_t)whyn, "%s, missing or different: %s", games[RACINGJ + near_game].title, miss); else snprintf(why, (size_t)whyn, "not the ROMs of an NWK-TR game"); }
+    return found;
+}
+
 static void look(const Game *g, const char *path, char *roms, int romsn, char *disk, int diskn)
 {
     const size_t n = strlen(path);
     if (n < 4) return;
     const char *e = path + n - 4;
-    if (!strcmp(e, ".zip") || !strcmp(e, ".ZIP")) {
+    if (g->nwk) {
+        if ((!strcmp(e, ".zip") || !strcmp(e, ".ZIP")) && !*roms && nwk_load(path, NULL, NULL, 0) == g) snprintf(roms, (size_t)romsn, "%s", path);
+    } else if (!strcmp(e, ".zip") || !strcmp(e, ".ZIP")) {
         uint8_t *t = *roms ? NULL : malloc(3 * ROM);
         if (t && roms_load(path, t, t + ROM, t + 2 * ROM, NULL, 0) == g) snprintf(roms, (size_t)romsn, "%s", path);
         free(t);
@@ -178,11 +221,11 @@ static bool found_one(void *u, const char *path, const char *name, bool folder)
     const Find *f = u;
     const size_t id = strlen(f->g->id);
     if (folder) {                              /* the ROMs unpacked, in a folder of the game's name */
-        uint8_t *t = *f->roms || !same_name(name, f->g->id, id) ? NULL : malloc(3 * ROM);
+        uint8_t *t = *f->roms || f->g->nwk || !same_name(name, f->g->id, id) ? NULL : malloc(3 * ROM);
         if (t && roms_load(path, t, t + ROM, t + 2 * ROM, NULL, 0) == f->g) snprintf(f->roms, (size_t)f->romsn, "%s", path);
         free(t);
-    } else if (!f->by_name || same_name(name, f->g->chd, strlen(f->g->chd)) || (strlen(name) == id + 4 && !strncmp(name, f->g->id, id))) look(f->g, path, f->roms, f->romsn, f->disk, f->diskn);
-    return !*f->roms || !*f->disk;
+    } else if (!f->by_name || (f->g->chd && same_name(name, f->g->chd, strlen(f->g->chd))) || (strlen(name) == id + 4 && !strncmp(name, f->g->id, id))) look(f->g, path, f->roms, f->romsn, f->disk, f->diskn);
+    return !*f->roms || (f->g->chd && !*f->disk);
 }
 
 void files_find(const Game *g, const char *dir, char *roms, int romsn, char *disk, int diskn) { Find f = { g, roms, disk, romsn, diskn, false }; walk(dir, 0, found_one, &f); }

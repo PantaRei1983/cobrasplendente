@@ -1,4 +1,4 @@
-/* games.h -- what differs between the two games: files, where their programs are on the disk, the words changed in them (the reasons and most of the
+/* games.h -- what differs between the games: files, where their programs are on the disk, the words changed in them (the reasons and most of the
  * places are MAME's), for the board (which changes them in memory), the recompiler (which translates them changed) and the launcher */
 #ifndef GAMES_H
 #define GAMES_H
@@ -25,7 +25,18 @@ typedef struct Game {
     uint32_t rom_sub_nop[2], rom_gfx_nop[2];   /* self-tests of the boot ROMs that are skipped; their checksums are corrected */
     uint8_t nvram[14];                         /* what the settings memory of a new board begins with */
     bool lan;                                  /* the LAN board, with the tilemaps, the switches and the wheel; without it the controls are on JVS */
+    bool nwk, handbrake;                       /* an NWK-TR game: no disk, its files are in nwk_games; a hand brake on that cabinet */
 } Game;
-extern const Game games[2];
-enum { RACJAMDX, BUJUTSU };
+enum { RACJAMDX, BUJUTSU, COBRA_GAMES, RACINGJ = COBRA_GAMES, RACINGJ2, THRILLD, GAMES };        /* the Cobra's first */
+extern const Game games[GAMES];
+
+/* an NWK-TR game's files, as MAME has them */
+enum { R_PROG, R_DATA, R_TEX, R_SOUND, R_PCM, R_CLOCK, R_KEY };              /* what a ROM is for; R_KEY: the security chip */
+typedef struct { const char *name; uint32_t crc, size; uint8_t what; uint32_t at; } NwkRom;
+typedef struct NwkGame {
+    NwkRom rom[12];
+    bool lan_b;                                /* its own network board, with the security chip */
+    struct { uint32_t at, size; } code[2];     /* the 403's program, once unpacked into its memory (from 80000000) */
+} NwkGame;
+extern const NwkGame nwk_games[GAMES - RACINGJ];     /* in the order of games[RACINGJ ..] */
 #endif

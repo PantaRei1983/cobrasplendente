@@ -40,3 +40,15 @@ float steer_pad(Steer *s, float stick, bool keys, bool handbrake, const CarState
     s->wheel += clamp(to - s->wheel, 0.2f);    /* hands need a twelfth of a second from the middle to the lock */
     return s->wheel;
 }
+
+/* The NWK-TR games: how fast the car turns is not known here, only its speed. So the stick's end is a smaller lock the faster the car goes, as much as a hand would
+ * give the wheel there; all of it stays there with the hand brake and at walking pace */
+float steer_speed(Steer *s, float stick, bool keys, bool handbrake, float kmh, float sensitivity)
+{
+    static const float lock[][2] = { { 50, 1 }, { 80, 0.62f }, { 110, 0.5f }, { 150, 0.4f }, { 200, 0.33f }, { 260, 0.28f } };
+    const bool back = fabsf(stick) < fabsf(s->stick) || stick * s->stick < 0;
+    s->stick += clamp(stick - s->stick, back ? 0.34f : keys ? 0.085f : 0.25f);
+    const float to = clamp(copysignf(powf(fabsf(s->stick), 1.3f), s->stick) * (handbrake || kmh < 50 ? 1 : at(lock, 6, kmh) * sensitivity), 1);
+    s->wheel += clamp(to - s->wheel, 0.2f);
+    return s->wheel;
+}

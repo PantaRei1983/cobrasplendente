@@ -1,14 +1,15 @@
-COBRASPLENDENTE v@VERSION@ - A KONAMI COBRA ARCADE HARDWARE STATIC RECOMPILATION FOR PC WINDOWS 10/11 64-bit
+COBRASPLENDENTE v@VERSION@ - A STATIC RECOMPILATION OF KONAMI'S COBRA AND NWK-TR ARCADE HARDWARE FOR PC WINDOWS 10/11 64-bit
 
-RACING JAM DX (Konami, 1997) and FIGHTING WU-SHU 2ND! (Konami, 1997) ON WINDOWS
+RACING JAM DX and FIGHTING WU-SHU 2ND! (Konami, 1997), RACING JAM, RACING JAM: CHAPTER II and THRILL DRIVE (Konami, 1998) ON WINDOWS
 ===============================================================================
 
 What you need: a 64-bit Windows 10 or 11, a graphics card with OpenGL 3, about 1 GB free while a game is built, and MAME's files
   Racing Jam DX          racjamdx.zip (the boot ROMs) and 676a04.chd (the hard disk)
   Fighting Wu-Shu 2nd!   bujutsu.zip and 645c04.chd
+  Racing Jam             racingj.zip       Racing Jam: Chapter II   racingj2.zip       Thrill Drive   thrilld.zip     (these three have no disk)
 One game alone is fine too.
 
-THE RIGHT FILES
+THE RIGHT FILES (the three zips without a disk: the list is on the project's page)
   racjamdx.zip   676a01.33d  CRC 1e6238f1     676a02.24r  CRC 371978ed     676a03.u17  CRC 66f77cbd
   bujutsu.zip    645a01.33d  CRC cb1a8683     645a02.24r  CRC 7d1c31bd     645a03.u17  CRC 086abd0b
   676a04.chd     SHA-1 8e89d3e5099e871b99fccba13adaa3cf8a6b71f0
@@ -20,17 +21,17 @@ THE RIGHT FILES
 2. Put the files in the roms folder (or drop them on the launcher's window: it knows which game they are of).
 3. Start CobraSplendente.exe, choose the game at the top and press "Build the game". It downloads a C compiler (99 MB, once),
    translates the game's own programs and compiles them: a few minutes. At the end it asks whether to delete the temporary files;
-   if you are going to build the other game too, keep them until then: the compiler is among them.
-4. Press Play. From then on RacingJamDX.exe and FightingWuShu2nd.exe can be started by themselves; they read the files where they
+   if you are going to build another game too, keep them until then: the compiler is among them.
+4. Press Play. From then on the games (RacingJamDX.exe, FightingWuShu2nd.exe, RacingJam.exe, RacingJam2.exe, ThrillDrive.exe) can be started by themselves; they read the files where they
    are, so keep them.
-WITH RECOMPLAUNCHER: its Easy Setup does steps 2 and 3. Choose the folder with your MAME files (the two of one game are enough) and press Set Up; Play
-then starts the game at once. For the other game later, put its two files in the same folder and set up again.
+WITH RECOMPLAUNCHER: its Easy Setup does steps 2 and 3. Choose the folder with your MAME files (those of one game are enough) and press Set Up; Play
+then starts the game at once. For another game later, put its files in the same folder and set up again.
 The launcher's window can have any size; F11 or its button fills the screen, Esc comes back. It opens again as it was left (CobraSplendente.cfg).
 
 A NEW VERSION: press "Check for updates", under the launcher's version. It asks GitHub, and if there is a newer one downloads it, puts it in this folder and
 starts again; your files, settings and games stay. Then press "Update the game", for each game. By hand: unpack the new zip over the old folder.
 
-KEYS, IN BOTH GAMES (all can be changed: Esc, Controls)
+KEYS, IN ALL THE GAMES (all can be changed: Esc, Controls)
   F7  3D texture filter       F8   antialiasing    (with P first, on a picture that stands still)
   Esc  menu (gamepad: R3)     F11  full screen     F12  screenshot     P  pause     F2  test menu     9  service
 
@@ -96,9 +97,22 @@ SERVICE MODE (the machine's own settings: difficulty, coins, sound)
   GAME MODE.
 
 
+RACING JAM, RACING JAM: CHAPTER II, THRILL DRIVE
+------------------------------------------------
+The very first start fills the machine's settings memory and takes a little longer. Keys, gamepad, wheel, vibration and force feedback are as in Racing Jam DX, with what the
+cabinet has: Esc, Controls shows it. To choose on the select screens steer, and press the gas.
+  Racing Jam and Chapter II   View (V, Y) and Start change the view. Esc, Machine:
+      Cabinet   "with hand brake, clutch and gear gate" from the start: the clutch works by itself with Gear up / down, or is yours. The others are the simpler machines
+                the game was sold in: a lever that goes up and down, with or without a hand brake.
+      Region    USA, Europe, Japan or Asia. Both take effect when the menu is closed: the machine starts again.
+  Thrill Drive                a lever that goes up and down (Z / A, RB / LB) and a hand brake (Space, A). View or Start: from the driver's seat or from behind.
+Steering "Gamepad": at speed the stick's end is a smaller turn of the wheel, all of it at walking pace and with the hand brake; "Sensitivity" changes how much.
+SERVICE MODE: F2 while the demo runs; Up / Down choose, Start (Enter) changes, GAME MODE leaves.
+
+
 WIDESCREEN
   On from the start: more of the scene at the sides, nothing stretched. Esc, Display, Widescreen turns it off. The title and select screens
-  stay 4:3 in the middle. Where Racing Jam DX's time, map and dials go: Esc, Machine.
+  stay 4:3 in the middle. Where a race's time, map and dials go: Esc, Machine.
   Esc, Display, Aspect ratio is the shape of the picture: automatic (the screen's, or an ultrawide resolution's), 16:9, 21:9 or 32:9.
   Resolution (Esc, Display): a new one is applied when you leave the page. A window asks whether to use it or keep the one in use.
   An ultrawide resolution (21:9 such as 3440 x 1440, 32:9 such as 3840 x 1080) asks for exclusive full screen, which switches the monitor and fills it, or
@@ -115,6 +129,6 @@ SMOOTHER PICTURE (Esc, Display; from the start everything is as in the arcade)
   Antialiasing        MSAA 2x / 4x / 8x: the best edges, made by the graphics card. SMAA and FXAA: nearly as good for less work; FXAA is a little softer.
                       The writing over the scene is not touched.
 
-Something wrong? racingjam.log or wushu.log beside the game says what happened; the [PACE] lines say how regular the pictures were.
+Something wrong? The .log file beside the game (racingjam, wushu, racingj, racingj2, thrilld) says what happened; the [PACE] lines say how regular the pictures were.
 
 Nothing of the games is in this package. Licences: the licenses folder.

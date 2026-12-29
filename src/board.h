@@ -83,12 +83,14 @@ void board_dac(uint32_t sample);               /* 16-bit left, right, at 44.1 kH
 uint16_t rf5c400_r(uint32_t reg);
 void rf5c400_w(uint32_t reg, uint16_t v);
 void sound_sync(void);
+void sound_rom(uint32_t at, const uint8_t *le, uint32_t words);          /* NWK-TR: the samples are in ROM */
 int sound_take(int16_t (**samples)[2]);        /* what was made since the last call: stereo, 44.1 kHz */
 
 /* psac.c: K001604 tilemaps on the LAN board */
 uint32_t psac_r(uint32_t a, int size);
 void psac_w(uint32_t a, uint32_t v, int size);
 void psac_reset(void);
+extern bool psac_555;
 bool psac_changed(void);                       /* since the last time this was asked */
 void psac_draw(uint32_t *dst, int pitch, int w, int h, bool front);
 #endif

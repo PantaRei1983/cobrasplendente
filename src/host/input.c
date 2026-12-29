@@ -42,6 +42,15 @@ enum { MAXACT = 32 };
 _Static_assert(NDRIVE <= MAXACT && NFIGHT <= MAXACT, "actions");
 static const Act *act = drive; static int nact = NDRIVE;
 #define FIGHT (act == fight)
+#ifdef NWK
+extern int nwk_cabinet;
+static int cabinet(void) { return game->handbrake ? 1 : nwk_cabinet; }
+#else
+static int cabinet(void) { return 2; }
+#endif
+static bool lacks(int a) { return cabinet() < 2 && (a == A_CLUTCH || (a >= A_G1 && a <= A_REV) || (a == A_HAND && cabinet() < 1)); }        /* this cabinet has no such thing */
+static int shown_n(void) { int n = 0; for (int a = 0; a < nact; a++) n += !lacks(a); return n; }
+static int shown_at(int n) { int a = 0; for (; a < nact; a++) if (!lacks(a) && !n--) break; return a; }
 
 static eb_row bind[MAXACT];
 typedef struct { char guid[40]; int axes, buttons, kind, idx, dir, rest, nth; } Raw;       /* kind 0 none, 1 axis, 2 button, 3 hat (dir = its mask); rest: where the axis stands untouched;
@@ -178,10 +187,14 @@ static int row(int n)                          /* the page's nth row: each way o
         { R_MODE, R_CURVE, R_SPEED, R_LOCK, R_HELP, R_DEAD, R_SHAKE, R_CLUTCH, R_RESET, R_VIEW, -1 }, { R_FIRST, R_RESET, R_VIEW, -1 } };
     const int m = FIGHT ? 3 : mode;
     int i = 0;
-    for (; at[m][i] >= 0; i++) if (i == n) return at[m][i];
-    return R_ACT + n - i;
+    for (int k = 0; at[m][k] >= 0; k++) {
+        const int r = at[m][k];
+        if (game->nwk && (r == R_BENDS || r == R_HAND || (r == R_CLUTCH && cabinet() < 2))) continue;       /* (what they change is Racing Jam DX's) */
+        if (i++ == n) return r;
+    }
+    return R_ACT + shown_at(n - i);
 }
-static int pg_n(void) { int n = 0; while (row(n) < R_ACT) n++; return n + nact; }
+static int pg_n(void) { int n = 0; while (row(n) < R_ACT) n++; return n + shown_n(); }
 static bool pg_val(int r) { return row(r) != R_RESET; }
 static bool any_wheel(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].js && eng_ffb_capable(dev[i].js)) return true; return false; }
 static bool any_shaker(void) { for (int i = 0; i < MAXDEV; i++) if (dev[i].gc && SDL_GameControllerHasRumble(dev[i].gc)) return true; return false; }
@@ -259,7 +272,8 @@ static void pg_notes(void (*line)(const char *fmt, ...))
         line("An arcade stick that is no gamepad: choose the row (gamepad), press Enter and push the lever or the button.");
         return;
     }
-    if (mode == M_PAD) {
+    if (mode == M_PAD && game->nwk) line("Gamepad: at speed the stick's end is a smaller turn of the wheel; all of it at walking pace and with the hand brake.");
+    else if (mode == M_PAD) {
         line("Gamepad: the stick says how fast the car turns; the wheel is turned for you, against a slide too.");
         line("Hand brake sensitivity: the same while the hand brake is pulled: lower for a calmer slide, higher to turn round.");
         line("Slow bends: under 75 km/h the game's cars are heavy, slow to turn and to stop turning. Quick: they answer as they do at speed.");
@@ -386,7 +400,8 @@ void input_update(void)
             board_car(&c);
             if (quick_bends && c.race && !c.quick && c.forward && c.kmh > 25 && fabsf(c.slide) < 12) { board_car_quick(); c.quick = true; }
             pad.wheel = wheel;
-            wheel = steer_pad(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, &c, (hand ? hand_sens : pad_sens) / 100.0f);
+            if (game->nwk) wheel = steer_speed(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, c.kmh, pad_sens / 100.0f);
+            else wheel = steer_pad(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, &c, (hand ? hand_sens : pad_sens) / 100.0f);
         }
         else if (mode == M_WHEEL && kl == kr) wheel = copysignf(m, s);
         else if (mode == M_WHEEL) wheel = ramp(wheel, kr ? 1 : -1, 0.045f);
@@ -426,6 +441,7 @@ void input_update(void)
     Inputs n = { .start = on[A_START], .view = on[A_VIEW], .coin = on[A_COIN], .service = on[A_SERVICE], .test = on[A_TEST] };
     n.gear_left = in == 1 || in == 2; n.gear_right = in == 5 || in == 6; n.gear_up = in & 1; n.gear_down = in && !(in & 1);
     if (service && !h) { n.gear_up = up; n.gear_down = down && !up; }
+    if (cabinet() < 2 && !service) { n.gear_left = n.gear_right = false; n.gear_up = on[A_UP]; n.gear_down = on[A_DOWN] && !on[A_UP]; }
     n.wheel = (uint16_t)(0x200 + wheel * (real || mode == M_WHEEL ? STOP : LOCK)); n.gas = (uint16_t)(pedal[0] * 0x3ff); n.brake = (uint16_t)(pedal[1] * 0x3ff); n.handbrake = (uint16_t)(pedal[2] * 0x3ff);
     n.clutch = (uint16_t)((shifting && auto_clutch ? 1 : pedal[3]) * 0x3ff);
     inputs = n;

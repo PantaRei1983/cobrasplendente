@@ -1,0 +1,47 @@
+/* nwk.h -- Konami's NWK-TR board: a PowerPC 403 for the game, a 68000 for the sound, and two equal video boards with a SHARC, a 3dfx Voodoo and a K001604 each,
+ * which draw the pictures in turn */
+#ifndef NWK_H
+#define NWK_H
+#include "../ppc.h"
+#include "../games.h"
+#include "sharc.h"
+
+extern const NwkGame *nwk;                     /* the one nwk_init found */
+
+typedef struct { bool start, coin, service, test, gear_up, gear_down, gear_left, gear_right; uint16_t wheel, gas, brake, handbrake, clutch; } NwkInputs;       /* 1 = pressed; 0..0xfff */
+extern NwkInputs nwk_in;
+
+extern Cpu cpu_sub;                            /* the 403: the name p403.c and sound.c know it by */
+extern Sharc sharc[2];
+extern uint8_t nwk_ram[0x400000];
+extern int64_t nwk_ticks;                      /* 800 MHz */
+extern uint32_t nwk_frames;
+extern int nwk_shown;                          /* the video board on the screen */
+extern bool nwk_original;                      /* 55.21 Hz, not 60 */
+extern float nwk_wide;                         /* the picture's shape over 4:3 */
+extern char nwk_failure[400];
+
+bool nwk_init(const char *zip);
+void nwk_reset(void);
+void nwk_frame(void);                          /* to the start of the next vertical blank */
+void nwk_nvram(const char *file, bool save);
+/* Racing Jam's settings memory begins with the cabinet's name, and the one program serves them all: 0 GQ, a wheel, two pedals and a lever that springs back; 1 GM,
+ * with a hand brake; 2 GN, with a clutch and a gate of six gears too. Region: 0 USA, 1 Europe, 2 Japan, 3 Asia. For the next start of the machine */
+void nwk_identity(int cabinet, int region);
+uint8_t nwk_motor(void);
+struct Voodoo *nwk_voodoo(int board);
+
+/* sound68.c: the 68000 and the chip between it and the 403 (K056800) */
+void snd_init(const uint8_t *rom);
+void snd_reset(void);
+void snd_run(int64_t until);
+uint8_t snd_host_r(int reg);
+void snd_host_w(int reg, uint8_t v);
+
+/* lan.c: the network board, alone on its line; its programmable chips are loaded by the game, and on Thrill Drive it holds the security chip */
+void lan_init(const uint8_t *key, bool with_key);
+void lan_reset(void);
+void lan_restart(bool line);
+uint8_t lan_r(int chip, uint32_t a);
+void lan_w(int chip, uint32_t a, uint8_t v);
+#endif

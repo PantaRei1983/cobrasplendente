@@ -1,4 +1,5 @@
-/* host.c -- the game in a window, Racing Jam DX or Fighting Wu-Shu 2nd!, on Windows and Linux.
+/* host.c -- the game in a window, on Windows and Linux. Compiled twice: for the Cobra's games, and with NWK defined for those of the NWK-TR board, which
+ * src/nwk/cobra.c makes look like a Cobra.
  *
  *   Esc menu (pad: R3, or Start held), F11 / Alt+Enter full screen, F12 screenshot, P pause; the rest is in the menu's Controls page.
  * The player's ROM zip and CHD are looked for in roms/ and beside the program. Tests: --frames N, --shots F,F,.. PREFIX, --keys "F-F:start,.." */
@@ -48,12 +49,21 @@ static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv(
 /* ---- the menu's Machine page -------------------------------------------------------------------------------------------------------------- */
 enum { LIGHT = 120 };                          /* as other versions of the game are shown on a PC (measured: 119 %) */
 static bool low_lag; static int lag_late, lag_frames;
-enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD };
-static int m_n(void) { return game->lan ? 8 : 4; }
-static int m_row(int r) { static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
+enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD, M_CABINET, M_REGION };
+#ifdef NWK
+extern int nwk_cabinet, nwk_region;            /* Racing Jam: src/nwk/nwk.h */
+static bool other_machine; static void machine_again(void);
+#endif
+static int m_n(void) { return game->nwk ? game->handbrake ? 5 : 7 : game->lan ? 8 : 4; }
+static int m_row(int r) { if (game->nwk && r > 4) return M_CABINET + r - 5; static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     r = m_row(r);
+#ifdef NWK
+    static const char *const cab[3] = { "wheel, two pedals, up / down lever", "the same with a hand brake", "with hand brake, clutch and gear gate" }, *const land[4] = { "USA", "Europe", "Japan", "Asia" };
+    if (r == M_CABINET) { snprintf(l, ln, "Cabinet"); snprintf(v, vn, "%s", cab[nwk_cabinet]); return; }
+    if (r == M_REGION) { snprintf(l, ln, "Region"); snprintf(v, vn, "%s", land[nwk_region]); return; }
+#endif
     if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", !game->lan ? scene_far ? "ON" : "OFF (arcade: made for 4:3)" : scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
     else if (r == M_ROAD) { snprintf(l, ln, "Course in the distance"); snprintf(v, vn, "%s", scene_fine ? "detailed from far off" : "arcade: coarse until near"); }
     else if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
@@ -63,12 +73,22 @@ static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
     else if (r == M_HUD) { snprintf(l, ln, "Widescreen: time, map, dials"); snprintf(v, vn, "%s", g_eng_disp.hud_edges ? "at the edges" : "in the middle"); }
     else { snprintf(l, ln, "Quick start"); snprintf(v, vn, "%s", fast_start ? "ON (the start-up tests at full speed)" : "OFF (as the arcade: over a minute)"); }
 }
-static void m_change(int r, int dir) { r = m_row(r); if (r == M_SIDES) { scene_far = !scene_far; eng_cfg_set_int("wide_sides", scene_far); } else if (r == M_ROAD) { scene_fine = !scene_fine; eng_cfg_set_int("far_detail", scene_fine); } else if (r == M_LIGHT) { rgl_light = dir < 0 ? (rgl_light > 100 ? rgl_light - 5 : 100) : dir > 0 ? (rgl_light < 150 ? rgl_light + 5 : 150) : LIGHT; eng_cfg_set_int("light_3d", rgl_light); } else if (r == M_FREE) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == M_SPEED) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == M_LAG) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == M_HUD) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); } }
+static void m_change(int r, int dir)
+{
+    r = m_row(r);
+#ifdef NWK
+    if (r == M_CABINET) { nwk_cabinet = (nwk_cabinet + (dir < 0 ? 2 : 1)) % 3; eng_cfg_set_int("cabinet", nwk_cabinet); other_machine = true; return; }
+    if (r == M_REGION) { nwk_region = (nwk_region + (dir < 0 ? 3 : 1)) % 4; eng_cfg_set_int("region", nwk_region); other_machine = true; return; }
+#endif
+    if (r == M_SIDES) { scene_far = !scene_far; eng_cfg_set_int("wide_sides", scene_far); } else if (r == M_ROAD) { scene_fine = !scene_fine; eng_cfg_set_int("far_detail", scene_fine); } else if (r == M_LIGHT) { rgl_light = dir < 0 ? (rgl_light > 100 ? rgl_light - 5 : 100) : dir > 0 ? (rgl_light < 150 ? rgl_light + 5 : 150) : LIGHT; eng_cfg_set_int("light_3d", rgl_light); } else if (r == M_FREE) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == M_SPEED) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == M_LAG) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == M_HUD) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); }
+}
 static void m_notes(void (*line)(const char *fmt, ...))    /* six lines of 78 letters fit in the smallest window */
 {
     if (game->lan) line("Speed: 55.2 Hz, the arcade's, is even only on a G-Sync / FreeSync display.");
     line("Low input lag: turns itself off if the PC cannot keep up.");
     if (!game->lan) { line("Wide sides: in widescreen, the stage no longer appears all at once at the sides."); line("The machine's own settings (difficulty, rounds, coins) are in its service mode: press Test (F2); Up / Down choose, 1P guard selects."); return; }
+    if (game->nwk && !game->handbrake) line("Cabinet, Region: the versions this game was sold in. The machine starts again when the menu is closed.");
+    if (game->nwk) { line("The machine's own settings (difficulty, coins and more): press Test (F2), then the gear lever and Start."); return; }
     line("3D brightness: of the race, not of the writing. Enter: back to %d %%.", LIGHT);
     line("Wide sides: scenery no longer appears all at once, far off or at the sides.");
     line("Course in the distance: its finely made pieces are there from the start.");
@@ -218,6 +238,7 @@ static void script(uint32_t f)                 /* --keys 100-110:coin,300-900:ga
     }
 }
 
+#ifndef NWK
 /* Start with free play: coins until there is a credit, then Start itself; each player has his own slot */
 static void coins_fight(void)
 {
@@ -238,10 +259,13 @@ static void coins_fight(void)
     }
 }
 
+#endif
 /* three coins, then Start */
 static void coins(void)
 {
+#ifndef NWK
     if (!game->lan) { coins_fight(); return; }
+#endif
     static int at; static bool was;
     const bool start = inputs.start;
     if (board_service()) at = 0;               /* Start changes settings there */
@@ -305,6 +329,9 @@ static void low_lag_wait(void)
     lag_late = lag_frames = 0;
 }
 
+#ifdef NWK
+static void machine_again(void) { board_nvram(nv_file, true); board_reset(); gfx_frames = 0; booting = fast_start; other_machine = false; }       /* another cabinet or region: switched off and on */
+#endif
 static bool saved_nv(void) { FILE *f = file_open(nv_file, "rb"); if (f) fclose(f); return f != NULL; }
 
 /* The very first start: the machine finds its settings memory empty, and asks twice for its Test switch to fill it. This does it, and switches it off
@@ -313,9 +340,10 @@ static bool first_settings(void)
 {
     if (saved_nv() || !game->lan) return true;                                  /* Fighting Wu-Shu 2nd! fills its own */
     fprintf(stderr, "[HOST] first start: filling the settings memory\n");
-    for (int f = 0; f < 9000 && gfx_frames < 30; f++) {
+    const int from = game->nwk ? 500 : 4200;
+    for (int f = 0; f < (game->nwk ? 2200 : 9000) && (game->nwk || gfx_frames < 30); f++) {
         input_neutral();
-        inputs.test = f > 4200 && f % 90 < 10;
+        inputs.test = f > from && f % 90 < 10;
         frame(); compose();
         if (f % 60 == 0) { eng_ui_set_hint("First start: preparing the machine's settings memory...", 100); if (!pump()) return false; present(); }
     }
@@ -361,10 +389,16 @@ int main(int argc, char **argv)
     if (getenv("COBRA_FAR")) scene_far = atoi(getenv("COBRA_FAR")); if (getenv("COBRA_FINE")) scene_fine = atoi(getenv("COBRA_FINE"));      /* tests */
     rgl_light = eng_cfg_int("light_3d", LIGHT); if (rgl_light < 100 || rgl_light > 150) rgl_light = LIGHT;
     if (!game->lan) { rgl_light = 100; board_original = false; }
+#ifdef NWK
+    nwk_cabinet = eng_cfg_int("cabinet", 2); if (nwk_cabinet < 0 || nwk_cabinet > 2) nwk_cabinet = 2;
+    nwk_region = eng_cfg_int("region", 0); if (nwk_region < 0 || nwk_region > 3) nwk_region = 0;
+#endif
+    if (game->nwk) rgl_light = 100;
+    const bool no_disk = !game->chd;
 
     if (a_roms) snprintf(roms, sizeof roms, "%s", a_roms);
     if (a_disk) snprintf(disk, sizeof disk, "%s", a_disk);
-    if (!*roms || !*disk) {                    /* where the launcher found them */
+    if (!*roms || !(*disk || no_disk)) {       /* where the launcher found them */
         char l[1400];
         FILE *f = file_open(name_of("_built.txt"), "r");
         while (f && fgets(l, sizeof l, f)) {
@@ -377,8 +411,9 @@ int main(int argc, char **argv)
         if ((f = file_open(disk, "rb"))) fclose(f); else *disk = 0;
     }
     static const char *const where[] = { "roms", "." };
-    for (int i = 0; i < 2 && (!*roms || !*disk); i++) files_find(game, where[i], roms, sizeof roms, disk, sizeof disk);
-    if (!*roms || !*disk) {
+    for (int i = 0; i < 2 && (!*roms || !(*disk || no_disk)); i++) files_find(game, where[i], roms, sizeof roms, disk, sizeof disk);
+    if (no_disk && !*roms) { char m[300]; snprintf(m, sizeof m, "%s.zip not found.\n\nPut MAME's %s.zip in the \"roms\" folder beside the program.", game->id, game->id); fail(m); return 1; }
+    if (!*roms || !(*disk || no_disk)) {
         char m[600];
         snprintf(m, sizeof m, "%s%s%s not found.\n\nPut MAME's %s.zip and %s in the \"roms\" folder beside the program.", *roms ? "" : "The ROM zip", *roms || *disk ? "" : " and ", *disk ? "" : "the disk (CHD)", game->id, game->chd);
         fail(m);
@@ -427,6 +462,9 @@ int main(int argc, char **argv)
         const int cursor = !g_eng_disp.winmode || eng_ui_is_open() ? SDL_ENABLE : SDL_DISABLE;
         if (SDL_ShowCursor(SDL_QUERY) != cursor) SDL_ShowCursor(cursor);
         if (paused || eng_ui_is_open()) { if (!shown_with(false)) { size_now(); filters_now(); rgl_again(); compose(); shown_with(true); } present(); if (!vs.vsync) SDL_Delay(12); eng_vsync_resync(&vs); pace_reset(); continue; }
+#ifdef NWK
+        if (other_machine) machine_again();
+#endif
         size_now();
         filters_now(); shown_with(true);
         const uint32_t t0 = SDL_GetTicks(), pictures = gfx_frames;
@@ -440,7 +478,7 @@ int main(int argc, char **argv)
         } while (booting && frames_left && SDL_GetTicks() - t0 < 14);
         const double work = (double)(SDL_GetPerformanceCounter() - w0) * 1000 / (double)SDL_GetPerformanceFrequency();
         if (booting) {                         /* the start-up tests take about as many frames every time */
-            const unsigned all = game->lan ? 4500 : 1470, part = board_frames * 100 / all;
+            const unsigned all = game->nwk ? game == &games[THRILLD] ? 1100 : 1750 : game->lan ? 4500 : 1470, part = board_frames * 100 / all;
             char h[80];
             snprintf(h, sizeof h, "Starting the machine... %u %%", part > 99 ? 99 : part);
             eng_ui_set_hint(h, 2);
@@ -451,7 +489,11 @@ int main(int argc, char **argv)
         if (!booting) { eng_vsync_after_frame(&vs, win); low_lag_wait(); pace(work, gfx_frames != pictures); } else eng_vsync_resync(&vs);
         { static uint32_t seen, at; static bool told;    /* no new picture for ten seconds: what the CPUs are doing, for a report */
           if (gfx_frames != seen || booting) { seen = gfx_frames; at = board_frames; told = false; }
-          else if (board_frames - at > 600 && !told) { told = true; fprintf(stderr, "[HOST] no new picture for ten seconds, machine frame %u\n", board_frames); ppc_dump(&cpu_main); ppc_dump(&cpu_sub); ppc_dump(&cpu_gfx); } }
+          else if (board_frames - at > 600 && !told) { told = true; fprintf(stderr, "[HOST] no new picture for ten seconds, machine frame %u\n", board_frames); 
+#ifndef NWK
+              ppc_dump(&cpu_main); ppc_dump(&cpu_gfx);
+#endif
+              ppc_dump(&cpu_sub); } }
         if (board_frames % 1800 == 0) board_nvram(nv_file, true);
     }
 end:

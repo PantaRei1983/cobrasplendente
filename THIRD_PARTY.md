@@ -4,7 +4,7 @@ cobrasplendente itself is under the MIT licence (`LICENSE`).
 
 ## MAME
 
-What is known of the Cobra hardware comes from MAME. These files are C ports or rewrites of parts of it:
+What is known of the Cobra and NWK-TR hardware comes from MAME. These files are C ports or rewrites of parts of it:
 
 | here | from |
 |---|---|
@@ -13,6 +13,11 @@ What is known of the Cobra hardware comes from MAME. These files are C ports or 
 | `src/psac.c` | `src/mame/konami/k001604.cpp` (Ville Linde) |
 | `src/sound.c` | `src/devices/sound/rf5c400.cpp` (Ville Linde) |
 | the ADC in `src/board.c` | `src/devices/machine/adc1038.cpp` (Ville Linde) |
+| `src/nwk/board.c` | `src/mame/konami/nwk-tr.cpp`, `konppc.cpp` (Ville Linde), `k033906.cpp` (Fabio Priuli), `src/devices/machine/adc1213x.cpp` (smf) |
+| `src/nwk/sharc.c`, `src/nwk/sharc_ops.h` | `src/devices/cpu/sharc/` (Ville Linde) |
+| `src/nwk/voodoo.c`, `src/nwk/raster.c`, the shader in `src/nwk/render.c` | `src/devices/video/voodoo.cpp`, `voodoo_render.cpp` (Aaron Giles) |
+| `src/nwk/lan.c` | `src/mame/konami/konami_gn676_lan.cpp` (Ville Linde, windyfairy), `src/devices/machine/x76f041.cpp` (smf) |
+| `src/nwk/sound68.c` | `src/mame/konami/nwk-tr.cpp`, `src/devices/sound/k056800.cpp` (Ville Linde) |
 
 They are under the BSD-3-Clause licence:
 

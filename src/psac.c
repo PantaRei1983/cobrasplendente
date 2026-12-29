@@ -3,7 +3,8 @@
 #include "board.h"
 #include <stdlib.h>
 
-static uint32_t reg[64], tiles[0x8000], pal[0x2000];
+static uint32_t reg[64], tiles[0x8000], pal[0x4000];
+bool psac_555;                                 /* the NWK-TR boards: 15-bit colours, and twice as many */
 static bool changed = true;
 bool psac_changed(void) { const bool c = changed; changed = false; return c; }
 static uint8_t chr[2][0x80000];                /* [front, back] pixels in the order they are shown */
@@ -14,7 +15,7 @@ static uint32_t *word(uint32_t a)
 {
     a &= 0xfffff;
     if (a < 0x100) return &reg[a >> 2];
-    if (a >= 0x10000 && a < 0x18000) return &pal[(a & 0x7fff) >> 2];
+    if (a >= 0x10000 && a < (psac_555 ? 0x20000u : 0x18000u)) return &pal[(a & 0xffff) >> 2];
     if (a >= 0x20000 && a < 0x40000) return &tiles[(a & 0x1ffff) >> 2];
     return NULL;
 }
@@ -71,8 +72,10 @@ void psac_draw(uint32_t *dst, int pitch, int w, int h, bool front)     /* screen
     for (int y = 0; y < h; y++, sx += yx, sy += yy, dst += pitch) {
         uint32_t cx = sx, cy = sy;
         for (int x = 0; x < w; x++, cx += xx, cy += xy) {
-            const uint32_t p = texel(front, (((cx >> 16) + 40) & mx) + ox, ((cy >> 16) + 31) & my, size);
-            if (!front || (p & 0xff)) dst[x] = 0xff000000u | pal[p] >> 8;
+            const uint32_t p = texel(front, (((cx >> 16) + (psac_555 ? 44 : 40)) & mx) + ox, ((cy >> 16) + 31) & my, size);
+            if (front && !(p & 0xff)) continue;
+            const uint32_t c = pal[p];
+            dst[x] = 0xff000000u | (psac_555 ? (c >> 10 & 31) * 0x210000 >> 2 & 0xff0000 | (c >> 5 & 31) * 0x2100 >> 2 & 0xff00 | (c & 31) * 0x21 >> 2 : c >> 8);
         }
     }
 }

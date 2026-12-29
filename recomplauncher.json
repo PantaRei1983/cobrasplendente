@@ -17,7 +17,7 @@
     {
       "id": "game",
       "label": "Folder with your MAME files",
-      "help": "racjamdx.zip and 676a04.chd for Racing Jam DX, bujutsu.zip and 645c04.chd for Fighting Wu-Shu 2nd!. One game is enough; folders inside are searched too. The games read the files from there: keep them.",
+      "help": "racjamdx.zip and 676a04.chd for Racing Jam DX, bujutsu.zip and 645c04.chd for Fighting Wu-Shu 2nd!, racingj.zip, racingj2.zip, thrilld.zip for the other three. One game is enough; folders inside are searched too. The games read the files from there: keep them.",
       "formats": [
         { "type": "folder" }
       ]
@@ -63,6 +63,45 @@
         "{install}/wushu_settings.nv",
         "{install}/wushu.cfg"
       ]
+    },
+    {
+      "id": "racingj",
+      "name": "Racing Jam",
+      "console": "arcade",
+      "args": [
+        "--play=racingj"
+      ],
+      "opens": "game",
+      "saves": [
+        "{install}/racingj_settings.nv",
+        "{install}/racingj.cfg"
+      ]
+    },
+    {
+      "id": "racingj2",
+      "name": "Racing Jam: Chapter II",
+      "console": "arcade",
+      "args": [
+        "--play=racingj2"
+      ],
+      "opens": "game",
+      "saves": [
+        "{install}/racingj2_settings.nv",
+        "{install}/racingj2.cfg"
+      ]
+    },
+    {
+      "id": "thrilld",
+      "name": "Thrill Drive",
+      "console": "arcade",
+      "args": [
+        "--play=thrilld"
+      ],
+      "opens": "game",
+      "saves": [
+        "{install}/thrilld_settings.nv",
+        "{install}/thrilld.cfg"
+      ]
     }
   ],
   "config": [
@@ -81,6 +120,33 @@
       "file": [
         {
           "path": "{install}/wushu.cfg"
+        }
+      ]
+    },
+    {
+      "id": "racingj",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/racingj.cfg"
+        }
+      ]
+    },
+    {
+      "id": "racingj2",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/racingj2.cfg"
+        }
+      ]
+    },
+    {
+      "id": "thrilld",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/thrilld.cfg"
         }
       ]
     }
@@ -263,6 +329,288 @@
         { "label": "5.1 Surround", "set": { "speakers": "2" } }
       ],
       "defaults": { "speakers": "0" }
+    },
+    {
+      "id": "rn_screen",
+      "label": "Screen",
+      "help": "How the game opens. F11 changes it while you play.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
+        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+      ],
+      "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "rn_wide",
+      "label": "Widescreen",
+      "help": "More of the scene at the sides, nothing stretched. Off is the arcade's 4:3.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "On", "set": { "widescreen": "1" } },
+        { "label": "Off (arcade)", "set": { "widescreen": "0" } }
+      ],
+      "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "rn_speed",
+      "label": "Speed",
+      "help": "The arcade ran at about 55 frames a second: best on a G-Sync or FreeSync screen.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "60 frames a second", "set": { "original_speed": "0" } },
+        { "label": "Original", "set": { "original_speed": "1" } }
+      ],
+      "defaults": { "original_speed": "0" }
+    },
+    {
+      "id": "rn_filter",
+      "label": "3D Texture Filter",
+      "help": "Trilinear stops the shimmering of textures far away.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Bilinear (arcade)", "set": { "texture_filter": "bilinear" } },
+        { "label": "Trilinear", "set": { "texture_filter": "trilinear" } }
+      ],
+      "defaults": { "texture_filter": "bilinear" }
+    },
+    {
+      "id": "rn_aa",
+      "label": "Antialiasing",
+      "help": "MSAA gives the best edges. SMAA and FXAA cost less.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "antialiasing": "off" } },
+        { "label": "FXAA", "set": { "antialiasing": "fxaa" } },
+        { "label": "SMAA", "set": { "antialiasing": "smaa" } },
+        { "label": "MSAA 2x", "set": { "antialiasing": "msaa2" } },
+        { "label": "MSAA 4x", "set": { "antialiasing": "msaa4" } },
+        { "label": "MSAA 8x", "set": { "antialiasing": "msaa8" } }
+      ],
+      "defaults": { "antialiasing": "off" }
+    },
+    {
+      "id": "rn_speakers",
+      "label": "Speakers",
+      "help": "For a 5.1 system: surround puts the sound behind you too, and the bass on the subwoofer. With two speakers leave Stereo.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Stereo (arcade)", "set": { "speakers": "0" } },
+        { "label": "5.1 Surround", "set": { "speakers": "2" } }
+      ],
+      "defaults": { "speakers": "0" }
+    },
+    {
+      "id": "rn_cabinet",
+      "label": "Cabinet",
+      "help": "The versions the game was sold in. The full one has a hand brake, a clutch and a gate of six gears.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Wheel, two pedals, up / down lever", "set": { "cabinet": "0" } },
+        { "label": "The same with a hand brake", "set": { "cabinet": "1" } },
+        { "label": "Full", "set": { "cabinet": "2" } }
+      ],
+      "defaults": { "cabinet": "2" }
+    },
+    {
+      "id": "rn_region",
+      "label": "Region",
+      "help": "The country the machine was made for: its language and its notices.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "USA", "set": { "region": "0" } },
+        { "label": "Europe", "set": { "region": "1" } },
+        { "label": "Japan", "set": { "region": "2" } },
+        { "label": "Asia", "set": { "region": "3" } }
+      ],
+      "defaults": { "region": "0" }
+    },
+    {
+      "id": "r2_screen",
+      "label": "Screen",
+      "help": "How the game opens. F11 changes it while you play.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
+        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+      ],
+      "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "r2_wide",
+      "label": "Widescreen",
+      "help": "More of the scene at the sides, nothing stretched. Off is the arcade's 4:3.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "On", "set": { "widescreen": "1" } },
+        { "label": "Off (arcade)", "set": { "widescreen": "0" } }
+      ],
+      "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "r2_speed",
+      "label": "Speed",
+      "help": "The arcade ran at about 55 frames a second: best on a G-Sync or FreeSync screen.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "60 frames a second", "set": { "original_speed": "0" } },
+        { "label": "Original", "set": { "original_speed": "1" } }
+      ],
+      "defaults": { "original_speed": "0" }
+    },
+    {
+      "id": "r2_filter",
+      "label": "3D Texture Filter",
+      "help": "Trilinear stops the shimmering of textures far away.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Bilinear (arcade)", "set": { "texture_filter": "bilinear" } },
+        { "label": "Trilinear", "set": { "texture_filter": "trilinear" } }
+      ],
+      "defaults": { "texture_filter": "bilinear" }
+    },
+    {
+      "id": "r2_aa",
+      "label": "Antialiasing",
+      "help": "MSAA gives the best edges. SMAA and FXAA cost less.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "antialiasing": "off" } },
+        { "label": "FXAA", "set": { "antialiasing": "fxaa" } },
+        { "label": "SMAA", "set": { "antialiasing": "smaa" } },
+        { "label": "MSAA 2x", "set": { "antialiasing": "msaa2" } },
+        { "label": "MSAA 4x", "set": { "antialiasing": "msaa4" } },
+        { "label": "MSAA 8x", "set": { "antialiasing": "msaa8" } }
+      ],
+      "defaults": { "antialiasing": "off" }
+    },
+    {
+      "id": "r2_speakers",
+      "label": "Speakers",
+      "help": "For a 5.1 system: surround puts the sound behind you too, and the bass on the subwoofer. With two speakers leave Stereo.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Stereo (arcade)", "set": { "speakers": "0" } },
+        { "label": "5.1 Surround", "set": { "speakers": "2" } }
+      ],
+      "defaults": { "speakers": "0" }
+    },
+    {
+      "id": "r2_cabinet",
+      "label": "Cabinet",
+      "help": "The versions the game was sold in. The full one has a hand brake, a clutch and a gate of six gears.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Wheel, two pedals, up / down lever", "set": { "cabinet": "0" } },
+        { "label": "The same with a hand brake", "set": { "cabinet": "1" } },
+        { "label": "Full", "set": { "cabinet": "2" } }
+      ],
+      "defaults": { "cabinet": "2" }
+    },
+    {
+      "id": "r2_region",
+      "label": "Region",
+      "help": "The country the machine was made for: its language and its notices.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "USA", "set": { "region": "0" } },
+        { "label": "Europe", "set": { "region": "1" } },
+        { "label": "Japan", "set": { "region": "2" } },
+        { "label": "Asia", "set": { "region": "3" } }
+      ],
+      "defaults": { "region": "0" }
+    },
+    {
+      "id": "td_screen",
+      "label": "Screen",
+      "help": "How the game opens. F11 changes it while you play.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
+        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+      ],
+      "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "td_wide",
+      "label": "Widescreen",
+      "help": "More of the scene at the sides, nothing stretched. Off is the arcade's 4:3.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "On", "set": { "widescreen": "1" } },
+        { "label": "Off (arcade)", "set": { "widescreen": "0" } }
+      ],
+      "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "td_speed",
+      "label": "Speed",
+      "help": "The arcade ran at about 55 frames a second: best on a G-Sync or FreeSync screen.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "60 frames a second", "set": { "original_speed": "0" } },
+        { "label": "Original", "set": { "original_speed": "1" } }
+      ],
+      "defaults": { "original_speed": "0" }
+    },
+    {
+      "id": "td_filter",
+      "label": "3D Texture Filter",
+      "help": "Trilinear stops the shimmering of textures far away.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Bilinear (arcade)", "set": { "texture_filter": "bilinear" } },
+        { "label": "Trilinear", "set": { "texture_filter": "trilinear" } }
+      ],
+      "defaults": { "texture_filter": "bilinear" }
+    },
+    {
+      "id": "td_aa",
+      "label": "Antialiasing",
+      "help": "MSAA gives the best edges. SMAA and FXAA cost less.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "antialiasing": "off" } },
+        { "label": "FXAA", "set": { "antialiasing": "fxaa" } },
+        { "label": "SMAA", "set": { "antialiasing": "smaa" } },
+        { "label": "MSAA 2x", "set": { "antialiasing": "msaa2" } },
+        { "label": "MSAA 4x", "set": { "antialiasing": "msaa4" } },
+        { "label": "MSAA 8x", "set": { "antialiasing": "msaa8" } }
+      ],
+      "defaults": { "antialiasing": "off" }
+    },
+    {
+      "id": "td_speakers",
+      "label": "Speakers",
+      "help": "For a 5.1 system: surround puts the sound behind you too, and the bass on the subwoofer. With two speakers leave Stereo.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Stereo (arcade)", "set": { "speakers": "0" } },
+        { "label": "5.1 Surround", "set": { "speakers": "2" } }
+      ],
+      "defaults": { "speakers": "0" }
     }
   ],
   "folders": {
@@ -281,7 +629,7 @@
     {
       "id": "roms",
       "label": "Open ROMs Folder",
-      "help": "Your racjamdx.zip and 676a04.chd, or bujutsu.zip and 645c04.chd, go here.",
+      "help": "Your MAME files go here: racjamdx.zip and 676a04.chd, bujutsu.zip and 645c04.chd, racingj.zip, racingj2.zip, thrilld.zip.",
       "open": "roms"
     },
     {

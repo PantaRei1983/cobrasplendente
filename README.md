@@ -6,16 +6,19 @@
   <img width="50%" alt="Cobra Splendente" src="logo/Cobra_Splendente_logo.jpg" />
 </p>
 
-Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, **Racing Jam DX** and **Fighting Wu-Shu 2nd!**.
+Two of Konami's arcade boards on a PC, by static recompilation:
 
-The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A launcher, for Windows and Linux, takes your own ROM zip and CHD,
-translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
+- the **Cobra**, with its two games, **Racing Jam DX** and **Fighting Wu-Shu 2nd!**: three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk;
+- the **NWK-TR**, with **Racing Jam**, **Racing Jam: Chapter II** and **Thrill Drive**: a PowerPC 403, a 68000 for the sound, and two video boards that draw the
+  pictures in turn, each with a SHARC and a 3dfx Voodoo.
+
+A launcher, for Windows and Linux, takes your own files, translates the game's programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
 Actual version is v0.50b (public beta, for Windows and Linux)
 
 > **The Linux version is new, and I have not tried it on a Linux PC of my own.** It was built and tried on a virtual screen only: no real graphics card, sound
 > card, gamepad, wheel or Steam Deck. If something does not work, please open an [issue](https://github.com/PantaRei1983/cobrasplendente/issues), with your
-> distribution, your graphics card and `racingjam.log` or `wushu.log`.
+> distribution, your graphics card and the game's log, the `.log` file beside it.
 
 <p align="center">  
   <img width="100%" alt="Cobra Splendente launcher Windows v0.40b" src="logo/launcher.jpg" />
@@ -23,6 +26,11 @@ Actual version is v0.50b (public beta, for Windows and Linux)
 
 ## New in v0.50b
 
+- **Three more games, from the NWK-TR board**: Racing Jam, Racing Jam: Chapter II and Thrill Drive (all Konami, 1998). Their PowerPC program and their SHARC program are
+  both recompiled. They have what the other games have: any resolution, real widescreen up to 32:9 with the panels at the edges, trilinear and anisotropic
+  filters, FXAA, SMAA and MSAA, wheel, force feedback, gamepad vibration, free play, quick start, 60 or 55.2 Hz.
+- **Racing Jam and Chapter II: every version in one**. Esc, Machine, "Cabinet" chooses the machine they were sold in (with a hand brake, a clutch and a gate of gears, or
+  without), "Region" its country. MAME has a set for each; the program is the same, so the main set is enough.
 - **A launcher for Linux** (x86-64), the same as on Windows: it takes your files, gets the C compiler, builds the games, starts them and updates itself. One zip
   for every distribution of 2019 or later. It has not been tried on a real PC yet: see the note above.
 
@@ -60,19 +68,22 @@ Actual version is v0.50b (public beta, for Windows and Linux)
 ## What you need
 
 A 64-bit Windows 10 or 11, or a 64-bit (x86-64) Linux of 2019 or later; a graphics card with OpenGL 3, about 1 GB free while a game is built, and **your own dump** of
-the game: the two files MAME uses.
+the game: the files MAME uses.
 They are not here and there are no links to them: please do not ask for them.
 
-| Game | MAME set | Boot ROMs | Hard disk |
+| Game | MAME set | ROMs | Hard disk |
 |---|---|---|---|
 | **Racing Jam DX** | `racjamdx` | `racjamdx.zip` | `676a04.chd` |
 | **Fighting Wu-Shu 2nd! (ver JAA)** | `bujutsu` | `bujutsu.zip` | `645c04.chd` |
+| **Racing Jam** | `racingj` | `racingj.zip` | none |
+| **Racing Jam: Chapter II** | `racingj2` | `racingj2.zip` | none |
+| **Thrill Drive (UDE)** | `thrilld` | `thrilld.zip` | none |
 
 One game alone is fine too. Mind the names: the zip is called after the MAME set, the CHD after the label on the disk.
 
 ### Inside the zips
 
-Three files each, all of 524,288 bytes (512 KB):
+The Cobra's games, three files each, all of 524,288 bytes (512 KB):
 
 **`racjamdx.zip`**
 
@@ -90,8 +101,60 @@ Three files each, all of 524,288 bytes (512 KB):
 | `645a02.24r` | `7d1c31bd` | `94907c4068a488a74b2fa9a486c832d380c5b184` |
 | `645a03.u17` | `086abd0b` | `24df439eb9828ed3842f43f5f4014a3fc746e1e3` |
 
-MAME also lists `m48t58-70pc1.17l` for both games: nobody has dumped it and it is not needed. The checksum of the zip itself means nothing, it
+MAME also lists `m48t58-70pc1.17l` for both of them: nobody has dumped it and it is not needed. The checksum of the zip itself means nothing, it
 changes with the program that made it: the files inside count.
+
+The NWK-TR games (a file that MAME gives to two of them may be in the other's zip, if both are in the same folder):
+
+<details><summary><b><code>racingj.zip</code></b></summary>
+
+| File | Bytes | CRC-32 |
+|---|---|---|
+| `676a04.16t` | 2,097,152 | `d7808cb6` |
+| `676a05.14t` | 2,097,152 | `fb4de1ad` |
+| `676a09.16p` | 4,194,304 | `f85c8dc6` |
+| `676a10.14p` | 4,194,304 | `7b5b7828` |
+| `676a13.8x` | 4,194,304 | `29077763` |
+| `676a14.16x` | 4,194,304 | `50a7e3c0` |
+| `676gna08.7s` | 524,288 | `8973f6f2` |
+| `676gnc01.27p` | 2,097,152 | `690346b5` |
+| `gq676ua_m48t58y.35d` | 8,192 | `cd182438` |
+
+</details>
+
+<details><summary><b><code>racingj2.zip</code></b></summary>
+
+| File | Bytes | CRC-32 |
+|---|---|---|
+| `676a04.16t` | 2,097,152 | `d7808cb6` |
+| `676a05.14t` | 2,097,152 | `fb4de1ad` |
+| `888a01.27p` | 2,097,152 | `d077890a` |
+| `888a06.12t` | 2,097,152 | `00cbec4d` |
+| `888a08.7s` | 524,288 | `55fbea65` |
+| `888a09.16p` | 4,194,304 | `11e2fed2` |
+| `888a10.14p` | 4,194,304 | `328ce610` |
+| `888a13.8x` | 4,194,304 | `2292f530` |
+| `888a14.16x` | 4,194,304 | `6a834a26` |
+| `gq888ua_m48t58y.35d` | 8,192 | `1903f6c1` |
+
+</details>
+
+<details><summary><b><code>thrilld.zip</code></b></summary>
+
+| File | Bytes | CRC-32 |
+|---|---|---|
+| `713a04.16t` | 2,097,152 | `c994aaa8` |
+| `713a05.14t` | 2,097,152 | `6f1e6802` |
+| `713a08.7s` | 524,288 | `6a72a825` |
+| `713a09.16p` | 4,194,304 | `058f250a` |
+| `713a10.14p` | 4,194,304 | `27f9833e` |
+| `713a13.8x` | 4,194,304 | `b795c66b` |
+| `713a14.16x` | 4,194,304 | `5275a629` |
+| `713be01.27p` | 2,097,152 | `d84a7723` |
+| `gc713ud.2g` | 548 | `fc9563f5` |
+| `gm676ua_m48t58y.35d` | 8,192 | `2aeeda76` |
+
+</details>
 
 ### The hard disks (CHD)
 
@@ -119,7 +182,7 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 1. Download the Windows zip from the [Releases](https://github.com/PantaRei1983/cobrasplendente/releases) page and unpack it in a folder of yours (not in Program Files).
 2. Put the files above in its `roms` folder.
 3. Start `CobraSplendente.exe`, choose the game and press **Build the game**. The first time it downloads a C compiler (99 MB); it takes a few minutes.
-4. Press **Play**. `RacingJamDX.exe` and `FightingWuShu2nd.exe` can then be started by themselves too; they read the files where they are, so keep them.
+4. Press **Play**. The games (`RacingJamDX.exe`, `FightingWuShu2nd.exe`, `RacingJam.exe`, `RacingJam2.exe`, `ThrillDrive.exe`) can then be started by themselves too; they read the files where they are, so keep them.
 
 ### Linux
 
@@ -127,14 +190,14 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 2. Put the files above in its `roms` folder.
 3. Start `CobraSplendente`, choose the game and press **Build the game**: a C compiler (98 MB) is downloaded into the launcher's own folder, nothing is installed in
    the system. If a double click does nothing, open a terminal in the folder: `sh CobraSplendente.sh`.
-4. Press **Play**. `RacingJamDX` and `FightingWuShu2nd` can then be started by themselves too.
+4. Press **Play**. The games can then be started by themselves too.
 
 The downloads need `curl` or `wget`, the "Choose..." buttons `kdialog` or `zenity`; a desktop usually has them (without the latter, drop the files on the window).
 On a Steam Deck do this in the desktop mode, then add the games to Steam as non-Steam games.
 
 ### Both
 
-**With [RecompLauncher](https://recomplauncher.com)** its Easy Setup does all this: choose the folder with your MAME files (the two of one game are enough, folders
+**With [RecompLauncher](https://recomplauncher.com)** its Easy Setup does all this: choose the folder with your MAME files (those of one game are enough, folders
 inside are searched too) and press **Set Up**. **Play** then starts the game at once.
 
 **"Windows protected your PC"?** (Windows) `CobraSplendente.exe` has no digital signature, so Windows may show this blue window the first time you start it. Press
@@ -144,17 +207,19 @@ inside are searched too) and press **Set Up**. **Play** then starts the game at 
 one it downloads it, checks its SHA-256, puts it in the same folder and starts again. ROMs, disks, settings and games stay where they are, and if anything goes
 wrong the folder stays as it was. Then press **Update the game** for each game. v0.20b does not have the button yet: unpack the new version over its folder by hand.
 
-Keys, wheel, service mode and all the options are described in `READ ME.txt`, in the package. This is a beta: something wrong? Tell what happened and attach `racingjam.log` or `wushu.log`.
+Keys, wheel, service mode and all the options are described in `READ ME.txt`, in the package. This is a beta: something wrong? Tell what happened and attach the game's log, the `.log` file beside it.
 
 ## State
 
-Both games run, from the boot tests to races and fights, with sound, on Windows; on Linux too, but only on a virtual screen so far.
+The Cobra's games run, from the boot tests to races and fights, with sound, on Windows; on Linux too, but only on a virtual screen so far. The NWK-TR's are new:
+they boot, play their demos and are driven, with sound; how well they match a real machine to the last detail has not been compared, for want of one.
 
 - `src/` the board: the three CPUs, FIFOs, disk, graphics chip, sound, tilemaps, the JVS panel; `src/games.c` is all that differs between the
   games. `src/recomp/` the recompiler. `src/host/` the game's window,
   renderer and controls. `src/launcher/` the launcher. `engine/` menu, display, bindings, audio and force feedback code.
+- `src/nwk/` the NWK-TR board: see [below](#the-nwk-tr-games).
 - Only part of the instructions is still interpreted (less than 1%): code reached in ways the recompiler does not see.
-- Not done: the TMS57002 effects chip, link play, a macOS launcher.
+- Not done: the TMS57002 effects chip (sound), link play, a macOS launcher.
 
 ## The Windows release
 
@@ -163,7 +228,7 @@ an empty `roms` folder.
 
 `recomplauncher.json` goes into the zip too: it tells [RecompLauncher](https://recomplauncher.com) which program to start, where the saves are and which settings
 to show. Its Easy Setup runs `CobraSplendente.exe --prepare --files=FOLDER`, which builds without a window every game whose files are there, prints how far it is and
-leaves `prepared.txt`; `--play=racjamdx` or `--play=bujutsu` starts a built game directly, and opens the launcher's window for one that is not. When RecompLauncher starts the launcher, the button for updates is not there: RecompLauncher brings the new versions itself.
+leaves `prepared.txt`; `--play=ID`, with MAME's name of the game, starts a built game directly, and opens the launcher's window for one that is not. When RecompLauncher starts the launcher, the button for updates is not there: RecompLauncher brings the new versions itself.
 
 The launcher's update (`src/launcher/update.c`) takes the release with the highest version in its tag (`v0.21b`; one without letters is newer than its betas)
 that is not a draft and has a zip with `windows` in its name. The version of the launcher itself is `VERSION` in `src/launcher/work.h`. Tests:
@@ -182,11 +247,13 @@ that is not a draft and has a zip with `windows` in its name. The version of the
 
 ## Development on Linux
 
-    ./build.sh                          build/headless: the board alone, interpreted, no window
+    ./build.sh                          build/headless, build/headless_nwk: the boards alone, interpreted, no window
     ./build.sh ROMS.zip DISK.chd        also build/headless_ID and build/game_ID (in a window), recompiled; ID: racjamdx, bujutsu
+    ./build.sh ROMS.zip                 the same for racingj, racingj2, thrilld
 
 `build/headless ROMS DISK FRAMES [picture every N frames] [prefix]`; `COBRA_KEYS`, `COBRA_WAV`, `COBRA_NVRAM`, `COBRA_REC` are described in
-`src/headless.c` and `src/ppc.c`.
+`src/headless.c` and `src/ppc.c`. `build/headless_nwk ZIP FRAMES [picture every N frames] [prefix]`: `NWK_KEYS`, `NWK_NVRAM`, `NWK_PCM`, `NWK_TIME` in `src/nwk/headless.c`
+and `src/nwk/board.c`.
 
 ## Licence
 
@@ -280,6 +347,25 @@ are plain memory writes (`src/board.c`), and the outer loop finds the next piece
   <img width="100%" alt="Fighting Wu-Shu 2nd! Attract Mode" src="logo/fightingwushu2nd_attractmode.png" />
   <img width="100%" alt="Fighting Wu-Shu 2nd! In-game" src="logo/fightingwushu2nd_ingame.png" />
 </p>
+
+## The NWK-TR games
+
+All of `src/nwk/` runs on one thread, in turns of 100 us: the 403 (`src/ppc.c`, the Cobra's), the two SHARCs, the 68000.
+
+- `board.c`: memory, the video boards' glue, the converter behind the wheel, the clock, time. The two boards draw the pictures in turn; a register of the 403 says which one is seen.
+  Thrill Drive uses one only.
+- `sharc.c`, `sharc_ops.h`: the ADSP-21062. Every operation is one function, used by the interpreter and by recompiled code. A new MODE1 (the other set of registers)
+  counts from the second instruction after the one that writes it: with one more, Thrill Drive's program goes astray while it unpacks its textures.
+- `src/recomp/sharc_rec.c`: the SHARC's recompiler: delayed branches, hardware loops, loops until a condition of three instructions ago. What is rare (IDLE, returns from
+  interrupts) is left to the interpreter: 2 to 3 % of what runs. Interpreted and recompiled, the pictures are the same, bit for bit.
+- `src/recomp/nwk_game.c`: the programs lie packed in the ROMs and the games unpack them while they start. So the launcher runs the board for some seconds, unseen, and
+  translates what it then finds in its memory; at run time every function is compared with the memory before it is used.
+- `voodoo.c`, `raster.c`: the Voodoo's registers and a software rasteriser, point by point: the reference. `render.c`: the same pipeline as one shader, at any size;
+  at 512 x 384 the two differ by the chip's dithering only. The clipping rectangle counts from the origin the program chose, so 384 lines are seen, 16 to 399 of the 400.
+- Widescreen: command 3 of the SHARC's lists places a view, with its focal lengths. A view as wide as the screen gets a shorter one across (`board.c`), and the SHARC itself then
+  draws, and leaves out, what a wider picture shows. Figures given in points of the screen are narrowed, and in a race moved to the edges, in `render.c`.
+- The settings memory begins with the cabinet's name and region (`GN676`, `UAA`) and a sum of them; the program reads there what it runs in.
+- Known: in Thrill Drive's view from the driver's seat the car's inside is as wide as Konami made it, so on a wide screen its ends show. (Start changes the view.)
 
 ## Filters and Antialiasing (`src/host/`)
 

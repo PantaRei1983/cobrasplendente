@@ -38,6 +38,8 @@ void sound_reset(void)
     dac_w = dac_r = dac_wait = 0; out_n = 0; made = 0;
 }
 
+void sound_rom(uint32_t at, const uint8_t *p, uint32_t n) { for (uint32_t i = 0; ram && i < n && at + i < 0x800000; i++) ram[at + i] = (uint16_t)(p[2 * i] | p[2 * i + 1] << 8); }
+
 static int code(uint16_t x) { const int c = x >> 8; const int i = c & 0x80 ? (c & 0x7f) + 0x1f : c; return i < 0x9f ? i : 0x9e; }
 
 void board_dac(uint32_t s) { if (dac_w - dac_r < DAC) { dac[dac_w % DAC][0] = (int16_t)(s >> 16); dac[dac_w % DAC][1] = (int16_t)s; dac_w++; } }

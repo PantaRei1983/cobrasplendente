@@ -1,4 +1,4 @@
-/* launcher.c -- the launcher's window: the two games, the player's two files for each, one button that builds the game, then plays it */
+/* launcher.c -- the launcher's window: the games, the player's files for each, one button that builds the game, then plays it */
 #include <SDL2/SDL.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -36,7 +36,7 @@ extern const unsigned char logo_jpg[], logo_end[];
 
 static struct nk_context *nk;
 static struct nk_font *f_text, *f_small, *f_big;
-enum { PANEL = 360, W = PANEL + 800, H = 600 }; /* the layout, in its own units: the logo on the left, the games on the right */
+enum { PANEL = 360, W = PANEL + 800, H = 676 }; /* the layout, in its own units: the logo on the left, the games on the right */
 static float ui = 1, ox, oy;                   /* window pixels a unit, and where its corner is: the layout fits any window, in the middle */
 static int win_w, win_h; static bool still, drawing;    /* the window; still: drawn while it is being resized, nothing can be pressed */
 static SDL_Window *window;
@@ -199,36 +199,37 @@ static void file_row(float y, const char *name, const char *path, const char *ti
 }
 
 /* what is there, looked up twice a second */
-static bool is_built[2], is_present[2];
+static bool is_built[GAMES], is_present[GAMES];
 static void look(bool now)
 {
     static Uint32 last;
     if (!now && last && SDL_GetTicks() - last < 500) return;
     last = SDL_GetTicks() | 1;
-    for (int g = 0; g < 2; g++) { is_built[g] = work_built(g); is_present[g] = work_present(g); }
+    for (int g = 0; g < GAMES; g++) { is_built[g] = work_built(g); is_present[g] = work_present(g); }
 }
 
-/* one of the two games, at the top */
+/* one of the games, at the top: the Cobra's two, below them the three of the NWK-TR board */
 static void tab(int g, bool can)
 {
-    const float x = 40 + 368 * g, w = 352;
-    const struct nk_rect r = R(x, 24, w, 66);
-    const bool on = work.game == g, over = can && !on && !still && nk_input_is_mouse_hovering_rect(&nk->input, r), files = *work.file[g].roms && *work.file[g].disk;
+    const bool low = g >= COBRA_GAMES;
+    const float x = low ? 40 + 246 * (g - COBRA_GAMES) : 40 + 368 * g, w = low ? 228 : 352, y = low ? 98 : 24, in = low ? 40 : 48;
+    const struct nk_rect r = R(x, y, w, 66);
+    const bool on = work.game == g, over = can && !on && !still && nk_input_is_mouse_hovering_rect(&nk->input, r), files = work_complete(g);
     nk_fill_rect(cv, r, 10 * ui, on || over ? c_card : c_bg);
     nk_stroke_rect(cv, r, 10 * ui, on ? 2 * ui : 1, on ? c_red : c_line);
-    nk_fill_circle(cv, R(x + 18, 24 + 26, 14, 14), is_built[g] ? c_ok : files ? c_hot : c_line);
-    text(x + 48, 32, w - 60, f_text, on ? c_text : c_dim, 0, "%s", games[g].title);
-    text(x + 48, 57, w - 60, f_small, c_dim, 0, "%s", work.running && on ? "being built..." : is_built[g] ? "ready to play" : is_present[g] ? "to be updated" : files ? "files found, to be built" : "needs its two files");
+    nk_fill_circle(cv, R(x + (low ? 14 : 18), y + 26, 14, 14), is_built[g] ? c_ok : files ? c_hot : c_line);
+    text(x + in, y + (low ? 10 : 8), w - in - 8, low ? f_small : f_text, on ? c_text : c_dim, 0, "%s", games[g].title);
+    text(x + in, y + 33, w - in - 8, f_small, c_dim, 0, "%s", work.running && on ? "being built..." : is_built[g] ? "ready to play" : is_present[g] ? "to be updated" : files ? "to be built" : games[g].chd ? "needs its two files" : "needs its file");
     if (can && !on && !still && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, r)) work_choose(g);
 }
 
 static bool frame(void)                        /* false: the window closes */
 {
-    static const char *const step[S_COUNT] = { "Your files", "The C compiler (a 99 MB download, once)", "Translating the game's three programs", "Compiling them for this PC", "Putting the game together" };
+    static const char *const step[S_COUNT] = { "Your files", "The C compiler (a 99 MB download, once)", "Translating the game's programs", "Compiling them for this PC", "Putting the game together" };
     static bool was, asked, ask_update;        /* asked: the answer is to be shown when it comes */
     bool stay = true;
     if (asked && update.state != U_CHECKING) { asked = false; ask_update = update.state != U_NEWEST; }
-    const bool idle = !work.running && !ask_tidy && !ask_update, files = *work.file[work.game].roms && *work.file[work.game].disk;
+    const bool idle = !work.running && !ask_tidy && !ask_update, files = work_complete(work.game);
     const Game *const gm = &games[work.game];
     look(was && !work.running);
     const bool built = is_built[work.game];
@@ -241,21 +242,24 @@ static bool frame(void)                        /* false: the window closes */
         nk_fill_rect(cv, nk_rect(0, 0, ox + PANEL * ui, (float)win_h), 0, c_panel);
         if (have_logo) nk_draw_image(cv, R(0, (H - TALL) / 2 - 26, PANEL, TALL), &logo, nk_rgb(255, 255, 255));
         nk_fill_rect(cv, nk_rect(0, 0, (float)win_w, 6 * ui), 0, c_cobra);
-        text(12, 482, 336, f_small, c_dim, 1, "v" VERSION);
+        text(12, 558, 336, f_small, c_dim, 1, "v" VERSION);
         char up[80];
         snprintf(up, sizeof up, update.state == U_CHECKING ? "Looking for updates..." : update.state == U_NEWEST ? "This is the newest version" : update.state == U_FOUND ? "Update to %s" : "Check for updates", update.version);
         const char *const other = SDL_getenv("RECOMPLAUNCHER");          /* RecompLauncher started this: it brings the new versions itself */
-        if (other && !strcmp(other, "1")) text(12, 516, 336, f_small, c_dim, 1, "RecompLauncher keeps this up to date");
-        else if (button(65, 510, 230, 32, up, false, idle && update.state != U_CHECKING)) { if (update.state == U_FOUND) ask_update = true; else { update_check(); asked = true; } }
-        if (button(65, 550, 230, 32, is_full() ? "Window (F11)" : "Full screen (F11)", false, !ask_tidy && !ask_update)) full_toggle();
+        if (other && !strcmp(other, "1")) text(12, 592, 336, f_small, c_dim, 1, "RecompLauncher keeps this up to date");
+        else if (button(65, 586, 230, 32, up, false, idle && update.state != U_CHECKING)) { if (update.state == U_FOUND) ask_update = true; else { update_check(); asked = true; } }
+        if (button(65, 626, 230, 32, is_full() ? "Window (F11)" : "Full screen (F11)", false, !ask_tidy && !ask_update)) full_toggle();
         ox += PANEL * ui;
-        tab(0, idle); tab(1, idle);
+        for (int g = 0; g < GAMES; g++) tab(g, idle);
+        oy += 76 * ui;
         text(42, 100, 716, f_small, c_dim, 0, "%s", gm->about);
         char name[80], title[160];
-        snprintf(name, sizeof name, "Boot ROMs (%s.zip)", gm->id); snprintf(title, sizeof title, "%s: MAME's %s.zip", gm->title, gm->id);
+        snprintf(name, sizeof name, gm->chd ? "Boot ROMs (%s.zip)" : "The game's ROMs (%s.zip)", gm->id); snprintf(title, sizeof title, "%s: MAME's %s.zip", gm->title, gm->id);
         file_row(132, name, work.file[work.game].roms, title, "MAME ROM set (*.zip)\0*.zip\0All files\0*.*\0\0", idle);
+        if (gm->chd) {
         snprintf(name, sizeof name, "Hard disk (%s)", gm->chd); snprintf(title, sizeof title, "%s: %s", gm->title, gm->chd);
         file_row(202, name, work.file[work.game].disk, title, "Hard disk image (*.chd)\0*.chd\0All files\0*.*\0\0", idle);
+        } else { nk_fill_rect(cv, R(40, 202, 720, 62), 10 * ui, c_card); text(88, 222, 640, f_small, c_dim, 0, "This game has no disk: all of it is in the ROMs."); }
         nk_fill_rect(cv, R(40, 280, 720, 184), 10 * ui, c_card);
         for (int i = 0; i < S_COUNT; i++) {
             const float y = 292 + 33 * i;
@@ -272,7 +276,7 @@ static bool frame(void)                        /* false: the window closes */
         if (*work.error) para(40, 474, 720, f_small, c_bad, work.error);
         else if (work.running) text(40, 478, 720, f_small, c_dim, 0, "This takes a few minutes, once. The window can stay in the background.");
         else if (built) text(40, 478, 720, f_small, c_dim, 0, "%s is ready: from now on it can also be started by itself.", gm->exe);
-        else if (!files) text(40, 478, 720, f_small, c_dim, 0, "Both files are needed. They are only read, never changed.");
+        else if (!files) text(40, 478, 720, f_small, c_dim, 0, gm->chd ? "Both files are needed. They are only read, never changed." : "The file is only read, never changed.");
         if (work.running) { if (button(40, 526, 220, 48, "Stop", false, true)) work.stop = true; }
         else if (built) {
             if (button(40, 526, 300, 48, "Play", true, idle) && work_play()) { stay = false; played = true; }
@@ -388,11 +392,11 @@ int main(int argc, char **argv)
     SDL_AddEventWatch(resizing, NULL);
     update_clean();
     work_find();
-    if (!work_built(0) || !work_built(1)) sys_new_icons();        /* a new version, seen for the first time */
-    for (int g = 1; g >= 0; g--) if (work_built(g) || (*work.file[g].roms && *work.file[g].disk && !work_built(!g))) work_choose(g);      /* the one that is further on */
+    for (int g = 0; g < GAMES; g++) if (!work_built(g)) { sys_new_icons(); break; }        /* a new version, seen for the first time */
+    { int best = 0, much = -1; for (int g = 0; g < GAMES; g++) { const int k = work_built(g) ? 2 : work_complete(g); if (k > much) { much = k; best = g; } } work_choose(best); }      /* the first that is furthest on */
     if (files) work_search(files);
-    if (play) work_choose(!strcmp(play, games[1].id));
-    else if (argc > 1 && !files) { if (!strcmp(argv[1], "--build")) { if (argc > 2) work_choose(!strcmp(argv[2], games[1].id)); work_start(); } else work_take(argv[1]); }
+    if (play && work_id(play) >= 0) work_choose(work_id(play));
+    else if (argc > 1 && !files) { if (!strcmp(argv[1], "--build")) { if (argc > 2 && work_id(argv[2]) >= 0) work_choose(work_id(argv[2])); work_start(); } else work_take(argv[1]); }
     const char *shot = SDL_getenv("COBRA_LSHOT") ? SDL_strdup(SDL_getenv("COBRA_LSHOT")) : NULL;              /* tests: FILE.bmp, the window every second */
     for (bool run = true; run; ) {
         SDL_Event e;
