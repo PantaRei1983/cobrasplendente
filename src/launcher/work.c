@@ -8,10 +8,26 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* the C compiler: zig 0.16.0 as PyPI serves it, a zip */
+/* the C compiler: zig 0.16.0 as PyPI serves it, a zip. On Linux it compiles for an older C library than anybody has today (glibc 2.28, 2018) */
+#ifdef _WIN32
 #define ZIG_URL "https://files.pythonhosted.org/packages/a6/3c/baff40b3fc8ab4e83530246a52e8f3a5186c3606562712dfb58483b04f79/ziglang-0.16.0-py3-none-win_amd64.whl"
 #define ZIG_SHA "089a16a4eb5a2f45151993342f8fabad24ff1a0723dc146642895c29208a3939"
-#define ZIG_SIZE 98676957
+#define ZIG  "temp/ziglang/zig.exe"
+#define FOR_THIS "cc -target x86_64-windows-gnu -mcpu=x86_64_v2"
+#define LINKED "-Wl,--subsystem,windows"
+#define LIBRARIES "engine/icon.res engine/libcobra.a engine/libSDL2main.a engine/libSDL2.a -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32"
+#define NOT_THERE " (not Program Files)"
+#define CACHE "temp\\cache"
+#else
+#define ZIG_URL "https://files.pythonhosted.org/packages/3e/ed/7b79023aa27ceb5d461ecf761181e7c33c57bbc1a6256a39535d1c7083d2/ziglang-0.16.0-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl"
+#define ZIG_SHA "9fcda73f62b851dd72a54b710ad40a209896db14cfb13649e62191243556342b"
+#define ZIG  "temp/ziglang/zig"
+#define FOR_THIS "cc -target x86_64-linux-gnu.2.28 -mcpu=x86_64_v2"
+#define LINKED ""
+#define LIBRARIES "engine/libcobra.a engine/libSDL2.a -lm -ldl -lpthread"
+#define NOT_THERE ""
+#define CACHE "temp/cache"
+#endif
 
 Work work;
 
@@ -120,10 +136,14 @@ static bool fail(const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(
 static size_t zread(void *u, mz_uint64 at, void *b, size_t n) { FILE *f = u; return fseeko(f, (off_t)at, SEEK_SET) ? 0 : fread(b, 1, n, f); }
 static size_t zwrite(void *u, mz_uint64 at, const void *b, size_t n) { (void)at; return fwrite(b, 1, n, u); }
 
-/* what building for Windows never touches */
+/* what building for this system never touches */
 static bool wanted(const char *n)
 {
+#ifdef _WIN32
     static const char *const no[] = { "/libc/glibc/", "/libc/musl/", "/libc/darwin/", "/libc/wasi/", "/libc/freebsd/", "/libc/netbsd/", "/libc/openbsd/", "/libcxx", "/libtsan/", "/libunwind/", "/docs/", "linux", "darwin", "macos", "wasm", "freebsd", "netbsd", "openbsd", "musl", "glibc" };
+#else
+    static const char *const no[] = { "/libc/mingw/", "/libc/musl/", "/libc/darwin/", "/libc/wasi/", "/libc/freebsd/", "/libc/netbsd/", "/libc/openbsd/", "/libcxx", "/libtsan/", "/docs/", "windows", "darwin", "macos", "wasm", "freebsd", "netbsd", "openbsd", "musl" };
+#endif
     if (strncmp(n, "ziglang/", 8)) return false;
     if (strstr(n, "/lib/std/") || strstr(n, "/lib/compiler") || strstr(n, "/lib/include/")) return true;
     for (unsigned i = 0; i < sizeof no / sizeof *no; i++) if (strstr(n, no[i])) return false;
@@ -171,6 +191,7 @@ static bool tools(void)
         if (!sha_is("temp/compiler.zip", ZIG_SHA)) return fail("The compiler arrived damaged. Try again.");
     }
     if (!unpack(own ? own : "temp/compiler.zip", "temp")) return fail(work.stop ? "Stopped." : "The compiler could not be unpacked: is there enough room on the disk (about 400 MB)?");
+    sys_runnable(ZIG);
     FILE *f = file_open("temp/ziglang/ready.txt", "w");
     if (f) fclose(f);
     if (!own) { char n[] = "temp/compiler.zip"; remove(n); }
@@ -203,7 +224,7 @@ static int compiler(void *u)
     for (int i; !work.stop && (i = SDL_AtomicAdd(&next_unit, 1)) < nunits; ) {
         char cmd[600], log[64];
         snprintf(log, sizeof log, "temp/log_%02d.txt", i);
-        snprintf(cmd, sizeof cmd, "temp/ziglang/zig.exe cc -target x86_64-windows-gnu -mcpu=x86_64_v2 -std=gnu11 -O2 -Wno-everything -fno-sanitize=undefined -Iengine -c temp/%s/gen/%s.c -o temp/%s/obj/%s.o", GAME->id, unit[i].name, GAME->id, unit[i].name);
+        snprintf(cmd, sizeof cmd, ZIG " " FOR_THIS " -std=gnu11 -O2 -Wno-everything -fno-sanitize=undefined -Iengine -c temp/%s/gen/%s.c -o temp/%s/obj/%s.o", GAME->id, unit[i].name, GAME->id, unit[i].name);
         if (sys_run(cmd, ".", log) != 0) SDL_AtomicAdd(&units_bad, 1);
         const int n = SDL_AtomicAdd(&units_done, 1) + 1;
         work.part = (float)n / nunits;
@@ -232,16 +253,16 @@ static bool compile(void)
 static bool link_game(void)
 {
     static char cmd[8000];
-    size_t n = (size_t)snprintf(cmd, sizeof cmd, "temp/ziglang/zig.exe cc -target x86_64-windows-gnu -mcpu=x86_64_v2 -s -Wl,--subsystem,windows -o temp/game.exe");
+    size_t n = (size_t)snprintf(cmd, sizeof cmd, ZIG " " FOR_THIS " -s " LINKED " -o temp/game" EXE);
     for (int i = 0; i < nunits; i++) n += (size_t)snprintf(cmd + n, sizeof cmd - n, " temp/%s/obj/%s.o", GAME->id, unit[i].name);
-    snprintf(cmd + n, sizeof cmd - n, " engine/icon.res engine/libcobra.a engine/libSDL2main.a engine/libSDL2.a -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32");
+    snprintf(cmd + n, sizeof cmd - n, " " LIBRARIES);
     work.part = 0.2f; snprintf(work.detail, sizeof work.detail, "a moment");
     if (sys_run(cmd, ".", "temp/log_link.txt") != 0) return fail("The game could not be put together: the reason is in temp/log_link.txt.");
     work.part = 0.8f;
     sys_mkdir("fonts");
     static const char *const font[] = { "Poppins-Regular.ttf", "Poppins-Medium.ttf", "Poppins-Bold.ttf", "OFL-Poppins.txt" };
     for (int i = 0; i < 4; i++) { char a[80], b[80]; snprintf(a, sizeof a, "engine/fonts/%s", font[i]); snprintf(b, sizeof b, "fonts/%s", font[i]); sys_copy(a, b); }
-    if (!sys_copy("temp/game.exe", GAME->exe)) return fail("%s cannot be written: is the game open?", GAME->exe);
+    if (!sys_copy("temp/game" EXE, GAME->exe)) return fail("%s cannot be written: is the game open?", GAME->exe);
     if (!note(work.game)) return fail("%s cannot be written.", built_txt(work.game));
     sys_new_icons();
     return true;
@@ -253,7 +274,7 @@ static int thread(void *u)
     bool (*const f[S_COUNT])(void) = { NULL, tools, translate, compile, link_game };
     char own[80];
     snprintf(own, sizeof own, "temp/%s", GAME->id);
-    if (!sys_mkdir("temp") || !sys_mkdir(own) || !sys_mkdir(folder("gen")) || !sys_mkdir(folder("obj"))) fail("This folder cannot be written to: move the launcher to a folder of yours (not Program Files).");
+    if (!sys_mkdir("temp") || !sys_mkdir(own) || !sys_mkdir(folder("gen")) || !sys_mkdir(folder("obj"))) fail("This folder cannot be written to: move the launcher to a folder of yours" NOT_THERE ".");
     else for (work.step = S_FILES; work.step < S_COUNT; work.step++) {
         work.part = 0; work.detail[0] = 0;
         if (f[work.step] && !f[work.step]()) break;
@@ -265,7 +286,7 @@ static int thread(void *u)
 
 static void begin(void)
 {
-    SDL_setenv("ZIG_GLOBAL_CACHE_DIR", "temp\\cache", 1); SDL_setenv("ZIG_LOCAL_CACHE_DIR", "temp\\cache", 1);       /* nothing is left elsewhere on the PC */
+    SDL_setenv("ZIG_GLOBAL_CACHE_DIR", CACHE, 1); SDL_setenv("ZIG_LOCAL_CACHE_DIR", CACHE, 1);       /* nothing is left elsewhere on the PC */
     work.running = true; work.done = work.stop = false; work.error[0] = 0; work.step = 0;
 }
 void work_start(void)

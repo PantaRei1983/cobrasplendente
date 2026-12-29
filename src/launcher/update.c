@@ -14,7 +14,14 @@
 #define REPO "PantaRei1983/cobrasplendente"
 #define API  "https://api.github.com/repos/" REPO "/releases?per_page=20"
 #define FROM "https://github.com/" REPO "/releases/download/"        /* a release's files are nowhere else */
-#define ME   "CobraSplendente.exe"
+#define ME   "CobraSplendente" EXE
+#ifdef _WIN32
+#define SYSTEM "windows"                         /* in the name of the zip */
+#define SYSTEM_NAME "Windows"
+#else
+#define SYSTEM "linux"
+#define SYSTEM_NAME "Linux"
+#endif
 enum { FILES_MOST = 400 };
 
 Update update;
@@ -58,7 +65,7 @@ static bool has(const char *s, const char *word)      /* small and capital lette
     return false;
 }
 
-/* the newest release with a zip for Windows; false: none that can be read */
+/* the newest release with a zip for this system; false: none that can be read */
 static bool newest(const char *json, const char *from, char *tag, size_t tn, char *url, size_t un, char *sum, size_t sn)
 {
     Ver best; bool any = false;
@@ -75,7 +82,7 @@ static bool newest(const char *json, const char *from, char *tag, size_t tn, cha
             if (!e) break;
             const char *const name = strrchr(u, '/');
             const size_t l = strlen(u);
-            if (name && has(name, "windows") && l > 4 && !SDL_strcasecmp(u + l - 4, ".zip") && !strncmp(u, from, strlen(from))) {
+            if (name && has(name, SYSTEM) && l > 4 && !SDL_strcasecmp(u + l - 4, ".zip") && !strncmp(u, from, strlen(from))) {
                 if (!text_of(a, e, "digest", s, sizeof s) || strncmp(s, "sha256:", 7)) s[0] = 0;
                 snprintf(tag, tn, "%s", t); snprintf(url, un, "%s", u); snprintf(sum, sn, "%s", *s ? s + 7 : "");
                 best = v; any = true;
@@ -111,7 +118,7 @@ static int check(void *u)
     char *const t = ok ? read_all("_update/releases.json") : NULL;
     snprintf(from, sizeof from, "%s", FROM);
     if (test) { snprintf(from, sizeof from, "%s", test); char *s = strrchr(from, '/'); if (s) s[1] = 0; }
-    if (ok && (!t || !newest(t, from, tag, sizeof tag, update.url, sizeof update.url, update.sum, sizeof update.sum))) ok = fail("GitHub's answer has no version for Windows in it. Look at github.com/" REPO "/releases");
+    if (ok && (!t || !newest(t, from, tag, sizeof tag, update.url, sizeof update.url, update.sum, sizeof update.sum))) ok = fail("GitHub's answer has no version for " SYSTEM_NAME " in it. Look at github.com/" REPO "/releases");
     free(t);
     sys_remove_tree("_update");
     if (!ok) { update.state = U_FAILED; return 0; }
@@ -158,6 +165,7 @@ static bool unpack(const char *zip)
             FILE *o = file_open(p, "wb");
             ok = o && mz_zip_reader_extract_to_callback(&z, i, zwrite, o, 0);           /* which checks the file's CRC too */
             if (o && fclose(o)) ok = false;
+            if (!strcmp(s, ME) || (st.m_external_attr >> 16 & 0111)) sys_runnable(p);
             snprintf(name[names++], sizeof *name, "%s", s);
         }
         mz_zip_reader_end(&z);

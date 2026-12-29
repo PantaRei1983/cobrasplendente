@@ -6,7 +6,7 @@
 
 #include "../games.h"
 
-#define VERSION "0.40b"                              /* a game built by another version is offered to be built again */
+#define VERSION "0.50b"                              /* a game built by another version is offered to be built again */
 
 enum { S_FILES, S_TOOLS, S_TRANSLATE, S_COMPILE, S_LINK, S_COUNT };
 typedef struct {
@@ -48,7 +48,7 @@ bool update_restart(void);                     /* the new launcher; this one is 
 void update_clean(void);                       /* at the start: the old files go */
 bool sha_is(const char *path, const char *want);                             /* a file's SHA-256, in small letters */
 
-/* win.c: what only the system can do. Paths are UTF-8; http_get reports 0..1 and stops when asked */
+/* win.c, linux.c: what only the system can do. Paths are UTF-8; http_get reports 0..1 and stops when asked */
 bool sys_download(const char *url, const char *to, volatile float *part, char *detail, int dn, volatile bool *stop, char *why, int wn);
 int sys_run(const char *cmd, const char *dir, const char *log);        /* waits; the exit code, -1 = did not start */
 bool sys_spawn(const char *exe);
@@ -62,5 +62,6 @@ bool sys_remove_tree(const char *path);
 double sys_tree_mb(const char *path);
 bool sys_copy(const char *from, const char *to);
 bool sys_move(const char *from, const char *to);
+void sys_runnable(const char *path);           /* Linux: a file out of a zip is no program until it is said to be one */
 void sys_new_icons(void);                      /* Explorer keeps old icons for programs it has seen: look again */
 #endif

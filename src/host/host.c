@@ -1,4 +1,4 @@
-/* host.c -- the game in a window, Racing Jam DX or Fighting Wu-Shu 2nd!, on Windows (and Linux, for development).
+/* host.c -- the game in a window, Racing Jam DX or Fighting Wu-Shu 2nd!, on Windows and Linux.
  *
  *   Esc menu (pad: R3, or Start held), F11 / Alt+Enter full screen, F12 screenshot, P pause; the rest is in the menu's Controls page.
  * The player's ROM zip and CHD are looked for in roms/ and beside the program. Tests: --frames N, --shots F,F,.. PREFIX, --keys "F-F:start,.." */
@@ -348,6 +348,8 @@ int main(int argc, char **argv)
     rgl_lines = game->lines;
 #ifdef _WIN32
     if (!GetConsoleWindow()) { freopen(name_of(".log"), "w", stderr); setvbuf(stderr, NULL, _IOLBF, 1024); }
+#elif defined ENG_GL_DYN                       /* the player's, not a development build: from a terminal it talks there */
+    if (!isatty(2) && !getenv("COBRA_STDERR")) { if (!freopen(name_of(".log"), "w", stderr)) {} setvbuf(stderr, NULL, _IOLBF, 1024); }
 #endif
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     eng_ffb_start();
@@ -388,7 +390,10 @@ int main(int argc, char **argv)
     win = SDL_CreateWindow(game->title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, eng_disp_win_w(g_eng_disp.scale), eng_disp_win_h(g_eng_disp.scale),
                            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (g_eng_disp.winmode ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     if (!win) { fail(SDL_GetError()); return 1; }
-#ifdef _WIN32
+#ifndef _WIN32
+    { SDL_Surface *s = SDL_LoadBMP("engine/icon.bmp"); if (s) { SDL_SetWindowIcon(win, s); SDL_FreeSurface(s); } }      /* (on Windows it is in the program) */
+#endif
+#if defined _WIN32 || defined ENG_GL_DYN
     { extern SDL_GLContext eng_gl_create_win(SDL_Window **, const char **); const char *miss = NULL; glc = eng_gl_create_win(&win, &miss); }
 #else
     glc = SDL_GL_CreateContext(win);
@@ -457,7 +462,7 @@ end:
 #ifdef _WIN32
     if (again) { wchar_t p[1024]; GetModuleFileNameW(NULL, p, 1024); STARTUPINFOW si = { .cb = sizeof si }; PROCESS_INFORMATION pi; CreateProcessW(p, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi); }
 #else
-    if (again) execv(argv[0], argv);
+    if (again) execv("/proc/self/exe", argv);
 #endif
     return 0;
 }

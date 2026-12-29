@@ -8,14 +8,23 @@
 
 Konami's Cobra arcade hardware on a PC, by static recompilation: its two games, **Racing Jam DX** and **Fighting Wu-Shu 2nd!**.
 
-The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A Windows launcher takes your own ROM zip and CHD,
+The board has three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk. A launcher, for Windows and Linux, takes your own ROM zip and CHD,
 translates the game's three programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
-Actual version is v0.40b (public beta, for Windows only at moment)
+Actual version is v0.50b (public beta, for Windows and Linux)
+
+> **The Linux version is new, and I have not tried it on a Linux PC of my own.** It was built and tried on a virtual screen only: no real graphics card, sound
+> card, gamepad, wheel or Steam Deck. If something does not work, please open an [issue](https://github.com/PantaRei1983/cobrasplendente/issues), with your
+> distribution, your graphics card and `racingjam.log` or `wushu.log`.
 
 <p align="center">  
   <img width="100%" alt="Cobra Splendente launcher Windows v0.40b" src="logo/launcher.jpg" />
 </p>
+
+## New in v0.50b
+
+- **A launcher for Linux** (x86-64), the same as on Windows: it takes your files, gets the C compiler, builds the games, starts them and updates itself. One zip
+  for every distribution of 2019 or later. It has not been tried on a real PC yet: see the note above.
 
 ## New in v0.40b
 
@@ -50,7 +59,8 @@ Actual version is v0.40b (public beta, for Windows only at moment)
 
 ## What you need
 
-A 64-bit Windows 10 or 11, a graphics card with OpenGL 3, about 1 GB free while a game is built, and **your own dump** of the game: the two files MAME uses.
+A 64-bit Windows 10 or 11, or a 64-bit (x86-64) Linux of 2019 or later; a graphics card with OpenGL 3, about 1 GB free while a game is built, and **your own dump** of
+the game: the two files MAME uses.
 They are not here and there are no links to them: please do not ask for them.
 
 | Game | MAME set | Boot ROMs | Hard disk |
@@ -104,15 +114,30 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 
 ## Install and play
 
+### Windows
+
 1. Download the Windows zip from the [Releases](https://github.com/PantaRei1983/cobrasplendente/releases) page and unpack it in a folder of yours (not in Program Files).
 2. Put the files above in its `roms` folder.
 3. Start `CobraSplendente.exe`, choose the game and press **Build the game**. The first time it downloads a C compiler (99 MB); it takes a few minutes.
 4. Press **Play**. `RacingJamDX.exe` and `FightingWuShu2nd.exe` can then be started by themselves too; they read the files where they are, so keep them.
 
+### Linux
+
+1. Download the Linux zip from the [Releases](https://github.com/PantaRei1983/cobrasplendente/releases) page and unpack it in your home folder.
+2. Put the files above in its `roms` folder.
+3. Start `CobraSplendente`, choose the game and press **Build the game**: a C compiler (98 MB) is downloaded into the launcher's own folder, nothing is installed in
+   the system. If a double click does nothing, open a terminal in the folder: `sh CobraSplendente.sh`.
+4. Press **Play**. `RacingJamDX` and `FightingWuShu2nd` can then be started by themselves too.
+
+The downloads need `curl` or `wget`, the "Choose..." buttons `kdialog` or `zenity`; a desktop usually has them (without the latter, drop the files on the window).
+On a Steam Deck do this in the desktop mode, then add the games to Steam as non-Steam games.
+
+### Both
+
 **With [RecompLauncher](https://recomplauncher.com)** its Easy Setup does all this: choose the folder with your MAME files (the two of one game are enough, folders
 inside are searched too) and press **Set Up**. **Play** then starts the game at once.
 
-**"Windows protected your PC"?** `CobraSplendente.exe` has no digital signature, so Windows may show this blue window the first time you start it. Press
+**"Windows protected your PC"?** (Windows) `CobraSplendente.exe` has no digital signature, so Windows may show this blue window the first time you start it. Press
 **More info**, then **Run anyway**. Do so only with a package downloaded from this repository's Releases page.
 
 **To update**, press **Check for updates** in the launcher, at the bottom left. It asks GitHub for the newest release only when you press it. If there is a newer
@@ -123,13 +148,13 @@ Keys, wheel, service mode and all the options are described in `READ ME.txt`, in
 
 ## State
 
-Both games run, from the boot tests to races and fights, with sound, on Windows (and Linux, for development).
+Both games run, from the boot tests to races and fights, with sound, on Windows; on Linux too, but only on a virtual screen so far.
 
 - `src/` the board: the three CPUs, FIFOs, disk, graphics chip, sound, tilemaps, the JVS panel; `src/games.c` is all that differs between the
   games. `src/recomp/` the recompiler. `src/host/` the game's window,
   renderer and controls. `src/launcher/` the launcher. `engine/` menu, display, bindings, audio and force feedback code.
 - Only part of the instructions is still interpreted (less than 1%): code reached in ways the recompiler does not see.
-- Not done: the TMS57002 effects chip, link play, Linux and macOS launchers.
+- Not done: the TMS57002 effects chip, link play, a macOS launcher.
 
 ## The Windows release
 
@@ -143,6 +168,17 @@ leaves `prepared.txt`; `--play=racjamdx` or `--play=bujutsu` starts a built game
 The launcher's update (`src/launcher/update.c`) takes the release with the highest version in its tag (`v0.21b`; one without letters is newer than its betas)
 that is not a draft and has a zip with `windows` in its name. The version of the launcher itself is `VERSION` in `src/launcher/work.h`. Tests:
 `COBRA_UPDATE_URL`, the address of another answer like GitHub's, with the zip beside it.
+
+## The Linux release
+
+`dist/build-linux.sh` makes `out/cobrasplendente-linux.zip`; what it needs is at its top. The same launcher, with `src/launcher/linux.c` in place of `win.c`.
+
+- One package for all distributions: launcher, games and SDL2 (inside them) are compiled by zig for glibc 2.28. SDL2 takes X11, Wayland, PulseAudio, ALSA and udev from
+  the system when it runs, and the OpenGL functions are loaded then too (`-DENG_GL_DYN`, `engine/gl_dyn.c`), so no library is needed at the start but the C library.
+- The game's log is written beside it, but goes to the terminal when it is started from one.
+- The update takes the zip with `linux` in its name. `CobraSplendente.sh` is for RecompLauncher and for a folder unpacked without the files' permissions.
+- Tried (Ubuntu 24.04, X11 without a screen, OpenGL without a graphics card): both games built from the zip, one in the window and one with `--prepare`; four
+  pictures of a Racing Jam DX race are the development build's, bit for bit; Play, `--play` and the update, with curl and with wget. Not tried: Wayland, real graphics, sound, controllers.
 
 ## Development on Linux
 

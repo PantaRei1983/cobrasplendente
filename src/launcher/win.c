@@ -130,6 +130,7 @@ void sys_new_icons(void)
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, NULL, NULL);
 }
 
+void sys_runnable(const char *path) { (void)path; }
 bool sys_mkdir(const char *path) { return CreateDirectoryW(wide(path), NULL) || GetLastError() == ERROR_ALREADY_EXISTS; }
 bool sys_exists(const char *path) { return GetFileAttributesW(wide(path)) != INVALID_FILE_ATTRIBUTES; }
 bool sys_copy(const char *from, const char *to) { return CopyFileW(wide(from), wide(to), FALSE); }

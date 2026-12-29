@@ -1,5 +1,5 @@
 /*
- * gl_dyn.c -- Windows only: OpenGL through pointers resolved at run time.
+ * gl_dyn.c -- OpenGL through pointers resolved at run time: always on Windows, on Linux with -DENG_GL_DYN (the end of this file).
  * The shared engine's (engine/): both games' Windows builds use it.
  *
  * The Windows build does not link opengl32. Every OpenGL 1.1 call in the
@@ -15,16 +15,7 @@
  * link time: add it to the list below. Functions past 1.1 are loaded by their
  * own code (render_target.c) and need nothing here.
  */
-#ifdef _WIN32
-#include <stdbool.h>
-#include <stdio.h>
-#include <SDL.h>
-#include <windows.h>
-#include <string.h>
-#include <stdlib.h>
-#include <wchar.h>
-
-#define GLF(n) void *__imp_##n;
+#if defined _WIN32 || (defined __linux__ && defined ENG_GL_DYN)
 #define GL_FUNCS \
     GLF(glAlphaFunc) \
     GLF(glBegin) \
@@ -90,6 +81,18 @@
     GLF(glVertex3f) \
     GLF(glVertexPointer) \
     GLF(glViewport)
+#endif
+
+#ifdef _WIN32
+#include <stdbool.h>
+#include <stdio.h>
+#include <SDL.h>
+#include <windows.h>
+#include <string.h>
+#include <stdlib.h>
+#include <wchar.h>
+
+#define GLF(n) void *__imp_##n;
 GL_FUNCS
 #undef GLF
 
@@ -155,6 +158,26 @@ SDL_GLContext eng_gl_create_win(SDL_Window **win, const char **missing)
     if (!*win) return NULL;
     ctx = SDL_GL_CreateContext(*win);
     if (ctx && !gl_dyn_resolve(dll, missing)) { SDL_GL_DeleteContext(ctx); ctx = NULL; }
+    return ctx;
+}
+#endif
+
+/* Linux: a program for every distribution cannot be linked with one's libGL. Every OpenGL 1.1 function is a jump through a pointer (x86-64), hidden, so that
+ * the driver's own libraries never meet it; the pointers come from the library SDL has loaded */
+#if defined __linux__ && defined ENG_GL_DYN
+#include <stdbool.h>
+#include <stdio.h>
+#include <SDL.h>
+#define GLF(n) void *eng_ptr_##n __attribute__((visibility("hidden"))); __asm__(".pushsection .text\n.globl " #n "\n.hidden " #n "\n.type " #n ", @function\n" #n ": jmp *eng_ptr_" #n "(%rip)\n.popsection\n");
+GL_FUNCS
+#undef GLF
+SDL_GLContext eng_gl_create_win(SDL_Window **win, const char **missing)
+{
+    const SDL_GLContext ctx = SDL_GL_CreateContext(*win);
+    if (!ctx) { fprintf(stderr, "[GL] %s\n", SDL_GetError()); return NULL; }
+#define GLF(n) if (!(eng_ptr_##n = SDL_GL_GetProcAddress(#n))) { if (missing) *missing = #n; fprintf(stderr, "[GL] no %s\n", #n); SDL_GL_DeleteContext(ctx); return NULL; }
+    GL_FUNCS
+#undef GLF
     return ctx;
 }
 #endif

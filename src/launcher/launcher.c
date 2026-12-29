@@ -370,7 +370,7 @@ int main(int argc, char **argv)
         if (k) { SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0); }
         w = SDL_CreateWindow("CobraSplendente v" VERSION, normal.x, normal.y, normal.w, normal.h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | state);
         if (!w) continue;
-#ifdef _WIN32
+#if defined _WIN32 || defined ENG_GL_DYN
         { extern SDL_GLContext eng_gl_create_win(SDL_Window **, const char **); const char *miss = NULL; g = eng_gl_create_win(&w, &miss); }
 #else
         g = SDL_GL_CreateContext(w);
@@ -379,6 +379,9 @@ int main(int argc, char **argv)
     }
     if (!g) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "CobraSplendente", "OpenGL could not be started: install or update the graphics driver.", NULL); return 1; }
     SDL_GL_SetSwapInterval(1);
+#ifndef _WIN32
+    { SDL_Surface *s = SDL_LoadBMP("engine/icon.bmp"); if (s) { SDL_SetWindowIcon(w, s); SDL_FreeSurface(s); } }      /* (on Windows it is in the program) */
+#endif
     window = w; SDL_SetWindowMinimumSize(w, W * 6 / 10, H * 6 / 10);
     nk = nk_sdl_init(w);
     logo_load();

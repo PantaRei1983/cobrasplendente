@@ -5,7 +5,8 @@
   "repo": "PantaRei1983/cobrasplendente",
   "start": {
     "program": [
-      "CobraSplendente.exe"
+      "CobraSplendente.exe",
+      "CobraSplendente.sh"
     ],
     "args": [
       "--files={input:game}"
@@ -24,7 +25,8 @@
   ],
   "prepare": {
     "program": [
-      "CobraSplendente.exe"
+      "CobraSplendente.exe",
+      "CobraSplendente.sh"
     ],
     "args": [
       "--prepare",
@@ -293,10 +295,21 @@
       "version": "10",
       "graphics": {
         "opengl": "3.0"
+      },
+      "minimum": {
+        "os": "Windows 10 or 11, 64-bit"
+      }
+    },
+    "linux": {
+      "glibc": "2.28",
+      "graphics": {
+        "opengl": "3.0"
+      },
+      "minimum": {
+        "os": "A 64-bit (x86-64) distribution of 2019 or later"
       }
     },
     "minimum": {
-      "os": "Windows 10 or 11, 64-bit",
       "gpu": "A graphics card with OpenGL 3"
     },
     "notes": "About 1 GB free while a game is built from your own files. The first build downloads a C compiler (99 MB, once) and takes a few minutes."

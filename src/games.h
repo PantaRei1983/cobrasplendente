@@ -5,6 +5,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef _WIN32
+#define EXE ".exe"
+#else
+#define EXE ""                                 /* what a program's name ends with */
+#endif
+
 typedef struct { uint32_t at, was, now; const char *what; } Patch;
 typedef struct Game {
     const char *id, *title, *exe;              /* MAME's name; the program the launcher makes */
