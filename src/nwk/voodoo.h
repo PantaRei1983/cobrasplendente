@@ -46,6 +46,8 @@ typedef struct {                               /* a renderer in the place of ras
     void (*swap)(Voodoo *v);                   /* the picture drawn so far is about to be shown */
     void (*texels)(Voodoo *v, int unit, uint32_t at);      /* four bytes there have changed */
 } VoodooSink;
+extern void (*voodoo_undo)(Voodoo *v, int unit, uint32_t *at);              /* if set: called before four bytes of texture memory change */
+void voodoo_back(Voodoo *v, const Voodoo *was);            /* its registers as they were; not what it remembers in its memories */
 extern const VoodooSink *voodoo_sink; extern bool voodoo_both;                 /* NULL: raster.c; both: tests */
 
 /* raster.c */

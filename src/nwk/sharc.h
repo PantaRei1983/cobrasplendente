@@ -46,7 +46,7 @@ struct Sharc {
     int board;
     uint32_t (*ext_r)(Sharc *s, uint32_t a);
     void (*ext_w)(Sharc *s, uint32_t a, uint32_t v);
-    const SharcFunc *funcs; int nfuncs; uint16_t *code_no; uint8_t *func_ok; bool loaded;        /* recompiled code: by address; does it match what is in memory (0 not known, 1 yes, 2 no)? new instructions were written */
+    const SharcFunc *funcs; int nfuncs; uint16_t *code_no; uint8_t *func_ok; bool loaded; uint32_t loads;        /* recompiled code: by address; does it match what is in memory (0 not known, 1 yes, 2 no)? new instructions were written, how often */
     uint64_t n_int, n_rec;                     /* instructions run either way */
 };
 

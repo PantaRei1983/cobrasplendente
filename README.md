@@ -28,7 +28,9 @@ Actual version is v0.50b (public beta, for Windows and Linux)
 
 - **Three more games, from the NWK-TR board**: Racing Jam, Racing Jam: Chapter II and Thrill Drive (all Konami, 1998). Their PowerPC program and their SHARC program are
   both recompiled. They have what the other games have: any resolution, real widescreen up to 32:9 with the panels at the edges, trilinear and anisotropic
-  filters, FXAA, SMAA and MSAA, wheel, force feedback, gamepad vibration, free play, quick start, 60 or 55.2 Hz.
+  filters, FXAA, SMAA and MSAA, wheel, force feedback, gamepad vibration, free play, quick start, 60 or 55.2 Hz, and "Wide sides": the scenery to the horizon.
+- **Thrill Drive at 60 pictures a second**: the arcade draws 30. Between two of them another is drawn, with every thing half way; the game's own speed does not
+  change. Esc, Machine, Speed: "60 Hz, 60 fps", "60 Hz, 30 fps as the arcade", or "original, 55.2 Hz". At 60 Hz it does not slow down in busy places any more.
 - **Racing Jam and Chapter II: every version in one**. Esc, Machine, "Cabinet" chooses the machine they were sold in (with a hand brake, a clutch and a gate of gears, or
   without), "Region" its country. MAME has a set for each; the program is the same, so the main set is enough.
 - **A launcher for Linux** (x86-64), the same as on Windows: it takes your files, gets the C compiler, builds the games, starts them and updates itself. One zip
@@ -365,7 +367,14 @@ All of `src/nwk/` runs on one thread, in turns of 100 us: the 403 (`src/ppc.c`, 
 - Widescreen: command 3 of the SHARC's lists places a view, with its focal lengths. A view as wide as the screen gets a shorter one across (`board.c`), and the SHARC itself then
   draws, and leaves out, what a wider picture shows. Figures given in points of the screen are narrowed, and in a race moved to the edges, in `render.c`.
 - The settings memory begins with the cabinet's name and region (`GN676`, `UAA`) and a sum of them; the program reads there what it runs in.
-- Known: in Thrill Drive's view from the driver's seat the car's inside is as wide as Konami made it, so on a wide screen its ends show. (Start changes the view.)
+- Thrill Drive's view from the driver's seat: the car's inside was made for a 4:3 picture. What crosses that picture's sides is cut there and drawn out to the screen's,
+  the pillar and the dashboard each along the lines its outline has (`render.c`, `cockpit()`). The models are known by their numbers, table `800d1f18` of the 403's memory.
+- Scenery (`scenery.c`): the Racing Jams' function at `80028f68`, Chapter II's at `800298b0`, goes through the course's pieces for a camera's planes and range at `3820`;
+  Thrill Drive's at `8001ff98` chooses the sections of the road whose pieces are there at all, `8000ded8` says whether one is in sight. All are given more to see.
+- 60 pictures a second (`between.c`): Thrill Drive's 403 hands the SHARC a list every second frame. The video board's state is kept then, with what its memories held before
+  each write. When the picture is done all goes back, and the list is worked through again with each movement and turn half way to where it was in the list before. The two
+  lists are laid side by side for the best match, as their commands come and go; what has no partner, or is a new view, stays as it is. 98 to 99 % find theirs.
+- The SHARC has 36 MHz, and a picture of Thrill Drive can take it more than two frames: the arcade slows down there. At 60 Hz it is given three times the time.
 
 ## Filters and Antialiasing (`src/host/`)
 

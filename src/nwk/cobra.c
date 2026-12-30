@@ -5,6 +5,7 @@
 #include "../board.h"
 #include "../gfx.h"
 #include "../scene.h"
+#include "scenery.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,7 @@ bool board_init(const char *roms, const char *disk)
     (void)disk;
     if (!nwk_init(roms)) { snprintf(board_failure, sizeof board_failure, "%s", nwk_failure); return false; }
     if (nwk - nwk_games != game - games - RACINGJ) { snprintf(board_failure, sizeof board_failure, "%s holds %s, not %s.", roms, games[RACINGJ + (nwk - nwk_games)].title, game->title); return false; }
+    scenery_install(&cpu_sub);
     return true;
 }
 void board_reset(void) { nwk_identity(nwk_cabinet, nwk_region); nwk_reset(); board_frames = 0; service = false; }
@@ -51,7 +53,8 @@ void board_frame(void)
     const Inputs *const i = &inputs; NwkInputs *const n = &nwk_in;
     *n = (NwkInputs){ i->start || i->view, i->coin, i->service, i->test, i->gear_up, i->gear_down, i->gear_left, i->gear_right, (uint16_t)(i->wheel << 2 | i->wheel >> 8), (uint16_t)(i->gas << 2 | i->gas >> 8), (uint16_t)(i->brake << 2 | i->brake >> 8), (uint16_t)(i->handbrake << 2 | i->handbrake >> 8), (uint16_t)(i->clutch << 2 | i->clutch >> 8) };
     if (i->wheel == 0x200) n->wheel = 0x800;
-    nwk_original = board_original;
+    nwk_original = board_original; nwk_slow = board_original && !scene_far && !scene_fine;       /* more to draw takes more time */
+    scenery_restore();
     voodoo_both = gfx_both; nwk_wide = wide_k;
     nwk_frame();
     board_frames = nwk_frames;

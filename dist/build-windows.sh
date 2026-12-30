@@ -30,10 +30,10 @@ for f in $(ls src/*.c | grep -vE 'headless|board.c') src/host/*.c engine/*.c; do
 GAME="$GAME $(compile src/board.c -DRECOMPILED)"
 rm -f $O/libcobra.a; $ZIG ar rcs $O/libcobra.a $GAME
 # the same for the NWK-TR games: another board, the same window and controls
-NWK_CORE="$(ls src/nwk/*.c | grep -vE 'render.c|cobra.c|headless.c')"; SHARED="src/ppc.c src/ppc_dec.c src/p403.c src/psac.c src/sound.c src/files.c src/games.c"
+NWK_CORE="$(ls src/nwk/*.c | grep -vE 'render.c|cobra.c|scenery.c|headless.c')"; SHARED="src/ppc.c src/ppc_dec.c src/p403.c src/psac.c src/sound.c src/files.c src/games.c"
 NWK="$(compile $C/unity.c '-DZ7_ST -DMINIZ_ARCHIVE_APIS') $(compile $C/src/libchdr_codec_avhuff.c)"
 for f in $SHARED engine/*.c $(ls src/host/*.c | grep -vE 'host/host.c|input.c|render_gl.c|texcache.c'); do NWK="$NWK $(compile $f)"; done
-for f in $NWK_CORE src/nwk/render.c src/nwk/cobra.c src/host/host.c src/host/input.c; do NWK="$NWK $(compile $f '-DNWK -DRECOMPILED' nwk_)"; done
+for f in $NWK_CORE src/nwk/render.c src/nwk/cobra.c src/nwk/scenery.c src/host/host.c src/host/input.c; do NWK="$NWK $(compile $f '-DNWK -DRECOMPILED' nwk_)"; done
 rm -f $O/libnwk.a; $ZIG ar rcs $O/libnwk.a $NWK
 SYS="-lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lsetupapi -ladvapi32 -lshell32 -luser32 -luuid -lcfgmgr32"
 

@@ -35,6 +35,7 @@ int main(int argc, char **argv)
     if (argc < 3) return 2;
     const int frames = atoi(argv[2]), every = argc > 3 ? atoi(argv[3]) : 0; const char *const prefix = argc > 4 ? argv[4] : "nwk";
     if (!nwk_init(argv[1])) return 1;
+    nwk_slow = true;
     if (getenv("NWK_WIDE")) nwk_wide = (float)atof(getenv("NWK_WIDE"));
     nwk_nvram(getenv("NWK_NVRAM"), false);
     for (int i = 1; i <= frames; i++) {

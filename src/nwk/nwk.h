@@ -18,6 +18,11 @@ extern int64_t nwk_ticks;                      /* 800 MHz */
 extern uint32_t nwk_frames;
 extern int nwk_shown;                          /* the video board on the screen */
 extern bool nwk_original;                      /* 55.21 Hz, not 60 */
+extern bool nwk_slow;                          /* the SHARCs only as fast as the board's */
+extern uint32_t nwk_list_words;                /* how long the longest list of drawing commands of the last frames was, of 16384 words */
+extern uint32_t nwk_model;                     /* Thrill Drive: the number of the model being drawn */
+extern bool nwk_sixty;                         /* Thrill Drive: a picture between two of its 30 a second (between.h) */
+extern bool (*nwk_draw_between)(bool begin);   /* the renderer: what follows is that picture; it is whole */
 extern float nwk_wide;                         /* the picture's shape over 4:3 */
 extern char nwk_failure[400];
 

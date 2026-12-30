@@ -355,6 +355,30 @@
       "defaults": { "widescreen": "1" }
     },
     {
+      "id": "rn_sides",
+      "label": "Wide Sides",
+      "help": "On shows the scenery to the horizon and up to the edges of a wide picture. Off is as in the arcade.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "On", "set": { "wide_sides": "1" } },
+        { "label": "Off (arcade)", "set": { "wide_sides": "0" } }
+      ],
+      "defaults": { "wide_sides": "1" }
+    },
+    {
+      "id": "rn_road",
+      "label": "Course in the Distance",
+      "help": "Detailed shows the finely made parts of the course from far away.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Arcade", "set": { "far_detail": "0" } },
+        { "label": "Detailed", "set": { "far_detail": "1" } }
+      ],
+      "defaults": { "far_detail": "0" }
+    },
+    {
       "id": "rn_speed",
       "label": "Speed",
       "help": "The arcade ran at about 55 frames a second: best on a G-Sync or FreeSync screen.",
@@ -456,6 +480,30 @@
         { "label": "Off (arcade)", "set": { "widescreen": "0" } }
       ],
       "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "r2_sides",
+      "label": "Wide Sides",
+      "help": "On shows the scenery to the horizon and up to the edges of a wide picture. Off is as in the arcade.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "On", "set": { "wide_sides": "1" } },
+        { "label": "Off (arcade)", "set": { "wide_sides": "0" } }
+      ],
+      "defaults": { "wide_sides": "1" }
+    },
+    {
+      "id": "r2_road",
+      "label": "Course in the Distance",
+      "help": "Detailed shows the finely made parts of the course from far away.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Arcade", "set": { "far_detail": "0" } },
+        { "label": "Detailed", "set": { "far_detail": "1" } }
+      ],
+      "defaults": { "far_detail": "0" }
     },
     {
       "id": "r2_speed",
@@ -561,16 +609,29 @@
       "defaults": { "widescreen": "1" }
     },
     {
-      "id": "td_speed",
-      "label": "Speed",
-      "help": "The arcade ran at about 55 frames a second: best on a G-Sync or FreeSync screen.",
+      "id": "td_sides",
+      "label": "Wide Sides",
+      "help": "On shows the scenery to the horizon and up to the edges of a wide picture. Off is as in the arcade.",
       "in": "thrilld",
       "group": "Thrill Drive",
       "choices": [
-        { "label": "60 frames a second", "set": { "original_speed": "0" } },
-        { "label": "Original", "set": { "original_speed": "1" } }
+        { "label": "On", "set": { "wide_sides": "1" } },
+        { "label": "Off (arcade)", "set": { "wide_sides": "0" } }
       ],
-      "defaults": { "original_speed": "0" }
+      "defaults": { "wide_sides": "1" }
+    },
+    {
+      "id": "td_speed",
+      "label": "Speed",
+      "help": "The arcade draws 30 pictures a second. With 60, one more is drawn between two of them; the game is as fast as ever.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "60 Hz, 60 frames a second", "set": { "original_speed": "0", "smooth": "1" } },
+        { "label": "60 Hz, 30 frames a second (arcade)", "set": { "original_speed": "0", "smooth": "0" } },
+        { "label": "55.2 Hz (original)", "set": { "original_speed": "1", "smooth": "1" } }
+      ],
+      "defaults": { "original_speed": "0", "smooth": "1" }
     },
     {
       "id": "td_filter",

@@ -51,11 +51,11 @@ enum { LIGHT = 120 };                          /* as other versions of the game 
 static bool low_lag; static int lag_late, lag_frames;
 enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD, M_CABINET, M_REGION };
 #ifdef NWK
-extern int nwk_cabinet, nwk_region;            /* Racing Jam: src/nwk/nwk.h */
+extern int nwk_cabinet, nwk_region; extern bool nwk_sixty;                  /* src/nwk/nwk.h */
 static bool other_machine; static void machine_again(void);
 #endif
-static int m_n(void) { return game->nwk ? game->handbrake ? 5 : 7 : game->lan ? 8 : 4; }
-static int m_row(int r) { if (game->nwk && r > 4) return M_CABINET + r - 5; static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
+static int m_n(void) { return game->nwk ? game->handbrake ? 6 : 9 : game->lan ? 8 : 4; }
+static int m_row(int r) { if (game->nwk && r > 4) return M_SIDES + r - 5; static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     r = m_row(r);
@@ -67,7 +67,11 @@ static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
     if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", !game->lan ? scene_far ? "ON" : "OFF (arcade: made for 4:3)" : scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
     else if (r == M_ROAD) { snprintf(l, ln, "Course in the distance"); snprintf(v, vn, "%s", scene_fine ? "detailed from far off" : "arcade: coarse until near"); }
     else if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
-    else if (r == M_SPEED) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz"); }
+    else if (r == M_SPEED) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz");
+#ifdef NWK
+        if (game == &games[THRILLD]) snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz (27.6 fps)" : nwk_sixty ? "60 Hz, 60 fps" : "60 Hz, 30 fps as the arcade");
+#endif
+    }
     else if (r == M_LAG) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", low_lag ? "ON" : "OFF"); }
     else if (r == M_LIGHT) { snprintf(l, ln, "3D brightness"); snprintf(v, vn, "%d%%%s", rgl_light, rgl_light == 100 ? " (the board's colours)" : ""); }
     else if (r == M_HUD) { snprintf(l, ln, "Widescreen: time, map, dials"); snprintf(v, vn, "%s", g_eng_disp.hud_edges ? "at the edges" : "in the middle"); }
@@ -79,6 +83,12 @@ static void m_change(int r, int dir)
 #ifdef NWK
     if (r == M_CABINET) { nwk_cabinet = (nwk_cabinet + (dir < 0 ? 2 : 1)) % 3; eng_cfg_set_int("cabinet", nwk_cabinet); other_machine = true; return; }
     if (r == M_REGION) { nwk_region = (nwk_region + (dir < 0 ? 3 : 1)) % 4; eng_cfg_set_int("region", nwk_region); other_machine = true; return; }
+#endif
+#ifdef NWK
+    if (r == M_SPEED && game == &games[THRILLD]) {           /* original, 30, 60 */
+        const int n = ((board_original ? 0 : nwk_sixty ? 2 : 1) + (dir < 0 ? 2 : 1)) % 3;
+        board_original = n == 0; nwk_sixty = n == 2; eng_cfg_set_int("original_speed", board_original); if (n) eng_cfg_set_int("smooth", nwk_sixty);
+    } else
 #endif
     if (r == M_SIDES) { scene_far = !scene_far; eng_cfg_set_int("wide_sides", scene_far); } else if (r == M_ROAD) { scene_fine = !scene_fine; eng_cfg_set_int("far_detail", scene_fine); } else if (r == M_LIGHT) { rgl_light = dir < 0 ? (rgl_light > 100 ? rgl_light - 5 : 100) : dir > 0 ? (rgl_light < 150 ? rgl_light + 5 : 150) : LIGHT; eng_cfg_set_int("light_3d", rgl_light); } else if (r == M_FREE) { free_play = !free_play; eng_cfg_set_int("free_play", free_play); } else if (r == M_SPEED) { board_original = !board_original; eng_cfg_set_int("original_speed", board_original); } else if (r == M_LAG) { low_lag = !low_lag; lag_late = lag_frames = 0; eng_cfg_set_int("low_lag", low_lag); } else if (r == M_HUD) { g_eng_disp.hud_edges = !g_eng_disp.hud_edges; eng_cfg_set_int("wide_hud", g_eng_disp.hud_edges); } else { fast_start = !fast_start; eng_cfg_set_int("quick_start", fast_start); }
 }
@@ -388,6 +398,9 @@ int main(int argc, char **argv)
     free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1); scene_far = eng_cfg_int("wide_sides", 1); scene_fine = eng_cfg_int("far_detail", 0);
     if (getenv("COBRA_FAR")) scene_far = atoi(getenv("COBRA_FAR")); if (getenv("COBRA_FINE")) scene_fine = atoi(getenv("COBRA_FINE"));      /* tests */
     rgl_light = eng_cfg_int("light_3d", LIGHT); if (rgl_light < 100 || rgl_light > 150) rgl_light = LIGHT;
+#ifdef NWK
+    nwk_sixty = game == &games[THRILLD] && eng_cfg_int("smooth", 1) && !board_original;
+#endif
     if (!game->lan) { rgl_light = 100; board_original = false; }
 #ifdef NWK
     nwk_cabinet = eng_cfg_int("cabinet", 2); if (nwk_cabinet < 0 || nwk_cabinet > 2) nwk_cabinet = 2;

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-int voodoo_line; const VoodooSink *voodoo_sink; bool voodoo_both;
+int voodoo_line; const VoodooSink *voodoo_sink; bool voodoo_both; void (*voodoo_undo)(Voodoo *v, int unit, uint32_t *at);
 enum { CHIP = 0x0001121a, KIND = 0x04000002 };
 static inline uint32_t bswap(uint32_t v) { return __builtin_bswap32(v); }
 
@@ -23,6 +23,13 @@ void voodoo_reset(Voodoo *v)
     memset(v, 0, sizeof *v);
     v->board = n; v->fb = fb; v->tmu[0].ram = a; v->tmu[1].ram = b; v->row = 512; v->buffers = 2; v->back = 1; v->tmu[0].dirty = v->tmu[1].dirty = true;
     for (int i = 0; i < 33; i++) { const uint32_t x = i == 32 ? 255 : (uint32_t)i * 8; v->clut[i] = x * 0x10101; }
+}
+
+void voodoo_back(Voodoo *v, const Voodoo *was)
+{
+    const uint32_t c0 = v->tmu[0].change, c1 = v->tmu[1].change, t = v->texels, f = v->fogs;
+    *v = *was;
+    v->tmu[0].change = c0 + 1; v->tmu[1].change = c1 + 1; v->texels = t + 1; v->fogs = f + 1; v->tmu[0].dirty = v->tmu[1].dirty = true;      /* whoever goes by these looks again */
 }
 
 /* ---- textures */
@@ -67,6 +74,7 @@ static void tex_w(Voodoo *v, uint32_t a, uint32_t d)
     const uint32_t two = t->mode >> 11 & 1, ts = (a << (v->tmu[0].mode >> 31 && !two ? 2 : 1)) & 255;
     const uint32_t at = (t->start[lod] + ((tt * ((t->wmask >> lod) + 1) + ts) << two)) & (V_TEXMEM - 4);
     if (!memcmp(t->ram + at, &d, 4)) return;
+    if (voodoo_undo) voodoo_undo(v, (int)n, (uint32_t *)(t->ram + at));
     memcpy(t->ram + at, &d, 4); v->texels++;
     if (voodoo_sink) voodoo_sink->texels(v, (int)n, at);
 }

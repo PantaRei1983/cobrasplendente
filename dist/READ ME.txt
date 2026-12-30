@@ -68,13 +68,15 @@ STEERING (Esc, Controls, "Steering")
 SPEED
   The arcade ran at about 55.2 frames a second. Here it is 60, which most monitors show best; with a G-Sync or FreeSync monitor
   try Esc, Machine, Speed: original.
+  Thrill Drive has three: "60 Hz, 60 fps" from the start, twice the arcade's pictures at the same speed of the game; "60 Hz, 30 fps as the arcade"; and
+  "original, 55.2 Hz", 27.6 pictures a second.
 
 SCENERY (Esc, Machine; both can be changed during a race)
   Wide sides               ON from the start: trees, fences and roads are there up to the horizon and up to the edges of a wide picture. OFF: as in the
                            arcade, where they appear at a certain distance. On the two mountain roads a few things still appear late: the game hides
                            what is much higher or lower than the car, and without that pieces of road would hang in the sky.
   Course in the distance   "arcade" from the start: far parts of the course are coarse and blurred until the car is near. "detailed from far off":
-                           the finely made ones are there at once; it shows most on the beginner course.
+                           the finely made ones are there at once; it shows most on the beginner course. (Not in Thrill Drive, whose courses have no coarse parts.)
 
 
 FIGHTING WU-SHU 2ND!

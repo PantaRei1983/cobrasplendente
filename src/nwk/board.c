@@ -2,6 +2,7 @@
  * Everything runs on one thread, in turns: the 403, the two SHARCs, the 68000. */
 #include "nwk.h"
 #include "voodoo.h"
+#include "between.h"
 #include "../board.h"
 #include "../files.h"
 #include <stdarg.h>
@@ -12,12 +13,12 @@
 const NwkGame *nwk; NwkInputs nwk_in = { .wheel = 0x800 };
 Cpu cpu_sub; Sharc sharc[2];
 uint8_t nwk_ram[0x400000];
-int64_t nwk_ticks; uint32_t nwk_frames; int nwk_shown; bool nwk_original; float nwk_wide = 1; char nwk_failure[400];
+int64_t nwk_ticks; uint32_t nwk_frames; int nwk_shown; uint32_t nwk_model, nwk_list_words; static uint32_t list_words; bool nwk_original, nwk_slow, nwk_sixty; bool (*nwk_draw_between)(bool begin); float nwk_wide = 1; char nwk_failure[400];
 static uint8_t rom_prog[0x200000], rom_data[0x800000], rom_snd[0x80000], rom_clock[0x2000], rom_key[0x224]; static uint32_t rom_tex[0x200000];
 static uint8_t nvram[0x2000], motor;
 static bool logging;
 enum { TICKS = 800000000, FRAME = 14490000, LINES = 450, SHOWN = 400, SLICE = 80000 };
-static int64_t line_from; static bool blank;
+static int64_t line_from, sharc_at[2]; static bool blank;
 
 /* what the shared files of the Cobra ask for and is not here */
 void board_log(const char *fmt, ...) { if (!logging) return; va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a); va_end(a); fputc('\n', stderr); }
@@ -36,7 +37,7 @@ static void fifo_w(Cg *c, Sharc *s, uint32_t v) { s->flag[1] = c->wr < 0xff; s->
 
 /* A wider screen: command 3 of the SHARC's lists places a view, in 16-bit words: its middle (x, y), half its width and height, the focal lengths across and
  * down (negative). A view as wide as the screen gets a shorter focal length across; the SHARC itself then draws, and leaves out, what a wider picture shows, and
- * the renderer gives it its real width. Smaller views are narrowed like the rest of the 2D parts */
+ * the renderer gives it its real width. Smaller views are left alone: the renderer narrows them, like the rest of the 2D parts */
 static uint32_t view_at[2];                    /* where in its program the command's words are read, one instruction each */
 static void view_find(int b) { if (view_at[b] && pm_get(&sharc[b], view_at[b] + 4) == 0x587e070ca750ull) return; view_at[b] = 0; for (uint32_t a = 0x20100; a < 0x20200; a++) if (pm_get(&sharc[b], a + 4) == 0x587e070ca750ull && pm_get(&sharc[b], a + 5) == 0x887e271200aeull) view_at[b] = a; }
 static uint32_t shared_r(const Cg *c, uint32_t a) { const uint32_t w = c->shared[c->bank ^ 1][a >> 1 & 0x3fff]; return a & 1 ? w & 0xffff : w >> 16; }
@@ -44,15 +45,54 @@ static uint32_t view_r(const Cg *c, uint32_t a, uint32_t n)
 {
     const int v = (int16_t)shared_r(c, a), x = n == 0 ? v : (int16_t)shared_r(c, a - n), w = (int16_t)shared_r(c, a - n + 2);
     const bool all = x - w <= 0 && x + w >= 512;
-    if (n == 0) return (uint32_t)(all ? x : (int)lroundf(256 + (float)(x - 256) / nwk_wide)) & 0xffff;
-    if (n == 2) return (uint32_t)(all ? w : (int)lroundf((float)w / nwk_wide)) & 0xffff;
-    if (n == 4) return (uint32_t)lroundf((float)v / nwk_wide) & 0xffff;
+    if (n == 4 && all) return (uint32_t)lroundf((float)v / nwk_wide) & 0xffff;
     return (uint32_t)v & 0xffff;
+}
+
+/* A picture between two of the game's (between.h). When the 403 hands over a list, the video board's state is kept, and from then on what its memories held before
+ * each write. In the next frame, with the list worked through, all goes back to where it was and the SHARC works through it again, with everything half way */
+static struct { Sharc s; Voodoo v; uint32_t sel, fifo[0x200], ram[0x2000], bridge[0x40], rd, wr, from_dsp[2]; } was, after;
+static struct { uint32_t *at, old; int8_t unit; } *undo; static int nundo, room; static bool kept, again; static uint32_t kept_at;
+static void keep(Voodoo *v, int unit, uint32_t *at)
+{
+    (void)v;
+    if (nundo == room) { room = room ? 2 * room : 4096; void *const p = realloc(undo, (size_t)room * sizeof *undo); if (!p) { kept = false; voodoo_undo = NULL; room = nundo; return; } undo = p; }
+    undo[nundo].at = at; undo[nundo].old = *at; undo[nundo++].unit = (int8_t)unit;
+}
+#define ALL_OF(X) X(sel) X(fifo) X(ram) X(bridge) X(rd) X(wr) X(from_dsp)
+#define TO(f) memcpy(&k->f, &c->f, sizeof c->f);
+#define FRO(f) memcpy(&c->f, &k->f, sizeof c->f);
+static void state(__typeof__(was) *k, bool back)
+{
+    Cg *const c = &cg[0];
+    if (back) { const uint32_t n = sharc[0].loads; sharc[0] = k->s; if (n != k->s.loads) sharc[0].loaded = true; voodoo_back(c->v, &k->v); ALL_OF(FRO) } else { k->s = sharc[0]; k->v = *c->v; ALL_OF(TO) }
+}
+static void between_begin(void)                /* the 403 has just told the SHARC of a new list */
+{
+    kept = nwk_sixty && nwk_draw_between && between_knows(&sharc[0]);
+    voodoo_undo = kept ? keep : NULL; nundo = 0;
+    if (!kept) return;
+    between_list(); state(&was, false); kept_at = nwk_frames;
+}
+static bool at_rest(const Sharc *s) { return s->idle && !s->pending && !(s->dma_status | (uint32_t)s->dma_start[0] | (uint32_t)s->dma_start[1]); }
+static void between_draw(void)                 /* at the start of a frame */
+{
+    if (!kept || nwk_frames != kept_at + 1 || !at_rest(&sharc[0])) return;
+    kept = false; voodoo_undo = NULL;
+    between_work_out();
+    state(&after, false);
+    for (int i = nundo - 1; i >= 0; i--) { *undo[i].at = undo[i].old; if (undo[i].unit >= 0 && voodoo_sink) voodoo_sink->texels(cg[0].v, undo[i].unit, (uint32_t)((uint8_t *)undo[i].at - cg[0].v->tmu[undo[i].unit].ram)); }
+    if (nundo) after.v.texels++;
+    state(&was, true); again = true; nwk_draw_between(true);
+    for (int i = 0; i < 1000 && (!i || !at_rest(&sharc[0])); i++) sharc_run(&sharc[0], 20000);
+    nwk_draw_between(false); again = false; state(&after, true);
 }
 
 static uint32_t dsp_r(Sharc *s, uint32_t a)
 {
     Cg *const c = &cg[s->board];
+    if (a < 0x420000 && a >= 0x400000 && (s->pc == 0x20dd9 || s->pc == 0x20d4c)) nwk_model = shared_r(c, a);
+    if (a < 0x420000 && a >= 0x400000 && s->board == 0) { uint32_t v; if (again) { if (between_read(a, &v)) return v; } else if (kept) between_note(s->pc, a, c->shared[c->bank ^ 1]); }
     if (a < 0x420000 && a >= 0x400000) { if (nwk_wide != 1 && view_at[s->board] && s->pc - view_at[s->board] < 5) return view_r(c, a, s->pc - view_at[s->board]); return shared_r(c, a); }
     if (a >= 0x500000 && a < 0x600000) return c->data[a & 0xfffff] & 0xffff;
     if (a >= 0x1400000 && a < 0x1500000) return c->more[a & 0xfffff];
@@ -69,9 +109,9 @@ static void dsp_w(Sharc *s, uint32_t a, uint32_t v)
     if (a >= 0x2400000 && a < 0x2800000) {
         const uint32_t o = a & 0x3fffff;
         if (c->sel & 1) fifo_w(c, s, v); else if (c->sel & 2) c->ram[((o >> 8) << 9 | (o & 0xff)) & 0x1fff] = v; else voodoo_w(c->v, o, v);
-    } else if (a < 0x420000 && a >= 0x400000) { uint32_t *const w = &c->shared[c->bank ^ 1][a >> 1 & 0x3fff]; *w = a & 1 ? (*w & 0xffff0000u) | (v & 0xffff) : (*w & 0xffff) | v << 16; }
-    else if (a >= 0x500000 && a < 0x600000) c->data[a & 0xfffff] = v;
-    else if (a >= 0x1400000 && a < 0x1500000) c->more[a & 0xfffff] = v;
+    } else if (a < 0x420000 && a >= 0x400000) { uint32_t *const w = &c->shared[c->bank ^ 1][a >> 1 & 0x3fff]; if (voodoo_undo && !s->board) keep(NULL, -1, w); *w = a & 1 ? (*w & 0xffff0000u) | (v & 0xffff) : (*w & 0xffff) | v << 16; }
+    else if (a >= 0x500000 && a < 0x600000) { if (voodoo_undo && !s->board) keep(NULL, -1, &c->data[a & 0xfffff]); c->data[a & 0xfffff] = v; }
+    else if (a >= 0x1400000 && a < 0x1500000) { if (voodoo_undo && !s->board) keep(NULL, -1, &c->more[a & 0xfffff]); c->more[a & 0xfffff] = v; }
     else if (a >= 0x3400000 && a < 0x3400100) { if (a & 1) { c->sel = v; if (v & 0x11) s->flag[1] = 1; } c->from_dsp[a & 1] = v; }
     else if (a >= 0x3500000 && a < 0x3500100) { if (!c->pci) c->bridge[a & 0x3f] = v; else if ((a & 0xff) < 0x40) voodoo_pci_w(c->v, a & 0x3f, v); }
     else board_log("sharc %d: write %08x = %08x pc %05x", s->board, a, v, s->pc);
@@ -85,7 +125,7 @@ static void comm_w(uint32_t v, uint32_t mask)                             /* the
         c->bank = v >> 24 & 1; if (v >> 31) c->state |= 0x10; c->pci = v >> 29 & 1;
         sharc_reset(s, v >> 28 & 1);
         if (v >> 25 & 1) sharc_irq(s, 0, true);
-        if (v >> 26 & 1) sharc_irq(s, 1, true);
+        if (v >> 26 & 1) { sharc_irq(s, 1, true); if (!cg_id) between_begin(); }
     }
     if (mask & 0x00ff0000) c->out3d = v >> 22 & 1;
     if (mask & 0xff) c->from_ppc[0] = v & 0xff;
@@ -193,7 +233,7 @@ static void io_w(Cpu *c, uint32_t pa, uint64_t d, int size)
     if (pa >> 24 == 0x78) {
         const int sh = 8 * (4 - size - (int)(pa & 3)); const uint32_t m = size == 4 ? 0xffffffffu : (size == 2 ? 0xffffu : 0xffu) << sh, v = (uint32_t)d << sh;
         if (cg_id > 1) return;
-        if (!(pa & 0xff0000)) { Cg *const g = &cg[cg_id]; uint32_t *const w = &g->shared[g->bank][pa >> 2 & 0x3fff]; *w = (*w & ~m) | (v & m); return; }
+        if (!(pa & 0xff0000)) { if ((pa >> 2 & 0x3fff) > list_words) list_words = pa >> 2 & 0x3fff; Cg *const g = &cg[cg_id]; uint32_t *const w = &g->shared[g->bank][pa >> 2 & 0x3fff]; *w = (*w & ~m) | (v & m); return; }
         if ((pa & 0xfffffc) == 0x0c0000) { comm_w(v, m); return; }
     }
     if (pa >> 24 == 0x40 && size == 1 && (pa & 15) < 10) { p403_spu_w(c, (int)(pa & 15), (uint8_t)d); return; }
@@ -242,7 +282,7 @@ bool nwk_init(const char *zip)
 void nwk_reset(void)
 {
     memset(nwk_ram, 0, sizeof nwk_ram);
-    for (int i = 0; i < 2; i++) { Voodoo *const v = cg[i].v; memset(&cg[i], 0, sizeof cg[i]); cg[i].v = v; cg[i].state = 0x80; sharc_reset(&sharc[i], false); sharc[i].ran = 0; voodoo_reset(v); }
+    for (int i = 0; i < 2; i++) { Voodoo *const v = cg[i].v; memset(&cg[i], 0, sizeof cg[i]); cg[i].v = v; cg[i].state = 0x80; sharc_reset(&sharc[i], false); sharc[i].ran = 0; sharc_at[i] = 0; voodoo_reset(v); }
     cg_id = nwk_shown = 0; memset(&adc, 0, sizeof adc); adc.sign = true; motor = 0;
     nwk_ticks = line_from = 0; nwk_frames = 0; blank = false;
     cpu_sub.t0 = 0; p403_reset(&cpu_sub); ppc_reset(&cpu_sub);
@@ -269,6 +309,8 @@ void nwk_identity(int cabinet, int region)
 }
 
 /* ---- time ---------------------------------------------------------------------------------------------------------------------------------------- */
+/* The SHARCs run at 36 MHz; in Thrill Drive that is not always enough for a picture, and it slows down. At 60 Hz they get three times the time, once the tests
+ * at the start are over and the program that draws is in */
 static void run(int64_t until)
 {
     while (nwk_ticks < until) {
@@ -276,7 +318,7 @@ static void run(int64_t until)
         voodoo_line = (int)((nwk_ticks - line_from) * LINES / FRAME) % LINES;
         p403_tick(&cpu_sub);
         const int64_t p = t / 25 - cpu_sub.t0; if (p > 0) ppc_run(&cpu_sub, (int32_t)p);
-        for (int i = 0; i < 2; i++) { const int64_t n = t * 9 / 200 - sharc[i].ran; if (n > 0) { sharc_run(&sharc[i], (int32_t)n); sharc[i].ran = t * 9 / 200; } }
+        for (int i = 0; i < 2; i++) { const int64_t n = t * 9 / 200 - sharc_at[i]; if (n > 0) { sharc_run(&sharc[i], (int32_t)(nwk_slow || !view_at[i] ? n : 3 * n)); sharc_at[i] = t * 9 / 200; } }
         snd_run(t);
         nwk_ticks = t;
     }
@@ -285,6 +327,7 @@ void nwk_frame(void)
 {
     const int64_t len = nwk_original ? FRAME : TICKS / 60, from = line_from;
     for (int i = 0; i < 2; i++) view_find(i);
+    between_draw();
     /* the blank first, then the picture: a frame ends where the next blank begins */
     blank = true;
     for (int i = 0; i < 2; i++) voodoo_vblank(cg[i].v, true);
@@ -295,4 +338,5 @@ void nwk_frame(void)
     p403_irq(&cpu_sub, 0x10, false); p403_irq(&cpu_sub, 0x08, false);
     run(from + len);
     line_from = from + len; nwk_frames++;
+    if (nwk_frames % 16 == 0) { nwk_list_words = list_words; list_words = 0; }
 }

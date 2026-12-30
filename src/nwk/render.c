@@ -20,11 +20,12 @@ static const char *const vs_text =
     "#version 130\n"
     "in vec3 pos; in vec3 uvw; in vec4 col; in vec4 box; centroid out vec3 tc; centroid out vec4 c; out vec4 lim; out float iw;\n"
     "void main() { gl_Position = vec4(pos.x / 256.0 - 1.0, 1.0 - pos.y / 200.0, 0.0, 1.0); tc = uvw; c = col; lim = box; iw = pos.z; }\n";
-/* state: fbzColorPath, fogMode, alphaMode, what a texture's holes are (0 none, 1 the colour key exactly, 2 alpha under a half, then all of it is seen, 3 no alpha at all).
+/* state: fbzColorPath, fogMode, alphaMode, what a texture's holes are (0 none, 1 the colour key exactly, 2 alpha under a half, then all of it is seen, 3 no alpha at all, 5 a sheet of
+ * their own, over a blended shape, 6 the same over a solid one).
  * tex: 1 textured, 2 its coordinates divided by W, 4 single texels; its width, its height in texels, the depth bias. how: the alpha test's reference, a solid shape cut out by it: 1 at half, 2 softly */
 static const char *const fs_text =
     "#version 130\n"
-    "uniform sampler2D pic; uniform ivec4 state; uniform ivec4 tex; uniform vec4 col0; uniform vec4 col1; uniform vec4 fogc; uniform vec4 key; uniform vec2 fogt[64]; uniform vec2 how;\n"
+    "uniform sampler2D pic; uniform sampler2D there; uniform ivec4 state; uniform ivec4 tex; uniform vec4 col0; uniform vec4 col1; uniform vec4 fogc; uniform vec4 key; uniform vec2 fogt[64]; uniform vec2 how;\n"
     "centroid in vec3 tc; centroid in vec4 c; in vec4 lim; in float iw; out vec4 o;\n"
     "bool on(int v, int n) { return ((v >> n) & 1) != 0; }\n"
     "float unit(float a, float l, bool sub, float f, bool rev, float add, bool inv) { if (!rev) f = 255.0 - f; float v = clamp((sub ? a - l : a) * (f + 1.0) / 256.0 + add, 0.0, 255.0); return inv ? 255.0 - v : v; }\n"
@@ -34,7 +35,7 @@ static const char *const fs_text =
     "float depth16(float w) { if (w >= 1.0) return 0.0; if (w < 1.6e-5) return 65535.0; float e = floor(-log2(w)), m = w * exp2(e + 1.0) - 1.0; if (m < 0.0) { e += 1.0; m = w * exp2(e + 1.0) - 1.0; } else if (m >= 1.0) { e -= 1.0; m = w * exp2(e + 1.0) - 1.0; } return (e + 1.0 - m) * 4096.0; }\n"
     "void main() {\n"
     "  int cp = state.x, fm = state.y, am = state.z;\n"
-    "  vec4 it = clamp(c, 0.0, 255.0), t = vec4(0.0); float cut = 1.0;\n"
+    "  vec4 it = clamp(c, 0.0, 255.0), t = vec4(0.0); float cut = 1.0, seen = 1.0;\n"
     "  if ((tex.x & 1) != 0) {\n"
     "    vec2 size = vec2(tex.yz), p = (tex.x & 2) != 0 ? tc.xy / (tc.z == 0.0 ? 1.0 : tc.z) : tc.xy;\n"
     "    p = clamp(p, lim.xy, lim.zw); if ((tex.x & 4) != 0) p = floor(p) + 0.5;\n"
@@ -42,6 +43,8 @@ static const char *const fs_text =
     "    if (state.w == 1) { if (all(lessThan(abs(t.rgb - key.rgb), vec3(0.5)))) discard; }\n"
     "    else if (state.w == 2) { if (how.y < 1.5) { if (t.a < 127.5) discard; } else { cut = clamp((t.a - 127.5) / max(fwidth(t.a), 2.0) + 0.5, 0.0, 1.0); if (cut < 0.004) discard; } t.a = 255.0; }\n"
     "    else if (state.w == 3 && t.a < 1.0) discard;\n"
+    "    else if (state.w >= 5) { float m = texture(there, p / size).r; if (state.w == 5) { if (m < 0.004) discard; seen = m; }\n"
+    "      else if (how.y < 1.5) { if (m < 0.5) discard; } else { cut = clamp((m - 0.5) / max(fwidth(m), 0.008) + 0.5, 0.0, 1.0); if (cut < 0.004) discard; } }\n"
     "  }\n"
     "  vec4 a = vec4(0.0), l; int k = cp & 3, n = (cp >> 2) & 3;\n"
     "  a.rgb = k == 0 ? it.rgb : k == 1 ? t.rgb : k == 2 ? col1.rgb : vec3(0.0);\n"
@@ -69,7 +72,7 @@ static const char *const fs_text =
     "    }\n"
     "    r.rgb = clamp(g, 0.0, 255.0);\n"
     "  }\n"
-    "  if (how.y > 1.5) r.a = cut * 255.0;\n"
+    "  if (how.y > 1.5) r.a = cut * 255.0; else r.a *= seen;\n"
     "  o = r / 255.0; gl_FragDepth = floor(zb) / 65536.0;\n"
     "}\n";
 /* a finished layer over the picture; enlarged, its pixels keep their shape with edges one screen pixel wide */
@@ -90,7 +93,7 @@ static int cw, ch, want_w = 512, want_h = 400;
 
 /* ---- textures ------------------------------------------------------------------------------------------------------------------------------------ */
 typedef struct { uint32_t start, mode, lod, key; uint64_t pal; uint8_t board, unit, holes, fine; uint32_t none; } Look;       /* all that says what it looks like, besides its memory */
-typedef struct Tex { Look l; struct Tex *next; GLuint id; int w, h, aniso; bool fine; uint32_t bytes, stamp, used; } Tex;
+typedef struct Tex { Look l; struct Tex *next; GLuint id, there; int w, h, aniso; bool fine; uint32_t bytes, stamp, used; } Tex;
 enum { BUCKETS = 1024, PAGE = 10, PAGES = V_TEXMEM >> PAGE, KEEP = 400 /* frames */ };
 static Tex *bucket[BUCKETS]; static uint32_t page_at[2][2][PAGES], clock_ = 1; static int ntex; static unsigned made;
 
@@ -108,22 +111,22 @@ static void halve(uint8_t *to, const uint8_t *s, int w, int h, bool holes)
         o[3] = (uint8_t)((a + 2) / 4);
     }
 }
-static void fill_holes(uint8_t *p, int w, int h, bool rx, bool ry)       /* what cannot be seen takes its neighbours' colour, for the points between it and them */
+static void fill_holes(uint8_t *p, int w, int h, bool rx, bool ry, const uint8_t *there)       /* what cannot be seen takes its neighbours' colour, for the points between it and them */
 {
     static uint8_t t[256 * 256 * 4]; static bool seen[256 * 256], was[256 * 256];
-    for (int i = 0; i < w * h; i++) seen[i] = p[4 * i + 3] != 0;
+    for (int i = 0; i < w * h; i++) seen[i] = there ? there[4 * i] != 0 : p[4 * i + 3] != 0;
     for (int pass = 0; pass < 3; pass++) {
         memcpy(t, p, (size_t)(w * h * 4)); memcpy(was, seen, (size_t)(w * h)); bool any = false;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             if (was[y * w + x]) continue;
-            int c[3] = { 0, 0, 0 }, n = 0;
+            int c[4] = { 0, 0, 0, 0 }, n = 0; const int parts = there ? 4 : 3;
             for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
                 int u = x + i, q = y + j; if (rx) u &= w - 1; if (ry) q &= h - 1;
                 if (u < 0 || u >= w || q < 0 || q >= h || !was[q * w + u]) continue;
-                const uint8_t *const s = t + 4 * (q * w + u); for (int k = 0; k < 3; k++) c[k] += s[k]; n++;
+                const uint8_t *const s = t + 4 * (q * w + u); for (int k = 0; k < parts; k++) c[k] += s[k]; n++;
             }
             if (!n) { any = true; continue; }
-            for (int k = 0; k < 3; k++) p[4 * (y * w + x) + k] = (uint8_t)(c[k] / n);
+            for (int k = 0; k < parts; k++) p[4 * (y * w + x) + k] = (uint8_t)(c[k] / n);
             seen[y * w + x] = true;
         }
         if (!any) break;
@@ -143,13 +146,15 @@ static uint32_t rgba(const Tmu *t, uint32_t f, uint32_t at)              /* a te
 }
 static void make(Tex *x, const Tmu *t, const Look *l)
 {
-    static uint8_t p[2][256 * 256 * 4]; const uint32_t f = t->mode >> 8 & 15; int lo = t->lodmin >> 8, hi = t->lodmax >> 8, w = 1, h = 1; uint32_t bytes = 0;
+    static uint8_t p[2][256 * 256 * 4], m[2][256 * 256 * 4]; const uint32_t f = t->mode >> 8 & 15; int lo = t->lodmin >> 8, hi = t->lodmax >> 8, w = 1, h = 1; uint32_t bytes = 0;
     if (lo > 8) lo = 8;
     if (hi < lo) hi = lo;
     if (hi > 8) hi = 8;
     if (!x->id) glGenTextures(1, &x->id);
-    glBindTexture(GL_TEXTURE_2D, x->id);
+    if (l->holes == 5 && !x->there) glGenTextures(1, &x->there);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    const GLuint both[2] = { x->id, x->there }; const int sheets = l->holes == 5 ? 2 : 1;
+    #define PUT(at) for (int i = 0; i < sheets; i++) { glBindTexture(GL_TEXTURE_2D, both[i]); glTexImage2D(GL_TEXTURE_2D, n, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, i ? m[at] : p[at]); }
     int n = 0;
     for (int k = lo; k <= hi; k++, n++) {
         w = (int)(t->wmask >> k) + 1; h = (int)(t->hmask >> k) + 1;
@@ -158,14 +163,18 @@ static void make(Tex *x, const Tmu *t, const Look *l)
         for (int y = 0; y < h; y++) for (int i = 0; i < w; i++) to[y * w + i] = rgba(t, f, t->start[k] + (uint32_t)((y * w + i) << (f >= 8)));
         if (k == lo) bytes = (uint32_t)(w * h) << (f >= 8);
         if (l->holes == 2 || l->holes == 3) { const uint32_t key = (l->key & 0xff00) | (l->key >> 16 & 255) | (l->key & 255) << 16; for (int i = 0; i < w * h; i++) if ((to[i] & 0xffffff) == key) to[i] = key; }
-        if (l->holes >= 2) fill_holes(p[0], w, h, !(l->mode & 0x40), !(l->mode & 0x80));
-        glTexImage2D(GL_TEXTURE_2D, n, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, p[0]);
+        if (l->holes == 5) { const uint32_t key = (l->key & 0xff00) | (l->key >> 16 & 255) | (l->key & 255) << 16; for (int i = 0; i < w * h; i++) ((uint32_t *)m[0])[i] = (to[i] & 0xffffff) == key ? 0 : 0xffffffffu; }
+        if (l->holes >= 2) fill_holes(p[0], w, h, !(l->mode & 0x40), !(l->mode & 0x80), l->holes == 5 ? m[0] : NULL);
+        PUT(0)
     }
-    if (l->fine) for (int s = 0; w > 1 || h > 1; n++, s ^= 1) { halve(p[s ^ 1], p[s], w, h, l->holes >= 2); if (w > 1) w /= 2; if (h > 1) h /= 2; glTexImage2D(GL_TEXTURE_2D, n, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, p[s ^ 1]); }
-    glTexParameteri(GL_TEXTURE_2D, 0x813D /* max level */, n - 1);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, n == 1 ? GL_LINEAR : l->fine ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, l->mode & 0x40 ? GL_CLAMP_TO_EDGE : GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, l->mode & 0x80 ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+    if (l->fine) for (int s = 0; w > 1 || h > 1; n++, s ^= 1) { halve(p[s ^ 1], p[s], w, h, l->holes >= 2 && l->holes < 5); if (sheets == 2) halve(m[s ^ 1], m[s], w, h, false); if (w > 1) w /= 2; if (h > 1) h /= 2; PUT(s ^ 1) }
+    for (int i = 0; i < sheets; i++) {
+        glBindTexture(GL_TEXTURE_2D, both[i]);
+        glTexParameteri(GL_TEXTURE_2D, 0x813D /* max level */, n - 1);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, n == 1 ? GL_LINEAR : l->fine ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, l->mode & 0x40 ? GL_CLAMP_TO_EDGE : GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, l->mode & 0x80 ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+    }
     x->fine = l->fine; x->aniso = 1; x->bytes = bytes; made++;
 }
 static uint32_t last_write(const Look *l, uint32_t bytes) { uint32_t m = 0; for (uint32_t p = l->start >> PAGE; p <= (l->start + bytes - 1) >> PAGE; p++) { const uint32_t c = page_at[l->board][l->unit][p & (PAGES - 1)]; if (c > m) m = c; } return m; }
@@ -191,15 +200,17 @@ static Tex *texture(Voodoo *v, int unit, int holes)
 static void sweep(void)                        /* those not used for some seconds go */
 {
     static int at;
-    for (int n = 0; n < 32; n++, at = (at + 1) % BUCKETS) for (Tex **p = &bucket[at]; *p; ) { Tex *const x = *p; if (nwk_frames - x->used < KEEP || nwk_frames < x->used) { p = &x->next; continue; } *p = x->next; glDeleteTextures(1, &x->id); free(x); ntex--; }
+    for (int n = 0; n < 32; n++, at = (at + 1) % BUCKETS) for (Tex **p = &bucket[at]; *p; ) { Tex *const x = *p; if (nwk_frames - x->used < KEEP || nwk_frames < x->used) { p = &x->next; continue; } *p = x->next; glDeleteTextures(1, &x->id); if (x->there) glDeleteTextures(1, &x->there); free(x); ntex--; }
 }
 
 /* ---- the lists ------------------------------------------------------------------------------------------------------------------------------------- */
 typedef struct { float x, y, w, u, v, q, c[4], box[4]; } Gv;          /* box: the texels a flat shape may show, from middle to middle */
-typedef struct { uint32_t cp, fz, am, fm, za, c0, c1, key, fogc, cx, cy; int fog, holes, tex; bool flat; Tex *t; } State;
+typedef struct { uint32_t cp, fz, am, fm, za, c0, c1, key, fogc, cx, cy; int fog, holes, tex; bool flat, small, cabin; Tex *t; } State;          /* small: a view smaller than the screen; cabin: the inside of the car */
 typedef struct { State s; int first, n, kind; } Batch;                 /* kind 0 triangles, 1 a fill */
 typedef struct { Batch *b; Gv *v; GLfloat (*fog)[64][2]; int nb, nv, nf, rb, rv, rf; uint32_t fogs; bool ready, scene; } List;         /* scene: something in three dimensions is in it */
 static List list[2][2]; static int now[2];     /* of each board: the one being made, the last whole one */
+static List middle; static bool between;       /* a picture between two (between.h) */
+static List *making(const Voodoo *v) { return between ? &middle : &list[v->board][now[v->board]]; }
 
 static void *room(void *p, int n, int *r, size_t size) { if (n < *r) return p; const int want = 2 * *r + 1024 + n; void *const q = realloc(p, (size_t)want * size); if (!q) { fprintf(stderr, "[GL] no memory\n"); exit(1); } *r = want; return q; }
 static State state(Voodoo *v, List *l)
@@ -209,24 +220,32 @@ static State state(Voodoo *v, List *l)
     if (R[V_FBZMODE] >> 16 & 1) s.za = R[V_ZACOLOR] & 0xffff;
     s.c0 = R[V_COLOR0]; s.c1 = R[V_COLOR1]; s.fogc = s.fm & 1 ? R[V_FOGCOLOR] : 0;
     if (!(R[V_FBZMODE] & 1)) { s.cx = v->row; s.cy = 400; }
+    if (game == &games[THRILLD]) {             /* the inside of each car, by the numbers of its models */
+        static const uint16_t in[] = { 0x2c9, 0x2ca, 0x2f5, 0x2f6, 0x325, 0x326, 0x357, 0x358, 0x380, 0x38a, 0x3b5, 0x3e0 };
+        for (unsigned i = 0; i < sizeof in / sizeof *in; i++) if (nwk_model == in[i]) s.cabin = true;
+    }
+    s.small = s.cx >> 16 & 1023 || (s.cx & 1023) < 512;
     if (s.fm & 1) {
         if (!l->nf || l->fogs != v->fogs) { l->fog = room(l->fog, l->nf, &l->rf, sizeof *l->fog); for (int i = 0; i < 64; i++) { l->fog[l->nf][i][0] = v->fog[i]; l->fog[l->nf][i][1] = v->fogdelta[i]; } l->fogs = v->fogs; l->nf++; }
         s.fog = l->nf - 1;
     }
     return s;
 }
+/* A small view, a mirror, a car to choose, on a wider screen: it keeps its shape, as the tilemap round it does. Thrill Drive's mirror is a little off its frame */
+static float small_x(const State *s, float x) { return 256 + (x - 256 - (game == &games[THRILLD] && s->cx == (128u << 16 | 384) ? 3 : 0)) / wide_k; }
 /* On a wider screen. The SHARC draws its views as wide as they are shown (board.c); what the program gives in points of the screen, the map, the needles, comes
  * here for the 4:3 picture: it is narrowed to its own shape, in the middle, and during a race moved to the edge it is near to, as the panels of the tilemap are
  * (layer()). Such figures have a depth of their own, one for all */
 static uint32_t race_at[2];                    /* when each board last drew the figures of a race */
-bool render_race(void) { return nwk_frames > 60 && (nwk_frames - race_at[0] < 60 || nwk_frames - race_at[1] < 60); }
+bool render_race(void) { const uint32_t n = game == &games[THRILLD] ? 10 : 60; return nwk_frames > 60 && (nwk_frames - race_at[0] < n || nwk_frames - race_at[1] < n); }
 static bool edges(void) { return wide_edges && wide_k > 1 && render_race(); }
 static void place(Voodoo *v, List *l, Gv *g, const State *s)
 {
     const bool drive = game == &games[THRILLD]; float lo = 1e9f, hi = -1e9f;
-    const bool figure = drive ? g[0].w == 0.08f : g[0].w >= 0.99f, panel = drive && !figure && (s->fz >> 5 & 7) == 7 && (g[0].y < 70 || g[0].y > 320);       /* Thrill Drive's boxes and dial come through a view: they are narrow already */
+    const bool figure = drive ? g[0].w == 0.08f || fabsf(g[0].w - 0.04f) < 1e-5f : g[0].w >= 0.99f, panel = drive && !figure && (s->fz >> 5 & 7) == 7 && (g[0].y < 70 || g[0].y > 320);       /* Thrill Drive's boxes and dial come through a view: they are narrow already */
     if (!figure && !panel) return;
-    if (figure && (drive || g[0].w > 1.1f)) race_at[v->board] = nwk_frames;      /* a rev counter's needle, a car on the map */
+    /* Thrill Drive draws its results with such figures too: only the rev counter's needle says that it is a race */
+    if (figure && (drive ? g[0].y > 330 && g[1].y > 330 && g[2].y > 330 && g[0].x < 100 : g[0].w > 1.1f)) race_at[v->board] = nwk_frames;      /* a rev counter's needle, a car on the map */
     if (wide_k == 1) return;
     if (panel) for (int i = 0; i < 3; i++) g[i].x = 256 + (g[i].x - 256) * wide_k;
     for (int i = 0; i < 3; i++) { if (g[i].x < lo) lo = g[i].x; if (g[i].x > hi) hi = g[i].x; }
@@ -234,16 +253,25 @@ static void place(Voodoo *v, List *l, Gv *g, const State *s)
     else if (edges()) { const float by = hi <= 170 ? 256 * (1 - wide_k) : lo >= 342 ? 256 * (wide_k - 1) : 0; for (int i = 0; i < 3; i++) g[i].x += by; }
     for (int i = 0; i < 3; i++) g[i].x = 256 + (g[i].x - 256) / wide_k;
 }
+static int alpha_at(uint32_t cp, uint32_t c0, uint32_t ta)               /* what a texture's alpha becomes */
+{
+    const uint32_t n = cp >> 2 & 3, f = cp >> 19 & 7, a = n == 1 ? ta : 255, l = cp >> 5 & 3 ? c0 : 255; uint32_t k = f == 1 || f == 3 ? l : f == 2 ? a : f == 4 ? ta : 0;
+    if (!(cp >> 22 & 1)) k ^= 255;
+    int r = ((int)(cp >> 17 & 1 ? 0 : a) - (int)(cp >> 18 & 1 ? l : 0)) * (int)(k + 1) / 256 + (int)(cp >> 23 & 3 ? l : 0); r = r < 0 ? 0 : r > 255 ? 255 : r;
+    return cp >> 25 & 1 ? 255 - r : r;
+}
 static void s_triangle(Voodoo *v)
 {
-    List *const l = &list[v->board][now[v->board]];
+    List *const l = making(v);
     if ((v->reg[V_FBZMODE] >> 14 & 3) != 1 || l->nv > 600000) return;
     State s = state(v, l); const Tmu *t = NULL; Tex *x = NULL;
     if (s.cp >> 27 & 1) {
         const uint32_t m = v->tmu[0].mode; const int unit = m >> 12 & 1 && !(m >> 23 & 7) && m >> 21 & 1 ? 0 : 1;      /* these games let one unit do all, the other passes it on */
         const uint32_t f = v->tmu[unit].mode >> 8 & 15; const bool alpha = f == 2 || f == 4 || f >= 8 && f != 10 && f != 13, seen = s.am & 1 && (s.am >> 1 & 7) != 7 || s.am >> 4 & 1;
         t = &v->tmu[unit];
-        s.holes = s.fz >> 1 & 1 && (s.cp & 3) == 1 ? !rgl_filter ? 1 : alpha ? 3 : 2 : rgl_filter && alpha && seen ? 4 : 0;       /* 4: only a texture's own alpha */
+        /* 4: only a texture's own alpha; 5: it has both, and what has no alpha of its own is seen all the same: a car's windows */
+        const bool glass = alpha && alpha_at(s.cp, s.c0 >> 24, 0) > 0;
+        s.holes = s.fz >> 1 & 1 && (s.cp & 3) == 1 ? !rgl_filter ? 1 : !alpha ? 2 : glass ? 5 : 3 : rgl_filter && alpha && seen && !glass ? 4 : 0;
         x = texture(v, unit, s.holes);
         s.key = s.holes ? v->reg[V_CHROMAKEY] & 0xffffff : 0; s.tex = 1 | (t->mode & 1) << 1 | (t->mode & 6 ? 0 : 4); s.t = x;
         s.flat = !t->dx.w && !t->dy.w;
@@ -274,12 +302,13 @@ static void s_triangle(Voodoo *v)
             g[i].box[k] = (floorf(a[k] / one + 0.05f) + 0.5f) * one; g[i].box[k + 2] = (ceilf(b[k] / one - 0.05f) - 0.5f) * one;
         }
     }
-    if (!s.flat) l->scene = true; else place(v, l, g, &s);
+    if (s.small) for (int i = 0; i < 3; i++) g[i].x = small_x(&s, g[i].x);
+    if (!s.flat) l->scene = true; else if (!s.small) place(v, l, g, &s);
     l->nv += 3; l->b[l->nb - 1].n += 3;
 }
 static void s_fill(Voodoo *v)
 {
-    List *const l = &list[v->board][now[v->board]];
+    List *const l = making(v);
     if ((v->reg[V_FBZMODE] >> 14 & 3) != 1) return;
     const State s = state(v, l);
     l->b = room(l->b, l->nb, &l->rb, sizeof *l->b); l->b[l->nb++] = (Batch){ s, 0, 0, 1 }; l->b[l->nb - 1].s.za = v->reg[V_ZACOLOR];
@@ -342,7 +371,8 @@ static void blit(GLuint from, GLuint to, int x0, int y0, int x1, int y1)
 }
 static void clip(const State *s)               /* left and right, below and above, from the origin of the shapes (400 lines up) */
 {
-    const int x0 = (int)(s->cx >> 16 & 1023) * cw / 512, x1 = ((int)(s->cx & 1023) * cw + 511) / 512; int y0 = (int)(s->cy >> 16 & 1023), y1 = (int)(s->cy & 1023);
+    int x0 = (int)(s->cx >> 16 & 1023) * cw / 512, x1 = ((int)(s->cx & 1023) * cw + 511) / 512, y0 = (int)(s->cy >> 16 & 1023), y1 = (int)(s->cy & 1023);
+    if (s->small) { x0 = (int)lroundf(small_x(s, (float)(s->cx >> 16 & 1023)) * (float)cw / 512); x1 = (int)lroundf(small_x(s, (float)(s->cx & 1023)) * (float)cw / 512); }
     if (!(s->fz >> 17 & 1)) { const int t = 400 - y1; y1 = 400 - y0; y0 = t; }
     y0 = y0 * ch / 400; y1 = (y1 * ch + 399) / 400;
     glScissor(x0, y0, x1 > x0 ? x1 - x0 : 0, y1 > y0 ? y1 - y0 : 0);
@@ -372,16 +402,17 @@ static void play(int board, const List *l)
         if (solid) glDisable(GL_BLEND); else { glEnable(GL_BLEND); glBlendFunc(factor(sf, true), factor(df, false)); }
         glDepthFunc(s->fz >> 4 & 1 ? cmp[s->fz >> 5 & 7] : GL_ALWAYS); glDepthMask(s->fz >> 10 & 1);
         /* shapes cut out of a texture: the board shows a point as soon as anything of it is there; with finer textures it is cut at half, with several samples a pixel softly */
-        const bool cut = s->am & 1 && (af >= 4 && af <= 6) && solid && s->tex && rgl_filter && s->holes; const float ref = (float)(s->am >> 24); const bool soft = solid && samples && (cut || s->holes == 2);
+        const bool cut = s->am & 1 && (af >= 4 && af <= 6) && solid && s->tex && rgl_filter && s->holes; const float ref = (float)(s->am >> 24); const bool soft = solid && samples && (cut || s->holes == 2 || s->holes == 5);
         if (soft) glEnable(A2C); else glDisable(A2C);
-        pUniform4i(u_state, (GLint)s->cp, (GLint)s->fm, (GLint)s->am, s->holes == 4 ? 0 : s->holes);
+        pUniform4i(u_state, (GLint)s->cp, (GLint)s->fm, (GLint)s->am, s->holes == 4 ? 0 : s->holes == 5 && solid ? 6 : s->holes);
         pUniform4i(u_tex, s->t ? s->tex : 0, s->t ? s->t->w : 1, s->t ? s->t->h : 1, (int16_t)s->za);
         pUniform2f(u_how, cut && ref < 1 ? 127.5f : ref, soft ? 2 : cut ? 1 : 0);
         rgbf(u_col0, s->c0); rgbf(u_col1, s->c1); rgbf(u_key, s->key);
         if (s->fm & 1) { rgbf(u_fogc, s->fogc); if (fog != s->fog) { pUniform2fv(u_fogt, 64, l->fog[s->fog][0]); fog = s->fog; } }
         if (s->t) {
-            glBindTexture(GL_TEXTURE_2D, s->t->id);
             const int want = s->t->fine && rgl_max_aniso ? rgl_filter < rgl_max_aniso ? rgl_filter : rgl_max_aniso : 1;
+            if (s->holes == 5) { pActiveTexture(TEX0 + 1); glBindTexture(GL_TEXTURE_2D, s->t->there); if (s->t->aniso != want) glTexParameterf(GL_TEXTURE_2D, 0x84FE, (float)want); pActiveTexture(TEX0); }
+            glBindTexture(GL_TEXTURE_2D, s->t->id);
             if (s->t->aniso != want) { glTexParameterf(GL_TEXTURE_2D, 0x84FE, (float)want); s->t->aniso = want; }
         }
         const Gv *const v = l->v;
@@ -400,16 +431,106 @@ static void play(int board, const List *l)
     }
     pBindFramebuffer(FB, 0);
 }
+/* Thrill Drive from the driver's seat: the inside of the car was made for a 4:3 picture and ends a little outside it. On a wider one it goes on from there to the
+ * screen's edges: what crosses the 4:3 picture's side is cut there and drawn out, each piece (the pillar, the dashboard) along the lines its own outline has */
+typedef struct { float y[2], s[2]; } Span;     /* on a side: from line to line, and how the outline goes there */
+static bool crossing(const Gv *g, float e, Span *to, Gv at[2])           /* where a triangle crosses a vertical line, the upper point first */
+{
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        const Gv *const a = &g[i], *const b = &g[(i + 1) % 3];
+        if ((a->x < e) == (b->x < e) || n == 2) continue;
+        const float t = (e - a->x) / (b->x - a->x); const float *const p = &a->x, *const q = &b->x; float *const o = &at[n].x;
+        for (int k = 0; k < 10; k++) o[k] = p[k] + t * (q[k] - p[k]);
+        memcpy(at[n].box, a->box, sizeof a->box); at[n].x = e; to->y[n] = at[n].y; to->s[n++] = (b->y - a->y) / (b->x - a->x);
+    }
+    if (n < 2) return false;
+    if (to->y[0] > to->y[1]) { const Span o = *to; const Gv h = at[0]; *to = (Span){ { o.y[1], o.y[0] }, { o.s[1], o.s[0] } }; at[0] = at[1]; at[1] = h; }
+    return true;
+}
+static int cut(const Gv *in, int n, float e, bool right, Gv *out)        /* what lies on one side of a vertical line */
+{
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        const Gv *const a = &in[i], *const b = &in[(i + 1) % n]; const bool ia = right ? a->x >= e : a->x <= e, ib = right ? b->x >= e : b->x <= e;
+        if (ia) out[m++] = *a;
+        if (ia == ib) continue;
+        const float t = (e - a->x) / (b->x - a->x); const float *const p = &a->x, *const q = &b->x; float *const o = &out[m].x;
+        for (int k = 0; k < 10; k++) o[k] = p[k] + t * (q[k] - p[k]);
+        memcpy(out[m++].box, a->box, sizeof a->box);
+    }
+    return m;
+}
+static void cockpit(List *l)
+{
+    if (game != &games[THRILLD] || wide_k <= 1.01f || nwk_ram[0x251468] || nwk_ram[0x251469]) return;           /* the view: 0 the driver's */
+    const float e[2] = { 256 - 256 / wide_k, 256 + 256 / wide_k }, end[2] = { 0, 512 }; Span span[2][64], c; Gv at[2]; int ns[2] = { 0, 0 }, nslit[2] = { 0, 0 }; float slit[2][8][2];
+    for (int i = 0; i < l->nb; i++) {
+        const Batch *const b = &l->b[i];
+        if (!b->kind && b->s.cabin && !b->s.small) for (int k = b->first; k < b->first + b->n; k += 3) for (int d = 0; d < 2; d++) if (ns[d] < 64 && crossing(&l->v[k], e[d], &c, at)) span[d][ns[d]++] = c;
+    }
+    for (int d = 0; d < 2; d++) {              /* those that touch become one; then, those with only a slit between them, which is closed */
+        Span *const p = span[d]; int n = ns[d];
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) for (int k = i + 1; k < n; k++) if (p[k].y[0] <= p[i].y[1] + (pass ? 12 : 1) && p[i].y[0] <= p[k].y[1] + (pass ? 12 : 1)) {
+            const bool under = p[k].y[0] > p[i].y[1];
+            if ((under || p[i].y[0] > p[k].y[1]) && nslit[d] < 8) { slit[d][nslit[d]][0] = under ? p[i].y[1] : p[k].y[1]; slit[d][nslit[d]++][1] = under ? p[k].y[0] : p[i].y[0]; }
+            if (p[k].y[0] < p[i].y[0]) { p[i].y[0] = p[k].y[0]; p[i].s[0] = p[k].s[0]; }
+            if (p[k].y[1] > p[i].y[1]) { p[i].y[1] = p[k].y[1]; p[i].s[1] = p[k].s[1]; }
+            p[k] = p[--n]; k = i;
+        }
+        for (int i = 0; i < n; i++) {
+            const bool top = p[i].y[0] <= 17, foot = p[i].y[1] >= 399;
+            for (int k = 0; k < 2; k++) p[i].s[k] = p[i].s[k] > 2 ? 2 : p[i].s[k] < -2 ? -2 : p[i].s[k];
+            if (!top && !foot) p[i].s[0] = p[i].s[1] = (p[i].s[0] + p[i].s[1]) / 2;
+            if (top) p[i].s[0] = 0;
+            if (foot) p[i].s[1] = 0;
+        }
+        ns[d] = n;
+    }
+    /* only from the seat: at the start the camera comes in from behind, and then nothing of it reaches the picture's foot on both sides */
+    for (int d = 0; d < 2; d++) { bool foot = false; for (int i = 0; i < ns[d]; i++) foot |= span[d][i].y[1] >= 399; if (!foot) return; }
+    for (int i = 0; i < l->nb; i++) {
+        Batch *const b = &l->b[i];
+        if (b->kind || !b->s.cabin || b->s.small) continue;
+        const int from = b->first, n = b->n, first = l->nv;
+        for (int k = from; k < from + n; k += 3) {
+            l->v = room(l->v, l->nv + 48, &l->rv, sizeof *l->v);
+            Gv *const g = &l->v[k], *o = &l->v[l->nv];
+            for (int j = 0; j < 3; j++) g[j].w *= 10;                 /* before everything: a wall the car scrapes along comes nearer than that at the sides */
+            Gv p[8], q[8]; const int m = cut(p, cut(g, 3, e[0], true, p), e[1], false, q);
+            for (int j = 2; j < m; j++) { *o++ = q[0]; *o++ = q[j - 1]; *o++ = q[j]; }
+            for (int d = 0; d < 2; d++) if (crossing(g, e[d], &c, at)) for (int j = 0; j < ns[d]; j++) {
+                const Span *const s = &span[d][j]; Gv end_at[2]; const float by = end[d] - e[d], a = s->y[0] + s->s[0] * by; float z = s->y[1] + s->s[1] * by;
+                if (c.y[0] < s->y[0] - 0.01f || c.y[1] > s->y[1] + 0.01f) continue;
+                if (z < a) z = a;
+                for (int h = 0; h < 2; h++) { float y = at[h].y; for (int u = 0; u < nslit[d]; u++) if (fabsf(y - slit[d][u][0]) < 0.05f) y = slit[d][u][1]; end_at[h] = at[h]; end_at[h].x = end[d]; end_at[h].y = a + (y - s->y[0]) / (s->y[1] - s->y[0] + 1e-6f) * (z - a); }
+                *o++ = at[0]; *o++ = at[1]; *o++ = end_at[0]; *o++ = end_at[0]; *o++ = at[1]; *o++ = end_at[1];
+                break;
+            }
+            l->nv = (int)(o - l->v);
+        }
+        b->first = first; b->n = l->nv - first;
+    }
+}
 static bool fresh, scenes;
 static void s_swap(Voodoo *v)
 {
     const int b = v->board; List *const l = &list[b][now[b]];
+    if (between) return;
     if (l->nb) {
-        l->ready = true; list[b][now[b] ^ 1].ready = false; now[b] ^= 1;
+        cockpit(l); l->ready = true; list[b][now[b] ^ 1].ready = false; now[b] ^= 1;
         targets(); play(b, l); fresh = true; scenes |= l->scene;
         List *const n = &list[b][now[b]]; n->nb = n->nv = n->nf = 0; n->scene = false;
     }
     if (!b) sweep();
+}
+static bool draw_between(bool begin)
+{
+    between = begin;
+    if (begin) { middle.nb = middle.nv = middle.nf = 0; middle.scene = false; return true; }
+    if (!middle.nb || middle.b[0].kind != 1) return false;
+    cockpit(&middle); targets(); play(0, &middle); fresh = true; scenes |= middle.scene;
+    return true;
 }
 static const VoodooSink sink = { s_triangle, s_fill, s_swap, s_texels };
 
@@ -422,7 +543,7 @@ bool rgl_init(void)
     U(state) U(tex) U(col0) U(col1) U(fogc) U(key) U(fogt) U(how)
 #undef U
     u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
-    pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "pic"), 0); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
+    pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "pic"), 0); pUniform1i(pGetUniformLocation(prog, "there"), 1); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
     layer_tex = rgl_texture(GL_RGBA8, 512, 400, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
     glBindTexture(GL_TEXTURE_2D, 0);
     while (glGetError()) { }
@@ -432,7 +553,7 @@ bool rgl_init(void)
     targets();
     pBindFramebuffer(FB, 0);
     if (glGetError()) { fprintf(stderr, "[GL] set-up error\n"); return false; }
-    voodoo_sink = &sink;
+    voodoo_sink = &sink; nwk_draw_between = draw_between;
     return true;
 }
 void rgl_size(int w, int h) { h = (h * 400 + rgl_lines / 2) / rgl_lines; want_w = w < 64 ? 64 : w > 8192 ? 8192 : w; want_h = h < 50 ? 50 : h > 8192 ? 8192 : h; }

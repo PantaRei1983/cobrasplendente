@@ -69,7 +69,7 @@ static void dma_go(Sharc *s, int n)
     s->dma[n] = out ? (SDma){ in, r->ei, 0, (int32_t)r->im, (int32_t)r->em, (int32_t)r->c, mode, true, false, out } : (SDma){ r->ei, in, 0, (int32_t)r->em, (int32_t)r->im, (int32_t)r->ec, mode, true, false, out };
     s->dma_status |= 0x40u << n;
 }
-static void code_changed(Sharc *s) { s->loaded = true; }
+static void code_changed(Sharc *s) { s->loaded = true; s->loads++; }
 static void dma_word(Sharc *s, int n)          /* one transfer of a channel */
 {
     SDma *const d = &s->dma[n];
