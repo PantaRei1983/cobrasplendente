@@ -400,7 +400,7 @@ void input_update(void)
             board_car(&c);
             if (quick_bends && c.race && !c.quick && c.forward && c.kmh > 25 && fabsf(c.slide) < 12) { board_car_quick(); c.quick = true; }
             pad.wheel = wheel;
-            if (game->nwk) wheel = steer_speed(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, c.kmh, pad_sens / 100.0f);
+            if (game->nwk) wheel = steer_speed(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, c.race ? c.kmh : 0, pad_sens * (game->handbrake ? 0.8f : 1.2f) / 100);
             else wheel = steer_pad(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, &c, (hand ? hand_sens : pad_sens) / 100.0f);
         }
         else if (mode == M_WHEEL && kl == kr) wheel = copysignf(m, s);
@@ -442,7 +442,7 @@ void input_update(void)
     n.gear_left = in == 1 || in == 2; n.gear_right = in == 5 || in == 6; n.gear_up = in & 1; n.gear_down = in && !(in & 1);
     if (service && !h) { n.gear_up = up; n.gear_down = down && !up; }
     if (cabinet() < 2 && !service) { n.gear_left = n.gear_right = false; n.gear_up = on[A_UP]; n.gear_down = on[A_DOWN] && !on[A_UP]; }
-    n.wheel = (uint16_t)(0x200 + wheel * (real || mode == M_WHEEL ? STOP : LOCK)); n.gas = (uint16_t)(pedal[0] * 0x3ff); n.brake = (uint16_t)(pedal[1] * 0x3ff); n.handbrake = (uint16_t)(pedal[2] * 0x3ff);
+    n.wheel = (uint16_t)(0x200 + wheel * (real || mode == M_WHEEL || game->nwk ? STOP : LOCK)); n.gas = (uint16_t)(pedal[0] * 0x3ff); n.brake = (uint16_t)(pedal[1] * 0x3ff); n.handbrake = (uint16_t)(pedal[2] * 0x3ff);
     n.clutch = (uint16_t)((shifting && auto_clutch ? 1 : pedal[3]) * 0x3ff);
     inputs = n;
 

@@ -5,16 +5,19 @@
  * the direction, the place, how far and how high. The arcade lets nothing through beyond 32768 units, 24576 or 16384 by the kind of course. The mirror's camera
  * sees 4096 and is left alone. All this is data in memory: it is changed there just before the function runs.
  *
- * A course of Thrill Drive is some fifty sections along the road. The pieces of the section the car is in, of the one before and of the next stand in a table of
- * 256, filled again whenever the car comes into another; that is as far as one sees. Here as many more sections ahead are let in as the table holds. */
+ * A course of Thrill Drive is some forty or fifty sections along the road. The pieces of the section the car is in, of the one before and of the next stand in a
+ * table of 256, filled again whenever the car comes into another, and are shown from 14336 units on: a block or two. The rest is drawn here besides. */
 #include "nwk.h"
 #include "scenery.h"
 #include "../scene.h"
 #include "../wide.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { LEFT = 0x3820, RIGHT = 0x382c, AHEAD = 0x3838, RANGE = 0x3854, HEIGHT = 0x3858, FAR_OFF = 0x18000, HILLS = 0x8000, FINE = 60000, PIECES = 256 };
+enum { DRAW = 0x8001f8b0, MINE = 0x60000000 /* where the 403 finds our tables */, ENTRY = 0x28, ALL = 4096, MOST = 1536, FARTHER = 0xb000, LIST_MOST = 13500 /* of 16384 words */, WORDS = 9, PIECE_TIME = 130 };
+typedef struct { int32_t x, y, z; int16_t section, r; uint8_t entry[ENTRY]; } Piece;
 static CodeFn draw, seen[2];
 static uint32_t kind_at, kind;                 /* the course's kind, set aside for one picture */
 static int32_t horizon = FAR_OFF;
@@ -69,63 +72,116 @@ void scenery_restore(void) { if (kind_at) { set(kind_at, (int32_t)kind); kind_at
 static uint32_t seen0(Cpu *c, uint32_t pc) { widen(); return seen[0](c, pc); }
 static uint32_t seen1(Cpu *c, uint32_t pc) { widen(); return seen[1](c, pc); }
 /* ---- Thrill Drive */
-enum { TABLE = 236 /* of 256: some stay for what comes and goes */, LISTS = 16, LIST_MOST = 10000 };
-static CodeFn sections, look[2];
+int nwk_reach = 1;
+static const float small[3] = { 0, 60, 300 };              /* not drawn: what is smaller than half the picture's width divided by this */
 static int16_t half_(uint32_t a) { return (int16_t)be16(ram(a)); }
-/* The function at 1ff98: from the section, the ones near it (8), those further off, shown coarsely where a course has such pieces (28), and what is new in either
- * (48, 68), each a list that ends with -1. Then the pieces of what is not in the lists any more go, and those of the new ones come */
-static int place(int i, int last) { return i < 0 ? i + last : i > last ? i - last - 1 : i; }        /* round the course, as the game counts */
-static uint32_t sections_more(Cpu *c, uint32_t pc)
-{
-    const uint32_t r2 = c->g.r[2], s = (uint32_t)get(r2 + 0x1f4), game_ = (uint32_t)get(r2 + 0x2c), course = (uint32_t)get(r2 + 0x1f0) + 20 * (uint32_t)(int8_t)*ram(game_ + 0xb5);
-    const int now = (int32_t)c->g.r[3], last = half_(s + 2), all = last + 1; int near = 1, far = 4, count[2][128] = { { 0 } };
-    if ((!scene_far && !scene_fine) || all < 12 || all > 128 || nwk_list_words > LIST_MOST) return sections(c, pc);
-    for (int k = 0; k < 2; k++) {
-        uint32_t e = (uint32_t)get(course + 4 + 4 * (uint32_t)k); if (!e) continue;
-        for (int n = 0; n < 4000 && half_(e) != -1; n++, e += 0x1c) { const int at = half_(e + 0x18); if (!half_(e + 0x16) && at >= 0 && at < all) count[k][at]++; }
-    }
-    const bool coarse = get(course + 8) != 0;
-    for (int more = 1; more; ) {               /* one section more, while they fit */
-        more = 0;
-        for (int k = 0; k < 2; k++) {
-            const int n = near + (k == 0 && (scene_fine || !coarse)), f = far + (k == 1 && scene_far && coarse), most = f > n ? f : n; int sum = 0;
-            if ((n == near && f == far) || n > 10 || most > LISTS - 3 || most + 5 > all) continue;
-            for (int i = -4; i <= most; i++) { const int at = place(now + i, last); sum += i >= -1 && i <= n ? count[0][at] : count[1][at]; }
-            if (sum <= TABLE) { near = n; far = f; more = 1; }
-        }
-    }
-    int16_t list[2][LISTS], fresh[2][LISTS]; int n[2] = { 0, 0 }, m[2] = { 0, 0 };
-    memset(list, -1, sizeof list); memset(fresh, -1, sizeof fresh);
-    for (int i = -4; i <= (far > near ? far : near); i++) {
-        const int at = place(now + i, last), k = i >= -1 && i <= near ? 0 : 1; bool had = false;
-        if (n[k] >= LISTS - 1) continue;
-        list[k][n[k]++] = (int16_t)at;
-        for (uint32_t j = 0; j < LISTS && half_(s + 8 + 0x20 * (uint32_t)k + 2 * j) != -1; j++) if (half_(s + 8 + 0x20 * (uint32_t)k + 2 * j) == at) had = true;
-        if (!had) fresh[k][m[k]++] = (int16_t)at;
-    }
-    for (uint32_t k = 0; k < 2; k++) for (uint32_t j = 0; j < LISTS; j++) { pbe16(ram(s + 8 + 0x20 * k + 2 * j), (uint16_t)list[k][j]); pbe16(ram(s + 0x48 + 0x20 * k + 2 * j), (uint16_t)fresh[k][j]); }
-    c->left -= 2000;
-    return c->g.lr;
-}
-/* A camera, the driver's or the mirror's, set up anew for each picture: how far it sees (74), how wide at the sides (64, for 256 ahead), the same as a plane (84,
- * 88, its length 8c) */
+/* A camera, the driver's or the mirror's, set up anew for each picture: how far it sees (74, and 7c for what moves), how wide at the sides (64, for 256 ahead), the
+ * same as a plane (84, 88, its length 8c) */
 static void look_on(uint32_t r2)
 {
     static int32_t made[8]; static int at;
     const uint32_t k = (uint32_t)get(r2 + 0x7c); const int32_t side = get(k + 0x64);
-    if (!scene_far) return;
-    for (int i = 0; i < 8; i++) if (made[i] == side && get(k + 0x74) >= 0x4000) return;
+    const bool known = nwk_reach && get(k + 0x74) >= 0x4000;               /* the same picture's */
+    if (nwk_reach && !known) { const bool ahead = get(k + 0x74) > 0x2000; if (ahead) set(k + 0x7c, FARTHER); set(k + 0x74, ahead ? FARTHER : 0x4000); }
+    if (known || !scene_far || wide_k == 1) return;
+    if (!nwk_reach) for (int i = 0; i < 8; i++) if (made[i] == side) return;
     const double far = get(k + 0x88) * (double)wide_k, a = get(k + 0x84);
-    set(k + 0x74, get(k + 0x74) > 0x2000 ? 0x7000 : 0x4000);
     set(k + 0x64, made[at] = (int32_t)lrint(side * (double)wide_k)); at = (at + 1) & 7;
     set(k + 0x88, (int32_t)lrint(far)); set(k + 0x8c, (int32_t)lrint(sqrt(a * a + far * far)));
 }
-static uint32_t look0(Cpu *c, uint32_t pc) { look_on(c->g.r[2]); return look[0](c, pc); }
-static uint32_t look1(Cpu *c, uint32_t pc) { look_on(c->g.r[2]); return look[1](c, pc); }
+typedef struct { float side[3], ahead[3], wide, lean; int32_t at[3]; } Eye;
+static Eye eye_of(uint32_t k)
+{
+    Eye e = { .wide = (float)get(k + 0x64) / 256, .at = { get(k + 0x48), get(k + 0x4c), get(k + 0x50) } };
+    e.lean = sqrtf(1 + e.wide * e.wide);
+    for (uint32_t i = 0; i < 3; i++) { e.side[i] = (float)get(k + 0x18 + 12 * i) / 32768; e.ahead[i] = (float)-get(k + 0x20 + 12 * i) / 32768; }
+    return e;
+}
+/* how far ahead a thing is, or -1 when it is not to be seen: behind, at the sides, too small. The game's own reckoning goes wrong beyond 65536 units */
+static float sees(const Eye *e, int32_t x_, int32_t y_, int32_t z_, float r)
+{
+    const float x = (float)(x_ - e->at[0]), y = (float)(y_ - e->at[1]), z = (float)(z_ - e->at[2]), d = x * e->ahead[0] + y * e->ahead[1] + z * e->ahead[2];
+    if (d < -r || fabsf(x * e->side[0] + y * e->side[1] + z * e->side[2]) > d * e->wide + r * e->lean || r * small[nwk_reach] < d * e->wide) return -1;
+    return d > 0 ? d : 0;
+}
+/* The rest of the course. The function at 1f8b0 goes through the table of pieces and writes what is to be seen of them into the list for the SHARC. It runs some
+ * times more before that here, with tables of our own: the pieces of all the sections that are not in the game's, of those the camera has before it, and the
+ * largest first if there is no room for all. It returns to its own first line then, until it is itself again. A record of a piece (1c long): model, place, turns,
+ * kind, section; an entry (28 long), as the function at 1fe2c makes it: flags, section, model, height and radius, place, and nine numbers if it is turned */
+static Piece piece[ALL]; static int pieces; static uint32_t pieces_of;
+static uint8_t mine_[0x10000]; static int chosen;
+static CodeFn draw_table, look[2]; static bool ours;
+static void course_read(uint32_t r2, uint32_t course)
+{
+    const uint32_t models = (uint32_t)get(course + 0x10), sine = (uint32_t)get(r2 + 0x38); uint32_t e = (uint32_t)get(course + 4);
+    pieces = 0; pieces_of = course;
+    for (int n = 0; n < ALL && half_(e) != -1; n++, e += 0x1c) {
+        if (half_(e + 0x16)) continue;         /* what can be run down or changes: the game has all of it at hand, and draws it by itself */
+        Piece *const p = &piece[pieces++]; uint8_t *const t = p->entry; const uint32_t k = models + ((uint32_t)(half_(e) - 0x498) & 0x3ff) * 4;
+        *p = (Piece){ .x = get(e + 4), .y = get(e + 8), .z = get(e + 12), .section = half_(e + 0x18), .r = half_(k) };
+        const int rx = half_(e + 0x10), ry = half_(e + 0x12), rz = half_(e + 0x14); const bool turned = rx || ry || rz;
+        t[0] = turned ? 0x80 : 0xa0; t[1] = (uint8_t)p->section; memcpy(t + 2, ram(e), 2); memcpy(t + 4, ram(k + 2), 2); memcpy(t + 6, ram(k), 2); memcpy(t + 8, ram(e + 4), 12);
+        if (!turned) continue;
+        const int sa = half_(sine + 2 * (uint32_t)(rz & 0xfff)), ca = half_(sine + 0x800 + 2 * (uint32_t)(rz & 0xfff)), sb = half_(sine + 2 * (uint32_t)(ry & 0xfff)), cb = half_(sine + 0x800 + 2 * (uint32_t)(ry & 0xfff)),
+            sc = half_(sine + 2 * (uint32_t)(rx & 0xfff)), cc = half_(sine + 0x800 + 2 * (uint32_t)(rx & 0xfff)), u = ca * sb >> 15, v = sa * sb >> 15;
+        const int m[9] = { cb * ca >> 15, cb * sa >> 15, -sb, (sc * u >> 15) - (cc * sa >> 15), (ca * cc >> 15) + (sc * v >> 15), cb * sc >> 15, (sa * sc >> 15) + (cc * u >> 15), (cc * v >> 15) - (ca * sc >> 15), cb * cc >> 15 };
+        for (int i = 0; i < 9; i++) pbe16(t + 0x14 + 2 * i, (uint16_t)m[i]);
+    }
+}
+typedef struct { float d, size; int i; } Seen;
+static int larger(const void *a, const void *b) { const float x = ((const Seen *)a)->size, y = ((const Seen *)b)->size; return x > y ? -1 : x < y; }
+static int farther(const void *a, const void *b) { const float x = ((const Seen *)a)->d, y = ((const Seen *)b)->d; return x > y ? -1 : x < y; }
+static void choose(uint32_t r2)
+{
+    static Seen seen_[ALL]; const uint32_t s = (uint32_t)get(r2 + 0x1f4); const Eye e = eye_of((uint32_t)get(r2 + 0x7c)); bool theirs[256] = { false }; int n = 0;
+    for (uint32_t j = 0; j < 16 && half_(s + 8 + 2 * j) != -1; j++) theirs[half_(s + 8 + 2 * j) & 255] = true;
+    for (int i = 0; i < pieces; i++) {
+        const Piece *const p = &piece[i]; if (theirs[p->section & 255]) continue;
+        const float d = sees(&e, p->x, p->y, p->z, p->r);
+        if (d >= 0) seen_[n++] = (Seen){ d, (float)p->r / (d + 1), i };
+    }
+    /* the last list without what was put into it here, and how many pieces fit besides */
+    int room = (LIST_MOST - ((int)nwk_list_words - WORDS * chosen)) / WORDS; if (room > MOST) room = MOST; if (room < 0) room = 0;
+    if (n > room) { qsort(seen_, (size_t)n, sizeof *seen_, larger); n = room; }
+    qsort(seen_, (size_t)n, sizeof *seen_, farther);         /* the farthest first: some have holes to see through */
+    memset(mine_, 0, sizeof mine_); chosen = n;
+    for (int i = 0; i < n; i++) memcpy(mine_ + ENTRY * i, piece[seen_[i].i].entry, ENTRY);
+}
+static uint32_t draw_all(Cpu *c, uint32_t pc)
+{
+    const uint32_t r2 = c->g.r[2]; static uint32_t back, table; static int pass, passes;
+    if (!ours || c->g.lr != DRAW) {            /* the game calls it */
+        ours = false; nwk_quick = 3;
+        const uint32_t course = (uint32_t)get(r2 + 0x1f0) + 20 * (uint32_t)(int8_t)*ram((uint32_t)get(r2 + 0x2c) + 0xb5);
+        if (!nwk_reach) { chosen = 0; return draw_table(c, pc); }
+        if (pieces_of != course) course_read(r2, course);
+        look_on(r2); choose(r2);
+        if (!chosen) return draw_table(c, pc);
+        nwk_quick = 24; ours = true; back = c->g.lr; table = (uint32_t)get(r2 + 0xacc); pass = 0; passes = (chosen + 255) / 256;
+    }
+    if (pass < passes) { set(r2 + 0xacc, (int32_t)(MINE + 256 * ENTRY * (uint32_t)pass++)); c->g.lr = DRAW; }
+    else { set(r2 + 0xacc, (int32_t)table); ours = false; c->g.lr = back; }
+    return draw_table(c, pc);
+}
+static uint32_t looks(Cpu *c, uint32_t pc, int which)       /* is a piece to be seen? r3 r4 r5: where it is, r6: its radius */
+{
+    if (ours) {                                /* chosen already. What our tables cost the 403 is given back to it: the game shall not run slower for the view */
+        const int32_t most = c->slice - c->hold, left = c->left + PIECE_TIME;
+        c->g.r[3] = 1; c->left = left < most ? left : most;
+        return c->g.lr;
+    }
+    look_on(c->g.r[2]);
+    const uint32_t k = (uint32_t)get(c->g.r[2] + 0x7c);
+    if (!nwk_reach || get(k + 0x74) != FARTHER) return look[which](c, pc);
+    const Eye e = eye_of(k); c->g.r[3] = sees(&e, (int32_t)c->g.r[3], (int32_t)c->g.r[4], (int32_t)c->g.r[5], (float)(int32_t)c->g.r[6]) >= 0; c->left -= 90;
+    return c->g.lr;
+}
+static uint32_t look0(Cpu *c, uint32_t pc) { return looks(c, pc, 0); }
+static uint32_t look1(Cpu *c, uint32_t pc) { return looks(c, pc, 1); }
 
 void scenery_install(Cpu *c)                   /* the function that draws the course, and those asked whether a car or another thing is to be seen */
 {
     if (nwk == &nwk_games[0]) { ppc_hook(c, 0x80028f68, &draw, draw_more); ppc_hook(c, 0x80028e94, &seen[0], seen0); }
     else if (nwk == &nwk_games[1]) { ppc_hook(c, 0x800298b0, &draw, draw_more); ppc_hook(c, 0x80028cd0, &seen[0], seen0); ppc_hook(c, 0x80035424, &seen[1], seen1); }
-    else { ppc_hook(c, 0x8001ff98, &sections, sections_more); ppc_hook(c, 0x8000ded8, &look[0], look0); ppc_hook(c, 0x8000d860, &look[1], look1); }
+    else { ppc_map(c, MINE, sizeof mine_, mine_, false); ppc_hook(c, DRAW, &draw_table, draw_all); ppc_hook(c, 0x8000ded8, &look[0], look0); ppc_hook(c, 0x8000d860, &look[1], look1); }
 }

@@ -19,7 +19,9 @@ extern uint32_t nwk_frames;
 extern int nwk_shown;                          /* the video board on the screen */
 extern bool nwk_original;                      /* 55.21 Hz, not 60 */
 extern bool nwk_slow;                          /* the SHARCs only as fast as the board's */
-extern uint32_t nwk_list_words;                /* how long the longest list of drawing commands of the last frames was, of 16384 words */
+extern int nwk_quick;                          /* how many times faster than the machine's the SHARCs run at 60 Hz */
+extern uint32_t nwk_list_words;                /* how long the last list of drawing commands was, of 16384 words */
+extern int nwk_reach;                          /* Thrill Drive: how far one sees: 0 as the arcade, 1 and 2 the whole course, but for what looks small from there */
 extern uint32_t nwk_model;                     /* Thrill Drive: the number of the model being drawn */
 extern bool nwk_sixty;                         /* Thrill Drive: a picture between two of its 30 a second (between.h) */
 extern bool (*nwk_draw_between)(bool begin);   /* the renderer: what follows is that picture; it is whole */

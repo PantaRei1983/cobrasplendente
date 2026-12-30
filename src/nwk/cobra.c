@@ -48,12 +48,35 @@ bool board_car(CarState *c)                    /* only the speed, from the 403's
     return render_race();
 }
 void board_car_quick(void) { }
+/* What the converter gives for the wheel and the pedals. The potentiometers of a cabinet turn only a part of their way: the programs learn at the start where they
+ * rest, and take a certain way from there as all of it (Racing Jam 1536 of 4096 to each side and 1216 for a pedal; Thrill Drive 1700 and 1100), or what their
+ * own CONTROL DEVICE ADJUSTMENT has found. That is read from their memory, so that the player's full lock and floored pedal are the game's too, and no more
+ * than that. Until they have learnt it, everything rests: a wheel turned away at the start would stay the middle for good. */
+static int half(uint32_t a) { return (int16_t)(nwk_ram[a] << 8 | nwk_ram[a + 1]); }
+static void controls(const Inputs *i, uint16_t *v)
+{
+    const uint16_t in[5] = { i->wheel, i->gas, i->brake, i->handbrake, i->clutch };
+    const bool drive = game == &games[THRILLD]; const uint32_t at = drive ? 0x25dcf8 : game == &games[RACINGJ] ? 0x7a780 : 0x900f0;
+    static uint32_t since; const bool learnt = half(at + (drive ? 4 : 6)) > 0;
+    if (!learnt || since > nwk_frames) since = nwk_frames;
+    const bool rest = !learnt || nwk_frames - since < (drive ? 240 : 60);
+    for (int k = 0; k < 5; k++) {
+        const uint32_t e = at + 8 * k; int zero, way;                      /* Thrill Drive: rest, way down, way up, 0x8000; Racing Jam: read, result, start, way */
+        if (drive) { zero = half(e); way = half(e + 4); if (k && (zero < 0 || zero > 2000)) zero = 0; }
+        else { way = half(e + 6); zero = half(e + 4) + (k ? 0 : way / 2); if (k) { way += zero; zero = 0; } else way /= 2; }
+        if (!k && (zero < 0x352 || zero > 0xfff - 0x352)) zero = 0x800;
+        if (way < 200 || way > 4095) way = k ? 4095 : 0x7ff;
+        const float x = rest ? 0 : k ? in[k] / 1023.0f : (in[0] - 512) / 511.0f;
+        const int r = zero + (int)(x * 1.02f * way + (x < 0 ? -0.5f : 0.5f));
+        v[k] = (uint16_t)(r < 0 ? 0 : r > 4095 ? 4095 : r);
+    }
+}
 void board_frame(void)
 {
     const Inputs *const i = &inputs; NwkInputs *const n = &nwk_in;
-    *n = (NwkInputs){ i->start || i->view, i->coin, i->service, i->test, i->gear_up, i->gear_down, i->gear_left, i->gear_right, (uint16_t)(i->wheel << 2 | i->wheel >> 8), (uint16_t)(i->gas << 2 | i->gas >> 8), (uint16_t)(i->brake << 2 | i->brake >> 8), (uint16_t)(i->handbrake << 2 | i->handbrake >> 8), (uint16_t)(i->clutch << 2 | i->clutch >> 8) };
-    if (i->wheel == 0x200) n->wheel = 0x800;
-    nwk_original = board_original; nwk_slow = board_original && !scene_far && !scene_fine;       /* more to draw takes more time */
+    uint16_t v[5]; controls(i, v);
+    *n = (NwkInputs){ i->start || i->view, i->coin, i->service, i->test, i->gear_up, i->gear_down, i->gear_left, i->gear_right, v[0], v[1], v[2], v[3], v[4] };
+    nwk_original = board_original; nwk_slow = board_original && (game == &games[THRILLD] ? !nwk_reach : !scene_far && !scene_fine);       /* more to draw takes more time */
     scenery_restore();
     voodoo_both = gfx_both; nwk_wide = wide_k;
     nwk_frame();

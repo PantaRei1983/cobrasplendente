@@ -49,22 +49,23 @@ static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv(
 /* ---- the menu's Machine page -------------------------------------------------------------------------------------------------------------- */
 enum { LIGHT = 120 };                          /* as other versions of the game are shown on a PC (measured: 119 %) */
 static bool low_lag; static int lag_late, lag_frames;
-enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD, M_CABINET, M_REGION };
+enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD, M_CABINET, M_REGION, M_REACH };
 #ifdef NWK
-extern int nwk_cabinet, nwk_region; extern bool nwk_sixty;                  /* src/nwk/nwk.h */
+extern int nwk_cabinet, nwk_region, nwk_reach; extern bool nwk_sixty;                  /* src/nwk/nwk.h */
 static bool other_machine; static void machine_again(void);
 #endif
-static int m_n(void) { return game->nwk ? game->handbrake ? 6 : 9 : game->lan ? 8 : 4; }
-static int m_row(int r) { if (game->nwk && r > 4) return M_SIDES + r - 5; static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
+static int m_n(void) { return game->nwk ? game->handbrake ? 7 : 9 : game->lan ? 8 : 4; }
+static int m_row(int r) { if (game->handbrake && r == 6) return M_REACH; if (game->nwk && r > 4) return M_SIDES + r - 5; static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     r = m_row(r);
 #ifdef NWK
     static const char *const cab[3] = { "wheel, two pedals, up / down lever", "the same with a hand brake", "with hand brake, clutch and gear gate" }, *const land[4] = { "USA", "Europe", "Japan", "Asia" };
     if (r == M_CABINET) { snprintf(l, ln, "Cabinet"); snprintf(v, vn, "%s", cab[nwk_cabinet]); return; }
+    if (r == M_REACH) { static const char *const how[3] = { "arcade: a block or two", "far", "farthest (for a fast PC)" }; snprintf(l, ln, "Draw distance"); snprintf(v, vn, "%s", how[nwk_reach]); return; }
     if (r == M_REGION) { snprintf(l, ln, "Region"); snprintf(v, vn, "%s", land[nwk_region]); return; }
 #endif
-    if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", !game->lan ? scene_far ? "ON" : "OFF (arcade: made for 4:3)" : scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
+    if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", !game->lan || game->handbrake ? scene_far ? "ON" : "OFF (arcade: made for 4:3)" : scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
     else if (r == M_ROAD) { snprintf(l, ln, "Course in the distance"); snprintf(v, vn, "%s", scene_fine ? "detailed from far off" : "arcade: coarse until near"); }
     else if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
     else if (r == M_SPEED) { snprintf(l, ln, "Speed"); snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz" : "60 Hz");
@@ -82,6 +83,7 @@ static void m_change(int r, int dir)
     r = m_row(r);
 #ifdef NWK
     if (r == M_CABINET) { nwk_cabinet = (nwk_cabinet + (dir < 0 ? 2 : 1)) % 3; eng_cfg_set_int("cabinet", nwk_cabinet); other_machine = true; return; }
+    if (r == M_REACH) { nwk_reach = (nwk_reach + (dir < 0 ? 2 : 1)) % 3; eng_cfg_set_int("draw_distance", nwk_reach); return; }
     if (r == M_REGION) { nwk_region = (nwk_region + (dir < 0 ? 3 : 1)) % 4; eng_cfg_set_int("region", nwk_region); other_machine = true; return; }
 #endif
 #ifdef NWK
@@ -98,6 +100,7 @@ static void m_notes(void (*line)(const char *fmt, ...))    /* six lines of 78 le
     line("Low input lag: turns itself off if the PC cannot keep up.");
     if (!game->lan) { line("Wide sides: in widescreen, the stage no longer appears all at once at the sides."); line("The machine's own settings (difficulty, rounds, coins) are in its service mode: press Test (F2); Up / Down choose, 1P guard selects."); return; }
     if (game->nwk && !game->handbrake) line("Cabinet, Region: the versions this game was sold in. The machine starts again when the menu is closed.");
+    if (game->handbrake) line("Draw distance: farther, buildings and hills no longer appear all at once down the road.");
     if (game->nwk) { line("The machine's own settings (difficulty, coins and more): press Test (F2), then the gear lever and Start."); return; }
     line("3D brightness: of the race, not of the writing. Enter: back to %d %%.", LIGHT);
     line("Wide sides: scenery no longer appears all at once, far off or at the sides.");
@@ -399,6 +402,7 @@ int main(int argc, char **argv)
     if (getenv("COBRA_FAR")) scene_far = atoi(getenv("COBRA_FAR")); if (getenv("COBRA_FINE")) scene_fine = atoi(getenv("COBRA_FINE"));      /* tests */
     rgl_light = eng_cfg_int("light_3d", LIGHT); if (rgl_light < 100 || rgl_light > 150) rgl_light = LIGHT;
 #ifdef NWK
+    nwk_reach = eng_cfg_int("draw_distance", 1); if (getenv("COBRA_REACH")) nwk_reach = atoi(getenv("COBRA_REACH")); if (nwk_reach < 0 || nwk_reach > 2) nwk_reach = 1;
     nwk_sixty = game == &games[THRILLD] && eng_cfg_int("smooth", 1) && !board_original;
 #endif
     if (!game->lan) { rgl_light = 100; board_original = false; }

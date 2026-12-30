@@ -205,7 +205,7 @@ static void sweep(void)                        /* those not used for some second
 
 /* ---- the lists ------------------------------------------------------------------------------------------------------------------------------------- */
 typedef struct { float x, y, w, u, v, q, c[4], box[4]; } Gv;          /* box: the texels a flat shape may show, from middle to middle */
-typedef struct { uint32_t cp, fz, am, fm, za, c0, c1, key, fogc, cx, cy; int fog, holes, tex; bool flat, small, cabin; Tex *t; } State;          /* small: a view smaller than the screen; cabin: the inside of the car */
+typedef struct { uint32_t cp, fz, am, fm, za, c0, c1, key, fogc, cx, cy; int fog, holes, tex; int model; bool flat, small, cabin; Tex *t; } State;          /* small: a view smaller than the screen; cabin: the inside of the car */
 typedef struct { State s; int first, n, kind; } Batch;                 /* kind 0 triangles, 1 a fill */
 typedef struct { Batch *b; Gv *v; GLfloat (*fog)[64][2]; int nb, nv, nf, rb, rv, rf; uint32_t fogs; bool ready, scene; } List;         /* scene: something in three dimensions is in it */
 static List list[2][2]; static int now[2];     /* of each board: the one being made, the last whole one */
@@ -222,7 +222,7 @@ static State state(Voodoo *v, List *l)
     if (!(R[V_FBZMODE] & 1)) { s.cx = v->row; s.cy = 400; }
     if (game == &games[THRILLD]) {             /* the inside of each car, by the numbers of its models */
         static const uint16_t in[] = { 0x2c9, 0x2ca, 0x2f5, 0x2f6, 0x325, 0x326, 0x357, 0x358, 0x380, 0x38a, 0x3b5, 0x3e0 };
-        for (unsigned i = 0; i < sizeof in / sizeof *in; i++) if (nwk_model == in[i]) s.cabin = true;
+        for (unsigned i = 0; i < sizeof in / sizeof *in; i++) if (nwk_model == in[i]) { s.cabin = true; s.model = nwk_model; }
     }
     s.small = s.cx >> 16 & 1023 || (s.cx & 1023) < 512;
     if (s.fm & 1) {
@@ -461,13 +461,19 @@ static int cut(const Gv *in, int n, float e, bool right, Gv *out)        /* what
     }
     return m;
 }
+/* The bus's pillar on the left is narrow and stands almost upright just there: it ends, and is not drawn out; the road is seen through the window beside it */
+static bool ends(const State *s, const Gv *g, int d) { return s->model == 0x3e0 && !d && (g[0].y < 300 || g[1].y < 300 || g[2].y < 300); }
 static void cockpit(List *l)
 {
-    if (game != &games[THRILLD] || wide_k <= 1.01f || nwk_ram[0x251468] || nwk_ram[0x251469]) return;           /* the view: 0 the driver's */
-    const float e[2] = { 256 - 256 / wide_k, 256 + 256 / wide_k }, end[2] = { 0, 512 }; Span span[2][64], c; Gv at[2]; int ns[2] = { 0, 0 }, nslit[2] = { 0, 0 }; float slit[2][8][2];
+    /* The view: 0 the driver's. The program changes it at once, but the pictures it has already asked for still come from the old one */
+    static uint32_t inside; static bool seated;
+    if (game != &games[THRILLD] || wide_k <= 1.01f) return;
+    if (!nwk_ram[0x251468] && !nwk_ram[0x251469]) inside = nwk_frames;
+    if (nwk_frames - inside > 6) { seated = false; return; }
+    const float e[2] = { 256 - 256 / wide_k, 256 + 256 / wide_k }, end[2] = { 0, 512 }; Span span[2][256], c; Gv at[2]; int ns[2] = { 0, 0 }, nslit[2] = { 0, 0 }; float slit[2][8][2];
     for (int i = 0; i < l->nb; i++) {
         const Batch *const b = &l->b[i];
-        if (!b->kind && b->s.cabin && !b->s.small) for (int k = b->first; k < b->first + b->n; k += 3) for (int d = 0; d < 2; d++) if (ns[d] < 64 && crossing(&l->v[k], e[d], &c, at)) span[d][ns[d]++] = c;
+        if (!b->kind && b->s.cabin && !b->s.small) for (int k = b->first; k < b->first + b->n; k += 3) for (int d = 0; d < 2; d++) if (ns[d] < 256 && !ends(&b->s, &l->v[k], d) && crossing(&l->v[k], e[d], &c, at)) span[d][ns[d]++] = c;
     }
     for (int d = 0; d < 2; d++) {              /* those that touch become one; then, those with only a slit between them, which is closed */
         Span *const p = span[d]; int n = ns[d];
@@ -488,7 +494,9 @@ static void cockpit(List *l)
         ns[d] = n;
     }
     /* only from the seat: at the start the camera comes in from behind, and then nothing of it reaches the picture's foot on both sides */
-    for (int d = 0; d < 2; d++) { bool foot = false; for (int i = 0; i < ns[d]; i++) foot |= span[d][i].y[1] >= 399; if (!foot) return; }
+    bool foot[2] = { false, false }; for (int d = 0; d < 2; d++) for (int i = 0; i < ns[d]; i++) foot[d] |= span[d][i].y[1] >= 399;
+    if (!ns[0] && !ns[1]) seated = false;
+    if (!foot[0] || !foot[1]) { if (!seated) return; } else seated = true;       /* once in the seat, a bump may lift it a little */
     for (int i = 0; i < l->nb; i++) {
         Batch *const b = &l->b[i];
         if (b->kind || !b->s.cabin || b->s.small) continue;
@@ -497,9 +505,9 @@ static void cockpit(List *l)
             l->v = room(l->v, l->nv + 48, &l->rv, sizeof *l->v);
             Gv *const g = &l->v[k], *o = &l->v[l->nv];
             for (int j = 0; j < 3; j++) g[j].w *= 10;                 /* before everything: a wall the car scrapes along comes nearer than that at the sides */
-            Gv p[8], q[8]; const int m = cut(p, cut(g, 3, e[0], true, p), e[1], false, q);
+            Gv p[8], q[8]; const int m = cut(p, cut(g, 3, ends(&b->s, g, 0) ? -1e9f : e[0], true, p), e[1], false, q);
             for (int j = 2; j < m; j++) { *o++ = q[0]; *o++ = q[j - 1]; *o++ = q[j]; }
-            for (int d = 0; d < 2; d++) if (crossing(g, e[d], &c, at)) for (int j = 0; j < ns[d]; j++) {
+            for (int d = 0; d < 2; d++) if (!ends(&b->s, g, d) && crossing(g, e[d], &c, at)) for (int j = 0; j < ns[d]; j++) {
                 const Span *const s = &span[d][j]; Gv end_at[2]; const float by = end[d] - e[d], a = s->y[0] + s->s[0] * by; float z = s->y[1] + s->s[1] * by;
                 if (c.y[0] < s->y[0] - 0.01f || c.y[1] > s->y[1] + 0.01f) continue;
                 if (z < a) z = a;

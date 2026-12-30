@@ -13,7 +13,7 @@
 const NwkGame *nwk; NwkInputs nwk_in = { .wheel = 0x800 };
 Cpu cpu_sub; Sharc sharc[2];
 uint8_t nwk_ram[0x400000];
-int64_t nwk_ticks; uint32_t nwk_frames; int nwk_shown; uint32_t nwk_model, nwk_list_words; static uint32_t list_words; bool nwk_original, nwk_slow, nwk_sixty; bool (*nwk_draw_between)(bool begin); float nwk_wide = 1; char nwk_failure[400];
+int64_t nwk_ticks; uint32_t nwk_frames; int nwk_shown; uint32_t nwk_model, nwk_list_words; int nwk_quick = 3; static uint32_t list_words; bool nwk_original, nwk_slow, nwk_sixty; bool (*nwk_draw_between)(bool begin); float nwk_wide = 1; char nwk_failure[400];
 static uint8_t rom_prog[0x200000], rom_data[0x800000], rom_snd[0x80000], rom_clock[0x2000], rom_key[0x224]; static uint32_t rom_tex[0x200000];
 static uint8_t nvram[0x2000], motor;
 static bool logging;
@@ -125,7 +125,7 @@ static void comm_w(uint32_t v, uint32_t mask)                             /* the
         c->bank = v >> 24 & 1; if (v >> 31) c->state |= 0x10; c->pci = v >> 29 & 1;
         sharc_reset(s, v >> 28 & 1);
         if (v >> 25 & 1) sharc_irq(s, 0, true);
-        if (v >> 26 & 1) { sharc_irq(s, 1, true); if (!cg_id) between_begin(); }
+        if (v >> 26 & 1) { sharc_irq(s, 1, true); if (!cg_id) { nwk_list_words = list_words; list_words = 0; between_begin(); } }
     }
     if (mask & 0x00ff0000) c->out3d = v >> 22 & 1;
     if (mask & 0xff) c->from_ppc[0] = v & 0xff;
@@ -142,7 +142,7 @@ static void adc_w(uint8_t v)
             if (!(m & 15)) {
                 static const uint8_t ch[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 4, 6, 1, 3, 5, 7 };
                 const uint16_t a[8] = { nwk_in.wheel, nwk_in.gas, nwk_in.brake, nwk_in.handbrake, nwk_in.clutch, 0, 0, 0 };
-                const int x = a[ch[m >> 4]] * 2047 / 4095, bits = adc.sign ? 13 : 12;
+                const int x = a[ch[m >> 4]], bits = adc.sign ? 13 : 12;        /* 0..4095: the thirteenth bit is the sign */
                 adc.out = 0; for (int i = 0; i < bits; i++) if (x >> (bits - 1 - i) & 1) adc.out |= 1u << i;
             } else if (m == 0x8d) adc.sign = true;
         }
@@ -151,7 +151,8 @@ static void adc_w(uint8_t v)
     adc.cs = cs;
     if (conv) adc.eoc = true;
     adc.di = v >> 1 & 1;
-    if (clk && !adc.clk) { adc.in = adc.in << 1 | adc.di; adc.out >>= 1; adc.n++; }
+    if (clk && !adc.clk) { adc.in = adc.in << 1 | adc.di; adc.n++; }
+    if (!clk && adc.clk) adc.out >>= 1;        /* the next bit comes when the clock falls: Thrill Drive reads before it rises, the Racing Jams after */
     adc.clk = clk;
 }
 
@@ -233,7 +234,7 @@ static void io_w(Cpu *c, uint32_t pa, uint64_t d, int size)
     if (pa >> 24 == 0x78) {
         const int sh = 8 * (4 - size - (int)(pa & 3)); const uint32_t m = size == 4 ? 0xffffffffu : (size == 2 ? 0xffffu : 0xffu) << sh, v = (uint32_t)d << sh;
         if (cg_id > 1) return;
-        if (!(pa & 0xff0000)) { if ((pa >> 2 & 0x3fff) > list_words) list_words = pa >> 2 & 0x3fff; Cg *const g = &cg[cg_id]; uint32_t *const w = &g->shared[g->bank][pa >> 2 & 0x3fff]; *w = (*w & ~m) | (v & m); return; }
+        if (!(pa & 0xff0000)) { if (!cg_id && (pa >> 2 & 0x3fff) > list_words) list_words = pa >> 2 & 0x3fff; Cg *const g = &cg[cg_id]; uint32_t *const w = &g->shared[g->bank][pa >> 2 & 0x3fff]; *w = (*w & ~m) | (v & m); return; }
         if ((pa & 0xfffffc) == 0x0c0000) { comm_w(v, m); return; }
     }
     if (pa >> 24 == 0x40 && size == 1 && (pa & 15) < 10) { p403_spu_w(c, (int)(pa & 15), (uint8_t)d); return; }
@@ -318,7 +319,7 @@ static void run(int64_t until)
         voodoo_line = (int)((nwk_ticks - line_from) * LINES / FRAME) % LINES;
         p403_tick(&cpu_sub);
         const int64_t p = t / 25 - cpu_sub.t0; if (p > 0) ppc_run(&cpu_sub, (int32_t)p);
-        for (int i = 0; i < 2; i++) { const int64_t n = t * 9 / 200 - sharc_at[i]; if (n > 0) { sharc_run(&sharc[i], (int32_t)(nwk_slow || !view_at[i] ? n : 3 * n)); sharc_at[i] = t * 9 / 200; } }
+        for (int i = 0; i < 2; i++) { const int64_t n = t * 9 / 200 - sharc_at[i]; if (n > 0) { sharc_run(&sharc[i], (int32_t)(nwk_slow || !view_at[i] ? n : nwk_quick * n)); sharc_at[i] = t * 9 / 200; } }
         snd_run(t);
         nwk_ticks = t;
     }
@@ -338,5 +339,4 @@ void nwk_frame(void)
     p403_irq(&cpu_sub, 0x10, false); p403_irq(&cpu_sub, 0x08, false);
     run(from + len);
     line_from = from + len; nwk_frames++;
-    if (nwk_frames % 16 == 0) { nwk_list_words = list_words; list_words = 0; }
 }

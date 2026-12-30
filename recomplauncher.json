@@ -611,7 +611,7 @@
     {
       "id": "td_sides",
       "label": "Wide Sides",
-      "help": "On shows the scenery to the horizon and up to the edges of a wide picture. Off is as in the arcade.",
+      "help": "On shows the scenery up to the edges of a wide picture. Off is as in the arcade.",
       "in": "thrilld",
       "group": "Thrill Drive",
       "choices": [
@@ -619,6 +619,19 @@
         { "label": "Off (arcade)", "set": { "wide_sides": "0" } }
       ],
       "defaults": { "wide_sides": "1" }
+    },
+    {
+      "id": "td_distance",
+      "label": "Draw Distance",
+      "help": "How far down the road buildings and hills are there. The arcade shows a block or two.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Arcade", "set": { "draw_distance": "0" } },
+        { "label": "Far", "set": { "draw_distance": "1" } },
+        { "label": "Farthest (for a fast PC)", "set": { "draw_distance": "2" } }
+      ],
+      "defaults": { "draw_distance": "1" }
     },
     {
       "id": "td_speed",

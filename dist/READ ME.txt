@@ -77,6 +77,9 @@ SCENERY (Esc, Machine; both can be changed during a race)
                            what is much higher or lower than the car, and without that pieces of road would hang in the sky.
   Course in the distance   "arcade" from the start: far parts of the course are coarse and blurred until the car is near. "detailed from far off":
                            the finely made ones are there at once; it shows most on the beginner course. (Not in Thrill Drive, whose courses have no coarse parts.)
+  Draw distance            Thrill Drive only. "far" from the start: buildings, trees and hills no longer appear all at once down the road. "farthest" leaves
+                           out only what would be tiny; it asks more of the processor: go back to "far" if the game does not stay at 60. "arcade": a block or two.
+                           Its "Wide sides" is for the edges of a wide picture only.
 
 
 FIGHTING WU-SHU 2ND!

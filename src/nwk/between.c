@@ -7,7 +7,7 @@
 #include <math.h>
 #include <string.h>
 
-enum { NONE, PUSH, POP, MOVE, TURN3, TURN1, PLACE, MODEL, MOST = 2600, BAND = 200 /* how far apart in the two lists partners may be */, FAR_OFF = 2500 /* fast cars do some 400 */ };
+enum { NONE, PUSH, POP, MOVE, TURN3, TURN1, PLACE, MODEL, MOST = 6000, BAND = 200 /* how far apart in the two lists partners may be */, FAR_OFF = 2500 /* fast cars do some 400 */ };
 typedef struct { uint8_t kind; uint16_t at; uint16_t w[16]; } Ev;
 typedef struct { Ev e[MOST]; int n; } Seq;
 static Seq seq[2]; static int now;             /* the list of now, the one before */
