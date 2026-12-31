@@ -59,7 +59,7 @@ void eng_disp_render_size(int *w, int *h);
 SDL_Rect eng_disp_picture_rect(int bw, int bh);
 void eng_fs_drawable(SDL_Window *w, int *ww, int *wh);   /* what is seen of the window, in pixels (eng_fullscreen.h) */
 bool eng_disp_sharp(void);                 /* the filter rt_end_rect wants: nearest (sharp / integer) or linear */
-void eng_disp_toggle_fullscreen(void);     /* F11: windowed <-> fullscreen (desktop) */
+void eng_disp_toggle_fullscreen(void);     /* F11: windowed <-> the full screen used last */
 
 void eng_disp_set_hud_edges(int on);
 void eng_disp_cycle_gun_border(void);      /* F8 in a light-gun game: off, 1..6 %, saved as gun_border */

@@ -181,6 +181,8 @@ static int ecm_key(const SDL_Event *e)
 {
     int k = -1;
     eb_pad_event(e);
+    /* pressed, or repeated, while the program stood still for a new screen mode: that was not for what is shown now */
+    const bool stale = SDL_TICKS_PASSED(SDL_GetTicks(), e->common.timestamp + 250);
     if (e->type == SDL_KEYDOWN) {
         ecm_padmode = 0;
         const bool rep = e->key.repeat;
@@ -197,6 +199,7 @@ static int ecm_key(const SDL_Event *e)
         case SDL_SCANCODE_PAGEDOWN: if (!rep) k = ECM_TABNEXT; break;
         default: break;
         }
+        if (stale && k >= ECM_UP && k <= ECM_RIGHT) k = -1;
     } else if (e->type == SDL_CONTROLLERBUTTONDOWN) {
         ecm_padmode = 1;
         switch (e->cbutton.button) {
@@ -211,7 +214,7 @@ static int ecm_key(const SDL_Event *e)
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: k = ECM_TABNEXT; break;
         default: break;
         }
-        if (k >= ECM_UP && k <= ECM_RIGHT) { ecm_rep = k; ecm_rep_t = SDL_GetTicks() + 380; }
+        if (k >= ECM_UP && k <= ECM_RIGHT) { if (stale) k = -1; ecm_rep = k; ecm_rep_t = SDL_GetTicks() + 380; }
     } else if (e->type == SDL_CONTROLLERBUTTONUP) {
         const int b = e->cbutton.button;
         if (b == SDL_CONTROLLER_BUTTON_DPAD_UP || b == SDL_CONTROLLER_BUTTON_DPAD_DOWN || b == SDL_CONTROLLER_BUTTON_DPAD_LEFT || b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) ecm_rep = -1;
@@ -492,6 +495,9 @@ static void ecm_draw(struct nk_context *ctx, SDL_Window *win, const ecm_ops *o, 
     ecm_ctx = ctx; ecm_cur = o;
     ecm_rescale(ctx, win, true, false);
     int ww, wh; SDL_GetWindowSize(win, &ww, &wh);
+    /* A new screen mode stops the program for up to a second or two. Let go of meanwhile, the direction is still held here until the next round of events: without
+     * this one press went from desktop to exclusive full screen and on to the window */
+    { static Uint32 seen; const Uint32 now = SDL_GetTicks(); if (ecm_rep >= 0 && now - seen > 150) ecm_rep_t = now + 380; seen = now; }
     if (ecm_rep >= 0 && SDL_TICKS_PASSED(SDL_GetTicks(), ecm_rep_t) && !(o->busy && o->busy())) {   /* a held direction: one more step */
         ecm_nav(o, ecm_rep); ecm_rep_t = SDL_GetTicks() + (ecm_rep == ECM_LEFT || ecm_rep == ECM_RIGHT ? 70 : 95);
     }

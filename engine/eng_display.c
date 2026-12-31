@@ -163,6 +163,7 @@ static void save_winmode(void)
 {
     eng_cfg_set_int("window_mode", g_eng_disp.winmode);
     eng_cfg_set_int("fullscreen", g_eng_disp.winmode ? 1 : 0);
+    if (g_eng_disp.winmode) eng_cfg_set_int("full_screen_kind", g_eng_disp.winmode);      /* what F11 goes to from the window */
 }
 /* THE RESOLUTION, THE WINDOW MODE AND THE SHAPE in one step (eng_screenmode.h; asked by the menu, eng_screenask.h) */
 #include "eng_screenmode.h"
@@ -276,7 +277,12 @@ void eng_disp_set_winmode(int m)
     if (g_eng_disp_fixed_window) return;
     eng_scr_apply(g_eng_disp.res_w, g_eng_disp.res_h, m < 0 ? 0 : m > 2 ? 2 : m);      /* (saved there: a new exclusive mode once it is kept) */
 }
-void eng_disp_toggle_fullscreen(void) { eng_disp_set_winmode(g_eng_disp.winmode ? 0 : 1); }
+void eng_disp_toggle_fullscreen(void)                    /* the window, and back to the full screen used last */
+{
+    const int m = g_eng_disp.winmode;
+    if (m && !g_eng_disp_fixed_window) eng_cfg_set_int("full_screen_kind", m);          /* (a start in full screen has noted nothing yet) */
+    eng_disp_set_winmode(m ? 0 : eng_cfg_int("full_screen_kind", 1) == 2 ? 2 : 1);
+}
 void eng_disp_set_scale(int k)
 {
     if (g_eng_disp_fixed_window) return;

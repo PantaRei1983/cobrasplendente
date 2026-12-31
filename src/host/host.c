@@ -54,7 +54,7 @@ static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv(
 
 /* ---- the menu's Machine page -------------------------------------------------------------------------------------------------------------- */
 enum { LIGHT = 120 };                          /* as other versions of the game are shown on a PC (measured: 119 %) */
-static bool low_lag; static int lag_late, lag_frames;
+static bool low_lag, lag_rests; static int lag_late, lag_frames;
 enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD, M_CABINET, M_REGION, M_REACH, M_REC };
 #ifdef NWK
 extern int64_t nwk_clock; extern uint8_t nwk_ram[0x400000]; extern int nwk_cabinet, nwk_region, nwk_reach; extern bool nwk_sixty;                  /* src/nwk/nwk.h */
@@ -80,7 +80,7 @@ static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
         if (game == &games[THRILLD]) snprintf(v, vn, "%s", board_original ? "original, 55.2 Hz (27.6 fps)" : nwk_sixty ? "60 Hz, 60 fps" : "60 Hz, 30 fps as the arcade");
 #endif
     }
-    else if (r == M_LAG) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", low_lag ? "ON" : "OFF"); }
+    else if (r == M_LAG) { snprintf(l, ln, "Low input lag"); snprintf(v, vn, "%s", !low_lag ? "OFF" : lag_rests ? "ON (rests: too slow here)" : "ON"); }
     else if (r == M_LIGHT) { snprintf(l, ln, "3D brightness"); snprintf(v, vn, "%d%%%s", rgl_light, rgl_light == 100 ? " (the board's colours)" : ""); }
     else if (r == M_HUD) { snprintf(l, ln, "Widescreen: time, map, dials"); snprintf(v, vn, "%s", g_eng_disp.hud_edges ? "at the edges" : "in the middle"); }
     else { snprintf(l, ln, "Quick start"); snprintf(v, vn, "%s", fast_start ? "ON (the start-up tests at full speed)" : "OFF (as the arcade: over a minute)"); }
@@ -355,9 +355,18 @@ static void frame(void)                        /* one 60th of a second of the ma
     if (!booting) eng_audio_push(&s[0][0], n);
 }
 
-/* what the display got, every 30 seconds in the log: the time between two frames, how long the machine took to compute one, how many brought no new picture */
+/* what the display got, every 30 seconds and at a new window mode, in the log: the time between two frames, how long the machine took to compute one, how many
+ * brought no new picture */
 static uint64_t pace_last; static double pace_sum, pace_worst, pace_work, pace_work_max; static unsigned pace_n, pace_late, pace_long, pace_old;
+static double lag_sum; static int lag_mode = -1;                  /* the waits for the card; the window mode they are of */
 static void pace_reset(void) { pace_last = 0; }
+static void pace_say(void)
+{
+    static const char *const mode[3] = { "window", "desktop full screen", "exclusive full screen" };
+    if (pace_n >= 120) fprintf(stderr, "[PACE] %s, %u frames, %.2f ms each, %u late, %u a little long (worst %.1f ms); computing %.1f ms, at most %.1f, then waiting for the card %.1f; %u without a new picture%s\n", mode[lag_mode < 0 ? 0 : lag_mode], pace_n, pace_sum / pace_n, pace_late, pace_long, pace_worst,
+                              pace_work / pace_n, pace_work_max, lag_sum / pace_n, pace_old, !low_lag ? "" : lag_rests ? "; low input lag rests" : "; low input lag");
+    pace_sum = pace_worst = pace_work = pace_work_max = lag_sum = 0; pace_n = pace_late = pace_long = pace_old = 0;
+}
 static void pace(double work, bool fresh)
 {
     const uint64_t now = SDL_GetPerformanceCounter();
@@ -369,24 +378,33 @@ static void pace(double work, bool fresh)
         pace_old += !fresh;
     }
     pace_last = now;
-    if (pace_n < 1800) return;
-    fprintf(stderr, "[PACE] %u frames, %.2f ms each, %u late, %u a little long (worst %.1f ms); computing %.1f ms, at most %.1f; %u without a new picture\n", pace_n, pace_sum / pace_n, pace_late, pace_long, pace_worst, pace_work / pace_n, pace_work_max, pace_old);
-    pace_sum = pace_worst = pace_work = pace_work_max = 0; pace_n = pace_late = pace_long = pace_old = 0;
+    if (pace_n >= 1800) pace_say();
 }
 
 /* With vsync a driver takes frames in advance and stops the program some frames later, somewhere in its next OpenGL call: what the player does then
- * shows that much later. Waiting here until the card is done leaves nothing queued: the next frame starts at the display's blank, with fresh controls */
+ * shows that much later. Waiting here until the card is done leaves nothing queued: the next frame starts at the display's blank, with fresh controls.
+ * But then computing and drawing have to fit into one frame, one after the other; and in a window, desktop full screen too, into less than that, because Windows
+ * puts the desktop together some milliseconds before the blank. A frame that is not ready then comes one later, every time: 30 pictures a second (the Racing Jams
+ * at 3840x2160). So a few late ones there, and the driver may queue again, until the window mode or the picture's size is another */
 static void low_lag_wait(void)
 {
-    static uint64_t last;
-    if (!low_lag || !vs.vsync) { last = 0; return; }
+    static uint64_t last; static int w_, h_, aa_; static unsigned from;
+    const int m = g_eng_disp.winmode;
+    if (m != lag_mode || pic_w != w_ || pic_h != h_ || g_eng_disp.aa != aa_) {
+        if (m != lag_mode) { pace_say(); pace_reset(); }
+        lag_mode = m; w_ = pic_w; h_ = pic_h; aa_ = g_eng_disp.aa; lag_rests = false; lag_late = lag_frames = 0; last = 0; from = board_frames + 30;
+    }
+    if (!low_lag || !vs.vsync || lag_rests) { last = 0; return; }
+    const uint64_t t = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
     glFinish();
     const uint64_t now = SDL_GetPerformanceCounter();
-    if (last && (double)(now - last) / (double)SDL_GetPerformanceFrequency() > 0.025) lag_late++;
+    lag_sum += (double)(now - t) * 1000 / (double)f;
+    if (board_frames < from) { last = 0; return; }                              /* (a new mode's first pictures) */
+    if (last && (double)(now - last) / (double)f > 0.025) lag_late++;
     last = now;
-    if (++lag_frames < 600) return;
-    if (lag_late > 60) { low_lag = false; fprintf(stderr, "[HOST] low input lag off: %d of 600 frames were late\n", lag_late); }
-    lag_late = lag_frames = 0;
+    const int most = m == 2 ? 60 : 4;
+    if (lag_late > most) { lag_rests = true; fprintf(stderr, "[HOST] low input lag rests in this window mode: %d of %d frames were late\n", lag_late, lag_frames + 1); }
+    if (++lag_frames >= (m == 2 ? 600 : 120)) lag_late = lag_frames = 0;
 }
 
 #ifdef NWK
@@ -620,6 +638,7 @@ int main(int argc, char **argv)
         if (board_frames % 1800 == 0) save_nv();
     }
 end:
+    pace_say();
     if (saved_nv() || !booting) save_nv();
     rec_close();
     input_close(); eng_audio_close(); eng_ui_shutdown();
