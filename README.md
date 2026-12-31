@@ -412,6 +412,15 @@ All of `src/nwk/` runs on one thread, in turns of 100 us: the 403 (`src/ppc.c`, 
 - The SHARC has 36 MHz, and a picture of Thrill Drive can take it more than two frames: the arcade slows down there. At 60 Hz it is given three times the time, and
   as much as it needs with the longer view.
 
+<p align="center">  
+  <img width="100%" alt="Thrill Drive Title" src="logo/thrilldrive_1.png" />
+  <img width="100%" alt="Thrill Drive In-game" src="logo/thrilldrive_2.png" />
+  <img width="100%" alt="Racing Jam 1998 Title" src="logo/racingjam98_1.png" />
+  <img width="100%" alt="Racing Jam 1998 In-game" src="logo/racingjam98_2.png" />
+  <img width="100%" alt="Racing Jam: Chapter II Title" src="logo/racingjamch2_1.png" />
+  <img width="100%" alt="Racing Jam: Chapter II In-game" src="logo/racingjamch2_2.png" />
+</p>
+
 ## Filters and Antialiasing (`src/host/`)
 
 - The board filters its textures bilinearly and has smaller copies of none (its OpenGL knows mipmaps; the games never ask for them). That is the default, done
