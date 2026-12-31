@@ -88,7 +88,8 @@ A=$OUT/CobraSplendente.AppDir; I=$OUT/CobraSplendente-x86_64.AppImage
 rm -rf $A; cp -r $R $A
 cp dist/AppRun dist/cobrasplendente.desktop $A/; cp dist/icon.png $A/cobrasplendente.png; ln -s cobrasplendente.png $A/.DirIcon; cp dist/AppImage-runtime.txt $A/licenses/
 chmod 755 $A/AppRun; chmod 644 $A/*.desktop $A/*.png $A/licenses/*
-rm -f $OUT/squash; mksquashfs $A $OUT/squash -root-owned -noappend -comp zstd -Xcompression-level 22 -quiet -no-progress
+rm -f $OUT/squash; # (blocks of 1 MB: with the usual 128 KB, and with gzip, Microsoft Defender took v0.50b for a trojan, "Wacatac.B!ml", a guess of its machine learning)
+mksquashfs $A $OUT/squash -root-owned -noappend -comp zstd -Xcompression-level 15 -b 1M -quiet -no-progress
 cat $RUN $OUT/squash > $I; chmod 755 $I; rm -f $OUT/squash
 ls -la $R $OUT/cobrasplendente-linux.tar.gz $I
 

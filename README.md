@@ -203,9 +203,9 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 
 From the [Releases](https://github.com/PantaRei1983/cobrasplendente/releases) page take one of the two:
 
-- **`CobraSplendente-x86_64.AppImage`**: one file, nothing to unpack. Put it in a folder of your own, make it executable (its Properties, or `chmod +x`) and start it. It
+- **`CobraSplendente-v...-x86_64.AppImage`**: one file, nothing to unpack. Put it in a folder of your own, make it executable (its Properties, or `chmod +x`) and start it. It
   makes a folder `CobraSplendente` beside itself, where your files, the games and the settings are.
-- **`cobrasplendente-linux.tar.gz`**: the same as a folder. Unpack it in your home folder.
+- **`CobraSplendente-linux-v....tar.gz`**: the same as a folder. Unpack it in your home folder.
 
 Then:
 
