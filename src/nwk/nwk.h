@@ -41,6 +41,7 @@ void nwk_nvram(const char *file, bool save);
 /* Racing Jam's settings memory begins with the cabinet's name, and the one program serves them all: 0 GQ, a wheel, two pedals and a lever that springs back; 1 GM,
  * with a hand brake; 2 GN, with a clutch and a gate of six gears too. Region: 0 USA, 1 Europe, 2 Japan, 3 Asia. For the next start of the machine */
 void nwk_identity(int cabinet, int region);
+enum { NWK_FUNCTIONS = 1000 };                /* the smallest of the three programs has 1088 */
 uint8_t nwk_motor(void);
 struct Voodoo *nwk_voodoo(int board);
 

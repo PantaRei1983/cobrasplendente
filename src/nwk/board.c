@@ -286,13 +286,17 @@ bool nwk_init(const char *zip)
 {
     logging = getenv("NWK_LOG") != NULL; if (getenv("NWK_TIME")) nwk_clock = atoll(getenv("NWK_TIME"));
     sound_reset();
+    /* the launcher starts one game after another, to translate them: nothing of the one before may be left. (It once found the SHARC's program there already, took the
+     * new game for started and translated what little it had unpacked by then) */
+    memset(sharc, 0, sizeof sharc); memset(rom_prog, 0, sizeof rom_prog); memset(rom_data, 0, sizeof rom_data); memset(rom_snd, 0, sizeof rom_snd); memset(rom_tex, 0, sizeof rom_tex); memset(rom_key, 0, sizeof rom_key);
     char why[300]; const Game *const g = nwk_load(zip, place, why, sizeof why);
     if (!g) { failed("%s: %s", zip, why); return false; }
     nwk = &nwk_games[g - games - RACINGJ];
     memcpy(nvram, rom_clock, sizeof nvram);
     ppc_init(&cpu_sub, "sub", CPU_403, 32000000, 1);
 #ifdef RECOMPILED
-    { extern const RecFunc rec_sub[]; extern const int rec_sub_n; ppc_add_code(&cpu_sub, rec_sub, rec_sub_n); }
+    { extern const RecFunc rec_sub[]; extern const int rec_sub_n; ppc_add_code(&cpu_sub, rec_sub, rec_sub_n);
+      fprintf(stderr, "[HOST] translated program: %d functions%s\n", rec_sub_n, rec_sub_n < NWK_FUNCTIONS ? ": NOT WHOLE, the game will be slow. Build it again" : ""); }
 #endif
     cpu_sub.io_r = io_r; cpu_sub.io_w = io_w;
     ppc_map(&cpu_sub, 0, sizeof nwk_ram, nwk_ram, true);
@@ -300,7 +304,7 @@ bool nwk_init(const char *zip)
     ppc_map(&cpu_sub, 0x7f000000u, sizeof rom_prog, rom_prog, false);
     ppc_map(&cpu_sub, 0x7fe00000u, sizeof rom_prog, rom_prog, false);
     snd_init(rom_snd); lan_init(nwk->lan_b ? rom_key : NULL, nwk->lan_b);
-    for (int i = 0; i < 2; i++) { sharc[i].board = i; sharc[i].ext_r = dsp_r; sharc[i].ext_w = dsp_w; cg[i].v = voodoo_new(i); }
+    for (int i = 0; i < 2; i++) { sharc[i].board = i; sharc[i].ext_r = dsp_r; sharc[i].ext_w = dsp_w; if (!cg[i].v) cg[i].v = voodoo_new(i); }
 #ifdef RECOMPILED
     { extern const SharcFunc rec_sharc[]; extern const int rec_sharc_n; for (int i = 0; i < 2; i++) sharc_add_code(&sharc[i], rec_sharc, rec_sharc_n); }
 #endif

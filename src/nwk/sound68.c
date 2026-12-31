@@ -48,7 +48,7 @@ void m68k_strange(M68k *c, uint32_t pc, uint32_t op) { (void)c; fprintf(stderr, 
 uint8_t snd_host_r(int r) { return r < 2 ? to_host[r] : 0; }
 void snd_host_w(int r, uint8_t v) { if (r < 4) to_snd[r] = v; else if (r == 7 && int_on) int_now = true; }
 
-void snd_init(const uint8_t *r) { rom = r; m68k_keep(kept, 0x80000); }
+void snd_init(const uint8_t *r) { rom = r; memset(kept, 0, sizeof kept); m68k_keep(kept, 0x80000); }
 void snd_reset(void)
 {
     memset(ram, 0, sizeof ram); memset(&cpu, 0, sizeof cpu); memset(to_snd, 0, sizeof to_snd); memset(to_host, 0, sizeof to_host);

@@ -33,6 +33,7 @@ int recompile_nwk(const Game *g, const char *zip, const char *dir, void (*say)(c
     c.entry[c.nentries++] = base + 0x1010; c.entry[c.nentries++] = base + 0x1020; c.entry[c.nentries++] = 0x80000000u | (cpu_sub.pc & ~3u);
     int f = recompile(&c, dir, nwk_rec_files[0], &n);
     if (f < 0) { say("The C files cannot be written."); return -1; }
+    if (f < NWK_FUNCTIONS) { snprintf(t, sizeof t, "Only %d functions were found: the game had not unpacked its program yet.", f); say(t); return -1; }
     snprintf(t, sizeof t, "403: %d functions, %d instructions", f, n); say(t); all += n;
     f = recompile_sharc(&sharc[0], dir, nwk_rec_files[1], &n);
     if (f < 0) { say("The C files cannot be written."); return -1; }
