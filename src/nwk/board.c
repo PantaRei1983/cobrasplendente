@@ -50,7 +50,8 @@ static uint32_t view_r(const Cg *c, uint32_t a, uint32_t n)
 }
 
 /* A picture between two of the game's (between.h). When the 403 hands over a list, the video board's state is kept, and from then on what its memories held before
- * each write. In the next frame, with the list worked through, all goes back to where it was and the SHARC works through it again, with everything half way */
+ * each write. In the next frame, with the list worked through, all goes back to where it was and the SHARC works through it again, with everything half way. After
+ * that everything is again as the game's own picture left it */
 static struct { Sharc s; Voodoo v; uint32_t sel, fifo[0x200], ram[0x2000], bridge[0x40], rd, wr, from_dsp[2]; } was, after;
 static struct { uint32_t *at, old; int8_t unit; } *undo; static int nundo, room; static bool kept, again; static uint32_t kept_at;
 static void keep(Voodoo *v, int unit, uint32_t *at)
@@ -59,6 +60,7 @@ static void keep(Voodoo *v, int unit, uint32_t *at)
     if (nundo == room) { room = room ? 2 * room : 4096; void *const p = realloc(undo, (size_t)room * sizeof *undo); if (!p) { kept = false; voodoo_undo = NULL; room = nundo; return; } undo = p; }
     undo[nundo].at = at; undo[nundo].old = *at; undo[nundo++].unit = (int8_t)unit;
 }
+static void keep_not(Voodoo *v, int unit, uint32_t *at) { (void)v; (void)unit; (void)at; }             /* textures are the same in both */
 #define ALL_OF(X) X(sel) X(fifo) X(ram) X(bridge) X(rd) X(wr) X(from_dsp)
 #define TO(f) memcpy(&k->f, &c->f, sizeof c->f);
 #define FRO(f) memcpy(&c->f, &k->f, sizeof c->f);
@@ -82,11 +84,14 @@ static void between_draw(void)                 /* at the start of a frame */
     kept = false; voodoo_undo = NULL;
     between_work_out();
     state(&after, false);
-    for (int i = nundo - 1; i >= 0; i--) { *undo[i].at = undo[i].old; if (undo[i].unit >= 0 && voodoo_sink) voodoo_sink->texels(cg[0].v, undo[i].unit, (uint32_t)((uint8_t *)undo[i].at - cg[0].v->tmu[undo[i].unit].ram)); }
+    const int own = nundo;                     /* (each old value changes places with the one after it) */
+    for (int i = nundo - 1; i >= 0; i--) { const uint32_t v = *undo[i].at; *undo[i].at = undo[i].old; undo[i].old = v; if (undo[i].unit >= 0 && voodoo_sink) voodoo_sink->texels(cg[0].v, undo[i].unit, (uint32_t)((uint8_t *)undo[i].at - cg[0].v->tmu[undo[i].unit].ram)); }
     if (nundo) after.v.texels++;
-    state(&was, true); again = true; nwk_draw_between(true); far_begin(false);
+    state(&was, true); again = true; nwk_draw_between(true); far_begin(false); voodoo_undo = keep_not;
     for (int i = 0; i < 1000 && (!i || !at_rest(&sharc[0])); i++) sharc_run(&sharc[0], 20000);
-    nwk_draw_between(false); again = false; state(&after, true);
+    nwk_draw_between(false); again = false; state(&after, true); voodoo_undo = NULL;
+    for (int i = nundo - 1; i >= own; i--) *undo[i].at = undo[i].old;                  /* the SHARC's results too are the game's own again: the 403 reads some */
+    for (int i = 0; i < own; i++) if (undo[i].unit < 0) *undo[i].at = undo[i].old;
 }
 
 /* Thrill Drive's far scenery (scenery.c, render.c). The program keeps what belongs to a view from 28220 on: 18 how near, 19 how far one sees, 32000 units */

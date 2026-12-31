@@ -397,8 +397,10 @@ All of `src/nwk/` runs on one thread, in turns of 100 us: the 403 (`src/ppc.c`, 
   a certain way from there for all of it: Racing Jam 1536 to each side and 1216 for a pedal, Thrill Drive 1700 and 1100. `cobra.c` reads those from their memory, so that
   the player's full lock and floored pedal are the game's, and lets everything rest until they are learnt.
 - 60 pictures a second (`between.c`): Thrill Drive's 403 hands the SHARC a list every second frame. The video board's state is kept then, with what its memories held before
-  each write. When the picture is done all goes back, and the list is worked through again with each movement and turn half way to where it was in the list before. The two
-  lists are laid side by side for the best match, as their commands come and go; what has no partner, or is a new view, stays as it is. 98 to 99 % find theirs.
+  each write. When the picture is done all goes back, and the list is worked through again with each movement and turn half way to where it was in the list before; after
+  that the memories are as the game's own picture left them (the 403 reads some of the SHARC's results), and the game runs word for word as without it. A list is one or two
+  views, each begun by its camera, and closed pieces after it: each moving one looks for itself in the list before where it should have been from its speed. Where the
+  camera jumps nothing is between. A car's smoke goes with the car as a cloud: its puffs come and go. This costs some 0.04 ms a picture.
 - The SHARC has 36 MHz, and a picture of Thrill Drive can take it more than two frames: the arcade slows down there. At 60 Hz it is given three times the time, and
   as much as it needs with the longer view.
 
