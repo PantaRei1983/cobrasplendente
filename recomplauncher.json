@@ -6,8 +6,8 @@
   "start": {
     "program": [
       "CobraSplendente.exe",
-      "CobraSplendente.sh",
-      "CobraSplendente.AppImage"
+      "CobraSplendente-x86_64.AppImage",
+      "CobraSplendente.sh"
     ],
     "args": [
       "--files={input:game}"
@@ -27,8 +27,8 @@
   "prepare": {
     "program": [
       "CobraSplendente.exe",
-      "CobraSplendente.sh",
-      "CobraSplendente.AppImage"
+      "CobraSplendente-x86_64.AppImage",
+      "CobraSplendente.sh"
     ],
     "args": [
       "--prepare",
@@ -157,14 +157,56 @@
     {
       "id": "rj_screen",
       "label": "Screen",
-      "help": "How the game opens. F11 changes it while you play.",
+      "help": "How the game opens. F11 changes it while you play. Exclusive switches the monitor to the resolution below: the first time the game asks to press Y if you see the picture.",
       "in": "racingjam",
       "group": "Racing Jam DX",
       "choices": [
         { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
-        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+        { "label": "Full screen (desktop)", "set": { "window_mode": "1", "fullscreen": "1" } },
+        { "label": "Full screen (exclusive)", "set": { "window_mode": "2", "fullscreen": "1" } }
       ],
       "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "rj_resolution",
+      "label": "Resolution",
+      "help": "What the game draws at. Automatic is the size of the window or the screen. In exclusive full screen the monitor takes it too.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Automatic", "set": { "resolution": "native" } },
+        { "label": "1280 x 720", "set": { "resolution": "1280x720" } },
+        { "label": "1280 x 800 (Steam Deck)", "set": { "resolution": "1280x800" } },
+        { "label": "1366 x 768", "set": { "resolution": "1366x768" } },
+        { "label": "1600 x 900", "set": { "resolution": "1600x900" } },
+        { "label": "1920 x 1080 (Full HD)", "set": { "resolution": "1920x1080" } },
+        { "label": "1920 x 1200", "set": { "resolution": "1920x1200" } },
+        { "label": "2560 x 1440", "set": { "resolution": "2560x1440" } },
+        { "label": "2560 x 1600", "set": { "resolution": "2560x1600" } },
+        { "label": "3840 x 2160 (4K)", "set": { "resolution": "3840x2160" } },
+        { "label": "2560 x 1080 (21:9)", "set": { "resolution": "2560x1080" } },
+        { "label": "3440 x 1440 (21:9)", "set": { "resolution": "3440x1440" } },
+        { "label": "3840 x 1600 (21:9)", "set": { "resolution": "3840x1600" } },
+        { "label": "3840 x 1080 (32:9)", "set": { "resolution": "3840x1080" } },
+        { "label": "5120 x 1440 (32:9)", "set": { "resolution": "5120x1440" } },
+        { "label": "512 x 384 (arcade)", "set": { "resolution": "512x384" } }
+      ],
+      "defaults": { "resolution": "native" }
+    },
+    {
+      "id": "rj_window",
+      "label": "Window Size",
+      "help": "How large the window opens. One too large for the screen is made smaller.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Small (480 lines high)", "set": { "window_scale": "1" } },
+        { "label": "Medium (960 lines high)", "set": { "window_scale": "2" } },
+        { "label": "Large (1440 lines high)", "set": { "window_scale": "3" } },
+        { "label": "Very large (1920 lines high)", "set": { "window_scale": "4" } }
+      ],
+      "defaults": { "window_scale": "2" },
+      "when": { "window_mode": "0" }
     },
     {
       "id": "rj_wide",
@@ -177,6 +219,21 @@
         { "label": "Off (arcade)", "set": { "widescreen": "0" } }
       ],
       "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "rj_aspect",
+      "label": "Aspect Ratio",
+      "help": "The shape of the wide picture. Automatic takes the window's or the screen's.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Automatic", "set": { "wide_aspect": "window" } },
+        { "label": "16:9", "set": { "wide_aspect": "16:9" } },
+        { "label": "21:9", "set": { "wide_aspect": "21:9" } },
+        { "label": "32:9", "set": { "wide_aspect": "32:9" } }
+      ],
+      "defaults": { "wide_aspect": "window" },
+      "when": { "widescreen": "1" }
     },
     {
       "id": "rj_sides",
@@ -256,16 +313,82 @@
       "defaults": { "speakers": "0" }
     },
     {
+      "id": "rj_free",
+      "label": "Free Play",
+      "help": "On: Start puts the coins in by itself.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "free_play": "0" } },
+        { "label": "On", "set": { "free_play": "1" } }
+      ],
+      "defaults": { "free_play": "0" }
+    },
+    {
+      "id": "rj_quick",
+      "label": "Quick Start",
+      "help": "On: the machine's start-up tests run at full speed. Off: they take over a minute, as on the arcade.",
+      "in": "racingjam",
+      "group": "Racing Jam DX",
+      "choices": [
+        { "label": "On", "set": { "quick_start": "1" } },
+        { "label": "Off (arcade)", "set": { "quick_start": "0" } }
+      ],
+      "defaults": { "quick_start": "1" }
+    },
+    {
       "id": "ws_screen",
       "label": "Screen",
-      "help": "How the game opens. F11 changes it while you play.",
+      "help": "How the game opens. F11 changes it while you play. Exclusive switches the monitor to the resolution below: the first time the game asks to press Y if you see the picture.",
       "in": "wushu",
       "group": "Fighting Wu-Shu 2nd!",
       "choices": [
         { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
-        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+        { "label": "Full screen (desktop)", "set": { "window_mode": "1", "fullscreen": "1" } },
+        { "label": "Full screen (exclusive)", "set": { "window_mode": "2", "fullscreen": "1" } }
       ],
       "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "ws_resolution",
+      "label": "Resolution",
+      "help": "What the game draws at. Automatic is the size of the window or the screen. In exclusive full screen the monitor takes it too.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "Automatic", "set": { "resolution": "native" } },
+        { "label": "1280 x 720", "set": { "resolution": "1280x720" } },
+        { "label": "1280 x 800 (Steam Deck)", "set": { "resolution": "1280x800" } },
+        { "label": "1366 x 768", "set": { "resolution": "1366x768" } },
+        { "label": "1600 x 900", "set": { "resolution": "1600x900" } },
+        { "label": "1920 x 1080 (Full HD)", "set": { "resolution": "1920x1080" } },
+        { "label": "1920 x 1200", "set": { "resolution": "1920x1200" } },
+        { "label": "2560 x 1440", "set": { "resolution": "2560x1440" } },
+        { "label": "2560 x 1600", "set": { "resolution": "2560x1600" } },
+        { "label": "3840 x 2160 (4K)", "set": { "resolution": "3840x2160" } },
+        { "label": "2560 x 1080 (21:9)", "set": { "resolution": "2560x1080" } },
+        { "label": "3440 x 1440 (21:9)", "set": { "resolution": "3440x1440" } },
+        { "label": "3840 x 1600 (21:9)", "set": { "resolution": "3840x1600" } },
+        { "label": "3840 x 1080 (32:9)", "set": { "resolution": "3840x1080" } },
+        { "label": "5120 x 1440 (32:9)", "set": { "resolution": "5120x1440" } },
+        { "label": "512 x 384 (arcade)", "set": { "resolution": "512x384" } }
+      ],
+      "defaults": { "resolution": "native" }
+    },
+    {
+      "id": "ws_window",
+      "label": "Window Size",
+      "help": "How large the window opens. One too large for the screen is made smaller.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "Small (480 lines high)", "set": { "window_scale": "1" } },
+        { "label": "Medium (960 lines high)", "set": { "window_scale": "2" } },
+        { "label": "Large (1440 lines high)", "set": { "window_scale": "3" } },
+        { "label": "Very large (1920 lines high)", "set": { "window_scale": "4" } }
+      ],
+      "defaults": { "window_scale": "2" },
+      "when": { "window_mode": "0" }
     },
     {
       "id": "ws_wide",
@@ -278,6 +401,21 @@
         { "label": "Off (arcade)", "set": { "widescreen": "0" } }
       ],
       "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "ws_aspect",
+      "label": "Aspect Ratio",
+      "help": "The shape of the wide picture. Automatic takes the window's or the screen's.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "Automatic", "set": { "wide_aspect": "window" } },
+        { "label": "16:9", "set": { "wide_aspect": "16:9" } },
+        { "label": "21:9", "set": { "wide_aspect": "21:9" } },
+        { "label": "32:9", "set": { "wide_aspect": "32:9" } }
+      ],
+      "defaults": { "wide_aspect": "window" },
+      "when": { "widescreen": "1" }
     },
     {
       "id": "ws_sides",
@@ -333,16 +471,82 @@
       "defaults": { "speakers": "0" }
     },
     {
+      "id": "ws_free",
+      "label": "Free Play",
+      "help": "On: Start puts the coins in by itself.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "free_play": "0" } },
+        { "label": "On", "set": { "free_play": "1" } }
+      ],
+      "defaults": { "free_play": "0" }
+    },
+    {
+      "id": "ws_quick",
+      "label": "Quick Start",
+      "help": "On: the machine's start-up tests run at full speed. Off: they take over a minute, as on the arcade.",
+      "in": "wushu",
+      "group": "Fighting Wu-Shu 2nd!",
+      "choices": [
+        { "label": "On", "set": { "quick_start": "1" } },
+        { "label": "Off (arcade)", "set": { "quick_start": "0" } }
+      ],
+      "defaults": { "quick_start": "1" }
+    },
+    {
       "id": "rn_screen",
       "label": "Screen",
-      "help": "How the game opens. F11 changes it while you play.",
+      "help": "How the game opens. F11 changes it while you play. Exclusive switches the monitor to the resolution below: the first time the game asks to press Y if you see the picture.",
       "in": "racingj",
       "group": "Racing Jam",
       "choices": [
         { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
-        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+        { "label": "Full screen (desktop)", "set": { "window_mode": "1", "fullscreen": "1" } },
+        { "label": "Full screen (exclusive)", "set": { "window_mode": "2", "fullscreen": "1" } }
       ],
       "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "rn_resolution",
+      "label": "Resolution",
+      "help": "What the game draws at. Automatic is the size of the window or the screen. In exclusive full screen the monitor takes it too.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Automatic", "set": { "resolution": "native" } },
+        { "label": "1280 x 720", "set": { "resolution": "1280x720" } },
+        { "label": "1280 x 800 (Steam Deck)", "set": { "resolution": "1280x800" } },
+        { "label": "1366 x 768", "set": { "resolution": "1366x768" } },
+        { "label": "1600 x 900", "set": { "resolution": "1600x900" } },
+        { "label": "1920 x 1080 (Full HD)", "set": { "resolution": "1920x1080" } },
+        { "label": "1920 x 1200", "set": { "resolution": "1920x1200" } },
+        { "label": "2560 x 1440", "set": { "resolution": "2560x1440" } },
+        { "label": "2560 x 1600", "set": { "resolution": "2560x1600" } },
+        { "label": "3840 x 2160 (4K)", "set": { "resolution": "3840x2160" } },
+        { "label": "2560 x 1080 (21:9)", "set": { "resolution": "2560x1080" } },
+        { "label": "3440 x 1440 (21:9)", "set": { "resolution": "3440x1440" } },
+        { "label": "3840 x 1600 (21:9)", "set": { "resolution": "3840x1600" } },
+        { "label": "3840 x 1080 (32:9)", "set": { "resolution": "3840x1080" } },
+        { "label": "5120 x 1440 (32:9)", "set": { "resolution": "5120x1440" } },
+        { "label": "512 x 384 (arcade)", "set": { "resolution": "512x384" } }
+      ],
+      "defaults": { "resolution": "native" }
+    },
+    {
+      "id": "rn_window",
+      "label": "Window Size",
+      "help": "How large the window opens. One too large for the screen is made smaller.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Small (480 lines high)", "set": { "window_scale": "1" } },
+        { "label": "Medium (960 lines high)", "set": { "window_scale": "2" } },
+        { "label": "Large (1440 lines high)", "set": { "window_scale": "3" } },
+        { "label": "Very large (1920 lines high)", "set": { "window_scale": "4" } }
+      ],
+      "defaults": { "window_scale": "2" },
+      "when": { "window_mode": "0" }
     },
     {
       "id": "rn_wide",
@@ -355,6 +559,21 @@
         { "label": "Off (arcade)", "set": { "widescreen": "0" } }
       ],
       "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "rn_aspect",
+      "label": "Aspect Ratio",
+      "help": "The shape of the wide picture. Automatic takes the window's or the screen's.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Automatic", "set": { "wide_aspect": "window" } },
+        { "label": "16:9", "set": { "wide_aspect": "16:9" } },
+        { "label": "21:9", "set": { "wide_aspect": "21:9" } },
+        { "label": "32:9", "set": { "wide_aspect": "32:9" } }
+      ],
+      "defaults": { "wide_aspect": "window" },
+      "when": { "widescreen": "1" }
     },
     {
       "id": "rn_sides",
@@ -433,6 +652,30 @@
       "defaults": { "speakers": "0" }
     },
     {
+      "id": "rn_free",
+      "label": "Free Play",
+      "help": "On: Start puts the coins in by itself.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "free_play": "0" } },
+        { "label": "On", "set": { "free_play": "1" } }
+      ],
+      "defaults": { "free_play": "0" }
+    },
+    {
+      "id": "rn_quick",
+      "label": "Quick Start",
+      "help": "On: the machine's start-up tests run at full speed. Off: they take over a minute, as on the arcade.",
+      "in": "racingj",
+      "group": "Racing Jam",
+      "choices": [
+        { "label": "On", "set": { "quick_start": "1" } },
+        { "label": "Off (arcade)", "set": { "quick_start": "0" } }
+      ],
+      "defaults": { "quick_start": "1" }
+    },
+    {
       "id": "rn_cabinet",
       "label": "Cabinet",
       "help": "The versions the game was sold in. The full one has a hand brake, a clutch and a gate of six gears.",
@@ -462,14 +705,56 @@
     {
       "id": "r2_screen",
       "label": "Screen",
-      "help": "How the game opens. F11 changes it while you play.",
+      "help": "How the game opens. F11 changes it while you play. Exclusive switches the monitor to the resolution below: the first time the game asks to press Y if you see the picture.",
       "in": "racingj2",
       "group": "Racing Jam: Chapter II",
       "choices": [
         { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
-        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+        { "label": "Full screen (desktop)", "set": { "window_mode": "1", "fullscreen": "1" } },
+        { "label": "Full screen (exclusive)", "set": { "window_mode": "2", "fullscreen": "1" } }
       ],
       "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "r2_resolution",
+      "label": "Resolution",
+      "help": "What the game draws at. Automatic is the size of the window or the screen. In exclusive full screen the monitor takes it too.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Automatic", "set": { "resolution": "native" } },
+        { "label": "1280 x 720", "set": { "resolution": "1280x720" } },
+        { "label": "1280 x 800 (Steam Deck)", "set": { "resolution": "1280x800" } },
+        { "label": "1366 x 768", "set": { "resolution": "1366x768" } },
+        { "label": "1600 x 900", "set": { "resolution": "1600x900" } },
+        { "label": "1920 x 1080 (Full HD)", "set": { "resolution": "1920x1080" } },
+        { "label": "1920 x 1200", "set": { "resolution": "1920x1200" } },
+        { "label": "2560 x 1440", "set": { "resolution": "2560x1440" } },
+        { "label": "2560 x 1600", "set": { "resolution": "2560x1600" } },
+        { "label": "3840 x 2160 (4K)", "set": { "resolution": "3840x2160" } },
+        { "label": "2560 x 1080 (21:9)", "set": { "resolution": "2560x1080" } },
+        { "label": "3440 x 1440 (21:9)", "set": { "resolution": "3440x1440" } },
+        { "label": "3840 x 1600 (21:9)", "set": { "resolution": "3840x1600" } },
+        { "label": "3840 x 1080 (32:9)", "set": { "resolution": "3840x1080" } },
+        { "label": "5120 x 1440 (32:9)", "set": { "resolution": "5120x1440" } },
+        { "label": "512 x 384 (arcade)", "set": { "resolution": "512x384" } }
+      ],
+      "defaults": { "resolution": "native" }
+    },
+    {
+      "id": "r2_window",
+      "label": "Window Size",
+      "help": "How large the window opens. One too large for the screen is made smaller.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Small (480 lines high)", "set": { "window_scale": "1" } },
+        { "label": "Medium (960 lines high)", "set": { "window_scale": "2" } },
+        { "label": "Large (1440 lines high)", "set": { "window_scale": "3" } },
+        { "label": "Very large (1920 lines high)", "set": { "window_scale": "4" } }
+      ],
+      "defaults": { "window_scale": "2" },
+      "when": { "window_mode": "0" }
     },
     {
       "id": "r2_wide",
@@ -482,6 +767,21 @@
         { "label": "Off (arcade)", "set": { "widescreen": "0" } }
       ],
       "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "r2_aspect",
+      "label": "Aspect Ratio",
+      "help": "The shape of the wide picture. Automatic takes the window's or the screen's.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Automatic", "set": { "wide_aspect": "window" } },
+        { "label": "16:9", "set": { "wide_aspect": "16:9" } },
+        { "label": "21:9", "set": { "wide_aspect": "21:9" } },
+        { "label": "32:9", "set": { "wide_aspect": "32:9" } }
+      ],
+      "defaults": { "wide_aspect": "window" },
+      "when": { "widescreen": "1" }
     },
     {
       "id": "r2_sides",
@@ -560,6 +860,30 @@
       "defaults": { "speakers": "0" }
     },
     {
+      "id": "r2_free",
+      "label": "Free Play",
+      "help": "On: Start puts the coins in by itself.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "free_play": "0" } },
+        { "label": "On", "set": { "free_play": "1" } }
+      ],
+      "defaults": { "free_play": "0" }
+    },
+    {
+      "id": "r2_quick",
+      "label": "Quick Start",
+      "help": "On: the machine's start-up tests run at full speed. Off: they take over a minute, as on the arcade.",
+      "in": "racingj2",
+      "group": "Racing Jam: Chapter II",
+      "choices": [
+        { "label": "On", "set": { "quick_start": "1" } },
+        { "label": "Off (arcade)", "set": { "quick_start": "0" } }
+      ],
+      "defaults": { "quick_start": "1" }
+    },
+    {
       "id": "r2_cabinet",
       "label": "Cabinet",
       "help": "The versions the game was sold in. The full one has a hand brake, a clutch and a gate of six gears.",
@@ -589,14 +913,56 @@
     {
       "id": "td_screen",
       "label": "Screen",
-      "help": "How the game opens. F11 changes it while you play.",
+      "help": "How the game opens. F11 changes it while you play. Exclusive switches the monitor to the resolution below: the first time the game asks to press Y if you see the picture.",
       "in": "thrilld",
       "group": "Thrill Drive",
       "choices": [
         { "label": "Window", "set": { "window_mode": "0", "fullscreen": "0" } },
-        { "label": "Full screen", "set": { "window_mode": "1", "fullscreen": "1" } }
+        { "label": "Full screen (desktop)", "set": { "window_mode": "1", "fullscreen": "1" } },
+        { "label": "Full screen (exclusive)", "set": { "window_mode": "2", "fullscreen": "1" } }
       ],
       "defaults": { "window_mode": "0", "fullscreen": "0" }
+    },
+    {
+      "id": "td_resolution",
+      "label": "Resolution",
+      "help": "What the game draws at. Automatic is the size of the window or the screen. In exclusive full screen the monitor takes it too.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Automatic", "set": { "resolution": "native" } },
+        { "label": "1280 x 720", "set": { "resolution": "1280x720" } },
+        { "label": "1280 x 800 (Steam Deck)", "set": { "resolution": "1280x800" } },
+        { "label": "1366 x 768", "set": { "resolution": "1366x768" } },
+        { "label": "1600 x 900", "set": { "resolution": "1600x900" } },
+        { "label": "1920 x 1080 (Full HD)", "set": { "resolution": "1920x1080" } },
+        { "label": "1920 x 1200", "set": { "resolution": "1920x1200" } },
+        { "label": "2560 x 1440", "set": { "resolution": "2560x1440" } },
+        { "label": "2560 x 1600", "set": { "resolution": "2560x1600" } },
+        { "label": "3840 x 2160 (4K)", "set": { "resolution": "3840x2160" } },
+        { "label": "2560 x 1080 (21:9)", "set": { "resolution": "2560x1080" } },
+        { "label": "3440 x 1440 (21:9)", "set": { "resolution": "3440x1440" } },
+        { "label": "3840 x 1600 (21:9)", "set": { "resolution": "3840x1600" } },
+        { "label": "3840 x 1080 (32:9)", "set": { "resolution": "3840x1080" } },
+        { "label": "5120 x 1440 (32:9)", "set": { "resolution": "5120x1440" } },
+        { "label": "512 x 384 (arcade)", "set": { "resolution": "512x384" } }
+      ],
+      "defaults": { "resolution": "native" }
+    },
+    {
+      "id": "td_window",
+      "label": "Window Size",
+      "help": "How large the window opens. One too large for the screen is made smaller.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Small (480 lines high)", "set": { "window_scale": "1" } },
+        { "label": "Medium (960 lines high)", "set": { "window_scale": "2" } },
+        { "label": "Large (1440 lines high)", "set": { "window_scale": "3" } },
+        { "label": "Very large (1920 lines high)", "set": { "window_scale": "4" } }
+      ],
+      "defaults": { "window_scale": "2" },
+      "when": { "window_mode": "0" }
     },
     {
       "id": "td_wide",
@@ -609,6 +975,21 @@
         { "label": "Off (arcade)", "set": { "widescreen": "0" } }
       ],
       "defaults": { "widescreen": "1" }
+    },
+    {
+      "id": "td_aspect",
+      "label": "Aspect Ratio",
+      "help": "The shape of the wide picture. Automatic takes the window's or the screen's.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Automatic", "set": { "wide_aspect": "window" } },
+        { "label": "16:9", "set": { "wide_aspect": "16:9" } },
+        { "label": "21:9", "set": { "wide_aspect": "21:9" } },
+        { "label": "32:9", "set": { "wide_aspect": "32:9" } }
+      ],
+      "defaults": { "wide_aspect": "window" },
+      "when": { "widescreen": "1" }
     },
     {
       "id": "td_sides",
@@ -687,6 +1068,30 @@
         { "label": "5.1 Surround", "set": { "speakers": "2" } }
       ],
       "defaults": { "speakers": "0" }
+    },
+    {
+      "id": "td_free",
+      "label": "Free Play",
+      "help": "On: Start puts the coins in by itself.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "Off (arcade)", "set": { "free_play": "0" } },
+        { "label": "On", "set": { "free_play": "1" } }
+      ],
+      "defaults": { "free_play": "0" }
+    },
+    {
+      "id": "td_quick",
+      "label": "Quick Start",
+      "help": "On: the machine's start-up tests run at full speed. Off: they take over a minute, as on the arcade.",
+      "in": "thrilld",
+      "group": "Thrill Drive",
+      "choices": [
+        { "label": "On", "set": { "quick_start": "1" } },
+        { "label": "Off (arcade)", "set": { "quick_start": "0" } }
+      ],
+      "defaults": { "quick_start": "1" }
     }
   ],
   "folders": {

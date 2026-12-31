@@ -122,7 +122,10 @@ static void apply_window_(int from_menu)
         char id[ENG_MG_IDLEN]; eng_mg_id(disp, &got, id);
         const char *kept = eng_cfg_get("exclusive_ok");
         const bool known = kept && !strcmp(kept, id);
-        if (!known && !from_menu && kept && *kept) {     /* kept on another monitor (or signal): not tried here */
+        /* (the same monitor and another resolution: chosen outside, in RecompLauncher or the settings file. It is tried, and asked for as from the menu) */
+        const char *const m1 = strrchr(id, '_'), *const m2 = kept ? strrchr(kept, '_') : NULL;
+        const bool here = m1 && m2 && m1 - id == m2 - kept && !strncmp(id, kept, (size_t)(m1 - id));
+        if (!known && !here && !from_menu && kept && *kept) {     /* kept on another monitor (or signal): not tried here */
             fprintf(stderr, "[DISPLAY] exclusive %dx%d was not kept on this monitor (%s, kept: %s): borderless full screen\n", got.w, got.h, id, kept);
             g_eng_disp.winmode = 1;
             eng_fs_desktop(win);

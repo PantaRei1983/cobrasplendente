@@ -21,7 +21,7 @@ Actual version is v0.50b (public beta, for Windows and Linux)
 > distribution, your graphics card and the game's log, the `.log` file beside it.
 
 <p align="center">  
-  <img width="100%" alt="Cobra Splendente launcher Windows v0.40b" src="logo/launcher.jpg" />
+  <img width="100%" alt="Cobra Splendente launcher v0.50b" src="logo/launcher.jpg" />
 </p>
 
 ## New in v0.50b
@@ -29,17 +29,21 @@ Actual version is v0.50b (public beta, for Windows and Linux)
 - **Three more games, from the NWK-TR board**: Racing Jam, Racing Jam: Chapter II and Thrill Drive (all Konami, 1998). Their PowerPC program and their SHARC program are
   both recompiled. They have what the other games have: any resolution, real widescreen up to 32:9 with the panels at the edges, trilinear and anisotropic
   filters, FXAA, SMAA and MSAA, wheel, force feedback, gamepad vibration, free play, quick start, 60 or 55.2 Hz, and "Wide sides": the scenery to the horizon.
-- **Thrill Drive at 60 pictures a second**: the arcade draws 30. Between two of them another is drawn, with every thing half way; the game's own speed does not
+- **Thrill Drive at 60 pictures a second**: the arcade draws 30. Between two of them another is drawn, with everything half way; the game's own speed does not
   change. Esc, Machine, Speed: "60 Hz, 60 fps", "60 Hz, 30 fps as the arcade", or "original, 55.2 Hz". At 60 Hz it does not slow down in busy places any more.
-- **Recordings**: every session is recorded, all games (`GAME_last.rec` beside the game, the one before as `GAME_prev.rec`; small text files with what the player did). The
-  same session comes out of it again, to the last bit: drop the file on the game's window or its program, hold Tab to go faster. F9 keeps a copy in `recordings/`. Something
-  went wrong? Send the recording with the report.
 - **Thrill Drive to the horizon**: the arcade shows a block or two, and buildings and hills appear all at once, mountains piece by piece. Esc, Machine, "Draw distance":
   "far", "farthest" or the arcade's own. What is new on the horizon fades in, and the distance costs little: the game stays at 60 pictures a second.
 - **Racing Jam and Chapter II: every version in one**. Esc, Machine, "Cabinet" chooses the machine they were sold in (with a hand brake, a clutch and a gate of gears, or
   without), "Region" its country. MAME has a set for each; the program is the same, so the main set is enough.
 - **A launcher for Linux** (x86-64), the same as on Windows: it takes your files, gets the C compiler, builds the games, starts them and updates itself. An
   AppImage (one file) or a `.tar.gz`, for every distribution of 2019 or later. It has not been tried on a real PC yet: see the note above.
+- **RecompLauncher**: Easy Setup builds all five games, on Windows and on Linux, and each has its settings there. New among them: the resolution, desktop or exclusive full
+  screen, the window's size, the aspect ratio, free play and quick start.
+- **Recordings**: every session is recorded, all games (`GAME_last.rec` beside the game, the one before as `GAME_prev.rec`; small text files with what the player did). The
+  same session comes out of it again, to the last bit: drop the file on the game's window or its program, hold Tab to go faster. F9 keeps a copy in `recordings/`. Something
+  went wrong? Send the recording with the report.
+- **Desktop full screen** does not make the monitor go black for a moment any more, at the start or when another window comes in front (NVIDIA).
+- **"Starting the machine..."** counts to 100 % and gets there when the game is ready.
 
 ## New in v0.40b
 
@@ -243,7 +247,7 @@ they boot, play their demos and are driven, with sound; how well they match a re
 an empty `roms` folder.
 
 `recomplauncher.json` goes into the zip too: it tells [RecompLauncher](https://recomplauncher.com) which program to start, where the saves are and which settings
-to show. Its Easy Setup runs `CobraSplendente.exe --prepare --files=FOLDER`, which builds without a window every game whose files are there, prints how far it is and
+to show (the screen, the resolution, the filters and so on, for each game; `docs/recomplauncher.schema.json` in RecompLauncher's repository checks it). Its Easy Setup runs `CobraSplendente.exe --prepare --files=FOLDER`, which builds without a window every game whose files are there, prints how far it is and
 leaves `prepared.txt`; `--play=ID`, with MAME's name of the game, starts a built game directly, and opens the launcher's window for one that is not. When RecompLauncher starts the launcher, the button for updates is not there: RecompLauncher brings the new versions itself.
 
 The launcher's update (`src/launcher/update.c`) takes the release with the highest version in its tag (`v0.21b`; one without letters is newer than its betas)
@@ -260,7 +264,8 @@ that is not a draft and has a zip with `windows` in its name. The version of the
 - The AppImage begins with the AppImage project's own static runtime, so no `libfuse2` is needed. `dist/AppRun` starts the launcher in `CobraSplendente/` beside the file, or in
   `~/.local/share` where that cannot be written to, and copies `engine/` there once for each version. Unpacked into a plain folder it works in that folder.
 - The update takes the `.tar.gz` with `linux` in its name; the AppImage takes the new AppImage, which goes in its own place in one step. `CobraSplendente.sh` is for RecompLauncher and for a folder unpacked without the files' permissions.
-- Tried (Ubuntu 24.04, X11 without a screen, OpenGL without a graphics card): both games built from the zip, one in the window and one with `--prepare`; four
+- Tried (Ubuntu 24.04, X11 without a screen, OpenGL without a graphics card): all five games built with `--prepare` from the AppImage unpacked into a plain folder, as
+  RecompLauncher does, and started with `--play` and settings written from outside; four
   pictures of a Racing Jam DX race are the development build's, bit for bit; Play, `--play` and the update, with curl and with wget. Not tried: Wayland, real graphics, sound, controllers.
 
 ## Development on Linux
