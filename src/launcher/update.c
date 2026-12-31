@@ -1,8 +1,9 @@
-/* update.c -- the launcher's new versions: the button under its version asks GitHub for the repository's releases; a newer one's zip is downloaded,
- * checked, unpacked aside and put in the place of the files in this folder. The launcher then starts again as the new one.
+/* update.c -- the launcher's new versions: the button under its version asks GitHub for the repository's releases; a newer one's zip (Linux: tar.gz) is
+ * downloaded, checked, unpacked aside and put in the place of the files in this folder. The launcher then starts again as the new one. Started from an AppImage
+ * (dist/AppRun says so), it takes the new AppImage instead, one file for another.
  *
  * Nothing is replaced before everything is there. What is replaced goes to _update/old first and comes back if anything fails; Windows lets a program that
- * runs be moved, not overwritten. Files that are not in the zip (roms, settings, the games) are not touched. */
+ * runs be moved, not overwritten. Files that are not in the archive (roms, settings, the games) are not touched. */
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,13 +17,16 @@
 #define FROM "https://github.com/" REPO "/releases/download/"        /* a release's files are nowhere else */
 #define ME   "CobraSplendente" EXE
 #ifdef _WIN32
-#define SYSTEM "windows"                         /* in the name of the zip */
+#define SYSTEM "windows"                         /* in the name of the archive */
+#define ENDS   ".zip"
 #define SYSTEM_NAME "Windows"
 #else
 #define SYSTEM "linux"
+#define ENDS   ".tar.gz"
 #define SYSTEM_NAME "Linux"
 #endif
 enum { FILES_MOST = 400 };
+static const char *appimage(void) { const char *const a = SDL_getenv("COBRA_APPIMAGE"); return a && *a ? a : NULL; }           /* the one this was started from */
 
 Update update;
 
@@ -65,7 +69,12 @@ static bool has(const char *s, const char *word)      /* small and capital lette
     return false;
 }
 
-/* the newest release with a zip for this system; false: none that can be read */
+static bool ours(const char *u)                /* a file of a release: the one for this system, and in the form this one came in */
+{
+    const char *const name = strrchr(u, '/'), *const end = appimage() ? ".AppImage" : ENDS; const size_t l = strlen(u), k = strlen(end);
+    return name && l > k && has(name, appimage() ? "x86_64" : SYSTEM) && !SDL_strcasecmp(u + l - k, end);
+}
+/* the newest release with a file for this system; false: none that can be read */
 static bool newest(const char *json, const char *from, char *tag, size_t tn, char *url, size_t un, char *sum, size_t sn)
 {
     Ver best; bool any = false;
@@ -80,9 +89,7 @@ static bool newest(const char *json, const char *from, char *tag, size_t tn, cha
             char u[400] = "", s[80] = "";
             const char *const e = text_of(a, end, "browser_download_url", u, sizeof u);
             if (!e) break;
-            const char *const name = strrchr(u, '/');
-            const size_t l = strlen(u);
-            if (name && has(name, SYSTEM) && l > 4 && !SDL_strcasecmp(u + l - 4, ".zip") && !strncmp(u, from, strlen(from))) {
+            if (ours(u) && !strncmp(u, from, strlen(from))) {
                 if (!text_of(a, e, "digest", s, sizeof s) || strncmp(s, "sha256:", 7)) s[0] = 0;
                 snprintf(tag, tn, "%s", t); snprintf(url, un, "%s", u); snprintf(sum, sn, "%s", *s ? s + 7 : "");
                 best = v; any = true;
@@ -135,7 +142,51 @@ static void folders(char *p) { for (char *s = strchr(p, '/'); s; s = strchr(s + 
 
 static char (*name)[260]; static int names;    /* the new files, from this folder */
 
-/* the zip has everything in one folder, whatever its name: the one the launcher is in */
+/* one of the archive's files, put aside; false: its name is not one of ours */
+static bool put_aside(const char *s, char *p, size_t n)
+{
+    if (!*s || *s == '/' || strstr(s, "..") || strpbrk(s, ":\\") || strlen(s) >= sizeof *name || names == FILES_MOST) return false;
+    snprintf(p, n, "_update/new/%s", s);
+    folders(p);
+    snprintf(name[names++], sizeof *name, "%s", s);
+    return true;
+}
+/* a tar.gz: gzip's head and foot by hand, what is between by miniz. In the tar each file has a block of 512 bytes before it: name, permissions, size, its folder */
+static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static bool tar_name(const uint8_t *h, char *to, size_t n) { return snprintf(to, n, "%.155s%s%.100s", (const char *)h + 345, h[345] ? "/" : "", (const char *)h) < (int)n; }
+static bool untar(FILE *f)
+{
+    fseeko(f, 0, SEEK_END);
+    const size_t n = (size_t)ftello(f); size_t got = 0, at = 10;
+    uint8_t *const z = n > 18 && n < 200u << 20 ? malloc(n) : NULL, *t = NULL;
+    bool ok = z && !fseeko(f, 0, SEEK_SET) && fread(z, 1, n, f) == n && z[2] == 8 && !(z[3] & 0xe6);
+    if (ok && z[3] & 8) { while (at < n && z[at]) at++; at++; }            /* the name of what was packed */
+    if (ok && at + 8 < n) t = tinfl_decompress_mem_to_heap(z + at, n - at - 8, &got, 0);
+    ok = t && le32(z + n - 4) == (uint32_t)got && le32(z + n - 8) == (uint32_t)mz_crc32(MZ_CRC32_INIT, t, got);
+    char top[260] = "", s[300], p[600]; bool me = false;
+    for (int pass = 0; pass < 2 && ok; pass++) {
+        for (size_t a = 0; a + 512 <= got && t[a] && ok; ) {
+            const uint8_t *const h = t + a; const size_t size = (size_t)strtoull((const char *)h + 124, NULL, 8); const char kind = (char)h[156];
+            if (size > got - a - 512 || !tar_name(h, s, sizeof s)) { ok = false; break; }
+            const char *const last = strrchr(s, '/');
+            if (kind != '0' && kind) { if (kind != '5') ok = false; }      /* files and folders only: no links */
+            else if (!pass) { if (!me && !strcmp(last ? last + 1 : s, ME)) { snprintf(top, sizeof top, "%.*s", last ? (int)(last + 1 - s) : 0, s); me = true; } }
+            else if (!strncmp(s, top, strlen(top))) {
+                if (update.stop || !put_aside(s + strlen(top), p, sizeof p)) { ok = false; break; }
+                FILE *const o = file_open(p, "wb");
+                ok = o && fwrite(h + 512, 1, size, o) == size;
+                if (o && fclose(o)) ok = false;
+                if (strtoul((const char *)h + 100, NULL, 8) & 0111) sys_runnable(p);
+            }
+            a += 512 + ((size + 511) & ~(size_t)511);
+        }
+        ok = ok && me;
+    }
+    free(z); mz_free(t);
+    return ok;
+}
+
+/* the archive has everything in one folder, whatever its name: the one the launcher is in */
 static bool unpack(const char *zip)
 {
     mz_zip_archive z;
@@ -143,10 +194,11 @@ static bool unpack(const char *zip)
     bool ok = false, me = false;
     FILE *f = file_open(zip, "rb");
     if (!f) return false;
+    names = 0;
+    if (fgetc(f) == 0x1f && fgetc(f) == 0x8b) { ok = untar(f); fclose(f); return ok; }
     memset(&z, 0, sizeof z);
     z.m_pRead = zread; z.m_pIO_opaque = f;
     fseeko(f, 0, SEEK_END);
-    names = 0;
     if (mz_zip_reader_init(&z, (mz_uint64)ftello(f), 0)) {
         const mz_uint n = mz_zip_reader_get_num_files(&z);
         mz_zip_archive_file_stat st;
@@ -159,14 +211,11 @@ static bool unpack(const char *zip)
             if (update.stop || !mz_zip_reader_file_stat(&z, i, &st)) { ok = false; break; }
             const char *const s = st.m_filename + strlen(top);
             if (st.m_is_directory || strncmp(st.m_filename, top, strlen(top))) continue;
-            if (!*s || *s == '/' || strstr(s, "..") || strpbrk(s, ":\\") || strlen(s) >= sizeof *name || names == FILES_MOST) { ok = false; break; }
-            snprintf(p, sizeof p, "_update/new/%s", s);
-            folders(p);
+            if (!put_aside(s, p, sizeof p)) { ok = false; break; }
             FILE *o = file_open(p, "wb");
             ok = o && mz_zip_reader_extract_to_callback(&z, i, zwrite, o, 0);           /* which checks the file's CRC too */
             if (o && fclose(o)) ok = false;
             if (!strcmp(s, ME) || (st.m_external_attr >> 16 & 0111)) sys_runnable(p);
-            snprintf(name[names++], sizeof *name, "%s", s);
         }
         mz_zip_reader_end(&z);
     }
@@ -196,16 +245,33 @@ static bool replace(void)
     return false;
 }
 
+/* the AppImage: the new one arrives beside the old one, so that it takes its place at once and whole. The old one runs on until it is closed */
+static bool get_appimage(void)
+{
+    char why[300] = "", to[4200], b[11] = ""; const char *const old = appimage(); bool ok;
+    if (strlen(old) > 1000) return fail("The AppImage is too deep in its folders.");
+    snprintf(to, sizeof to, "%s.new", old);
+    if (!sys_download(update.url, to, &update.part, update.detail, sizeof update.detail, &update.stop, why, sizeof why)) { remove(to); return fail(why); }
+    update.part = 1; snprintf(update.detail, sizeof update.detail, "checking");
+    FILE *const f = file_open(to, "rb"); ok = f && fread(b, 1, sizeof b, f) == sizeof b && !memcmp(b, "\x7f""ELF", 4) && !memcmp(b + 8, "AI\2", 3); if (f) fclose(f);
+    if (!ok || (*update.sum && !sha_is(to, update.sum))) { remove(to); return fail("The new version arrived damaged. Nothing was changed: try again."); }
+    sys_runnable(to);
+    update.state = U_REPLACING;
+    if (sys_move(to, old)) return true;
+    remove(to);
+    return fail("The AppImage cannot be replaced: is its folder yours? Nothing was changed.");
+}
 static bool get(void)
 {
+    if (appimage()) return get_appimage();
     char why[300] = "";
     sys_remove_tree("_update");
     if (!sys_mkdir("_update") || !sys_mkdir("_update/new") || !sys_mkdir("_update/old")) return fail("This folder cannot be written to.");
-    if (!sys_download(update.url, "_update/new.zip", &update.part, update.detail, sizeof update.detail, &update.stop, why, sizeof why)) return fail(why);
+    if (!sys_download(update.url, "_update/new.pack", &update.part, update.detail, sizeof update.detail, &update.stop, why, sizeof why)) return fail(why);
     update.part = 1; snprintf(update.detail, sizeof update.detail, "checking and unpacking");
-    if (*update.sum && !sha_is("_update/new.zip", update.sum)) return fail("The new version arrived damaged. Nothing was changed: try again.");
+    if (*update.sum && !sha_is("_update/new.pack", update.sum)) return fail("The new version arrived damaged. Nothing was changed: try again.");
     if (!name && !(name = malloc(FILES_MOST * sizeof *name))) return fail("Not enough memory.");
-    if (!unpack("_update/new.zip")) return fail(update.stop ? "Stopped." : "The new version could not be unpacked: is there enough room on the disk? Nothing was changed.");
+    if (!unpack("_update/new.pack")) return fail(update.stop ? "Stopped." : "The new version could not be unpacked: is there enough room on the disk? Nothing was changed.");
     update.state = U_REPLACING;
     return replace();
 }
@@ -226,7 +292,7 @@ static void start(int state, SDL_ThreadFunction f)
 }
 void update_check(void) { start(U_CHECKING, check); }
 void update_start(void) { start(U_LOADING, run); }
-bool update_restart(void) { return sys_spawn(ME); }
+bool update_restart(void) { return sys_spawn(appimage() ? appimage() : ME); }
 
 /* what the last update left: the launcher that did it may still be closing */
 static int clean(void *u) { (void)u; for (int i = 0; i < 40 && sys_exists("_update/old") && !sys_remove_tree("_update"); i++) SDL_Delay(250); return 0; }

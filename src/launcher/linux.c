@@ -129,7 +129,7 @@ static pid_t game_is;
 bool sys_spawn(const char *exe)
 {
     if (access(exe, X_OK)) return false;
-    char here[300];
+    char here[4200];
     snprintf(here, sizeof here, "%s%s", strchr(exe, '/') ? "" : "./", exe);                /* a name alone would be looked for among the system's programs */
     char *const argv[] = { here, NULL };
     const int none = open("/dev/null", O_RDWR | O_CLOEXEC);                  /* no terminal: the game keeps its log beside it */

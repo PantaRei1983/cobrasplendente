@@ -41,7 +41,7 @@ typedef struct {
     volatile int state;
     volatile float part;                       /* of the download, 0..1 */
     volatile bool stop;
-    char version[40], url[400], sum[80], detail[200], error[400];             /* the newest one's tag, zip and SHA-256 */
+    char version[40], url[400], sum[80], detail[200], error[400];             /* the newest one's tag, file and SHA-256 */
 } Update;
 extern Update update;
 void update_check(void);                       /* on a thread: U_CHECKING, then U_NEWEST, U_FOUND or U_FAILED */
@@ -64,6 +64,6 @@ bool sys_remove_tree(const char *path);
 double sys_tree_mb(const char *path);
 bool sys_copy(const char *from, const char *to);
 bool sys_move(const char *from, const char *to);
-void sys_runnable(const char *path);           /* Linux: a file out of a zip is no program until it is said to be one */
+void sys_runnable(const char *path);           /* Linux: a file out of an archive is no program until it is said to be one */
 void sys_new_icons(void);                      /* Explorer keeps old icons for programs it has seen: look again */
 #endif

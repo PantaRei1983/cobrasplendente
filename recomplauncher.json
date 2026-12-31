@@ -6,7 +6,8 @@
   "start": {
     "program": [
       "CobraSplendente.exe",
-      "CobraSplendente.sh"
+      "CobraSplendente.sh",
+      "CobraSplendente.AppImage"
     ],
     "args": [
       "--files={input:game}"
@@ -26,7 +27,8 @@
   "prepare": {
     "program": [
       "CobraSplendente.exe",
-      "CobraSplendente.sh"
+      "CobraSplendente.sh",
+      "CobraSplendente.AppImage"
     ],
     "args": [
       "--prepare",

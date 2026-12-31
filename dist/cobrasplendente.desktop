@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cobra Splendente
+Comment=Racing Jam DX, Fighting Wu-Shu 2nd!, Racing Jam, Chapter II and Thrill Drive, from your own MAME files
+Exec=CobraSplendente
+Icon=cobrasplendente
+Categories=Game;ArcadeGame;
+Terminal=false

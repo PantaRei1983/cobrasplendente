@@ -304,7 +304,7 @@ static bool frame(void)                        /* false: the window closes */
             nk_stroke_rect(cv, R(130, 190, 540, 230), 12 * ui, 1, c_line);
             text(160, 212, 480, f_text, c_text, 0, st == U_FAILED ? "The update did not work" : st == U_FOUND ? "Version %s is out" : "Updating to %s", update.version);
             if (st == U_FOUND) {
-                snprintf(t, sizeof t, "This is v" VERSION ". The new version is downloaded from the project's GitHub page and put in this folder, then the launcher starts again. Your files, settings and games stay where they are; afterwards press \"Update the game\" for each game.");
+                snprintf(t, sizeof t, "This is v" VERSION ". The new version is downloaded from the project's GitHub page and takes this one's place, then the launcher starts again. Your files, settings and games stay where they are; afterwards press \"Update the game\" for each game.");
                 para(160, 244, 480, f_small, c_dim, t);
                 if (button(160, 356, 230, 44, "Update now", true, true)) update_start();
                 if (button(406, 356, 230, 44, "Not now", false, true)) ask_update = false;

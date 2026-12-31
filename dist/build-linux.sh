@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds the Linux release (x86-64): out/cobrasplendente-linux/ -- the launcher, engine/ (what it needs to build the game on the player's PC: the program
-# without the game, two headers, SDL2, fonts) and an empty roms/ -- and its zip. Nothing of the game goes in.
+# without the game, two headers, SDL2, fonts) and an empty roms/ --, the same as cobrasplendente-linux.tar.gz and as one file,
+# CobraSplendente-x86_64.AppImage (dist/AppRun). Nothing of the game goes in.
 # One package for every distribution of today and the Steam Deck: all is compiled for glibc 2.28 (2018), SDL2 is inside the programs and takes X11, Wayland,
 # PulseAudio, ALSA and udev from the system when it runs, and OpenGL is loaded then too (engine/gl_dyn.c).
-# Needs: zig 0.16.0 (pip install ziglang==0.16.0, or ZIG=/path/to/zig), cmake, ninja, curl, zip, python3, and the headers SDL2 is built with. Debian, Ubuntu:
+# Needs: zig 0.16.0 (pip install ziglang==0.16.0, or ZIG=/path/to/zig), cmake, ninja, curl, mksquashfs (squashfs-tools), python3, and the headers SDL2 is built with. Debian, Ubuntu:
 #   libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev
 #   libegl-dev libgl-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev
 #   dist/build-linux.sh            the release
@@ -75,8 +76,21 @@ cp LICENSE THIRD_PARTY.md $R/licenses/; cp engine/LICENSE $R/licenses/engine.txt
 cp recomplauncher.json $R/                 # how RecompLauncher (and others) set this up, read only from the release
 printf 'Racing Jam DX: racjamdx.zip and 676a04.chd\nFighting Wu-Shu 2nd!: bujutsu.zip and 645c04.chd\nRacing Jam: racingj.zip\nRacing Jam, Chapter II: racingj2.zip\nThrill Drive: thrilld.zip\n' > "$R/roms/put the files here.txt"
 find $R -type f -exec chmod 644 {} +; chmod 755 $R/CobraSplendente $R/CobraSplendente.sh
-(cd $OUT && rm -f cobrasplendente-linux.zip && zip -q -r cobrasplendente-linux.zip cobrasplendente-linux)
-ls -la $R $OUT/cobrasplendente-linux.zip
+# which engine this is: AppRun copies it anew when it is another one
+(cd $R/engine && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-64) > $OUT/stamp.txt; mv $OUT/stamp.txt $R/engine/stamp.txt; chmod 644 $R/engine/stamp.txt
+tar -C $OUT --format=ustar --owner=0 --group=0 --numeric-owner --sort=name -cf - cobrasplendente-linux | gzip -9n > $OUT/cobrasplendente-linux.tar.gz
+
+# --- the AppImage: the AppImage project's own beginning, linked statically (it needs no libfuse2), and the folder as a squashfs behind it
+RUN_VER=20251108; RUN_SHA=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d; RUN=$DL/runtime-$RUN_VER
+[ -f $RUN ] || curl -fsSL -o $RUN https://github.com/AppImage/type2-runtime/releases/download/$RUN_VER/runtime-x86_64
+echo "$RUN_SHA  $RUN" | sha256sum -c - >/dev/null
+A=$OUT/CobraSplendente.AppDir; I=$OUT/CobraSplendente-x86_64.AppImage
+rm -rf $A; cp -r $R $A
+cp dist/AppRun dist/cobrasplendente.desktop $A/; cp dist/icon.png $A/cobrasplendente.png; ln -s cobrasplendente.png $A/.DirIcon; cp dist/AppImage-runtime.txt $A/licenses/
+chmod 755 $A/AppRun; chmod 644 $A/*.desktop $A/*.png $A/licenses/*
+rm -f $OUT/squash; mksquashfs $A $OUT/squash -root-owned -noappend -comp zstd -Xcompression-level 22 -quiet -no-progress
+cat $RUN $OUT/squash > $I; chmod 755 $I; rm -f $OUT/squash
+ls -la $R $OUT/cobrasplendente-linux.tar.gz $I
 
 if [ $# -ge 2 ]; then
     T=$OUT/test-linux; mkdir -p $T/fonts $T/roms $T/engine $OUT/gen; rm -f $OUT/gen/*

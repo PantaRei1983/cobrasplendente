@@ -1,0 +1,21 @@
+#!/bin/sh
+# Starts the launcher from the AppImage. An AppImage cannot be written to, and the launcher builds the games in its own folder: so it works in one outside,
+# CobraSplendente/ beside the AppImage, or in the home folder if that place is not the player's. What the launcher takes along (engine/) is copied there once
+# for each version. Unpacked into a plain folder, as RecompLauncher does it, all stays in that folder.
+here=$(dirname "$(readlink -f "$0")")
+if [ ! -f "$APPIMAGE" ] || [ -z "$APPDIR" ] || [ "$(readlink -f "$APPDIR")" != "$here" ]; then          # (another AppImage's, that started this)
+    cd "$here" || exit 1
+    exec ./CobraSplendente "$@"
+fi
+usable() { mkdir -p "$1" 2>/dev/null && [ -w "$1" ]; }
+own=$(dirname "$(readlink -f "$APPIMAGE")")/CobraSplendente
+usable "$own" || own=${XDG_DATA_HOME:-$HOME/.local/share}/CobraSplendente
+usable "$own" || { echo "CobraSplendente: $own cannot be written to" >&2; exit 1; }
+cd "$own" || exit 1
+if ! cmp -s "$here/engine/stamp.txt" engine/stamp.txt; then
+    rm -rf engine.new
+    cp -r "$here/engine" engine.new && rm -rf engine && mv engine.new engine || { echo "CobraSplendente: no room in $own?" >&2; exit 1; }
+    mkdir -p roms licenses
+    cp "$here/READ ME.txt" . ; cp "$here"/roms/* roms/ ; cp "$here"/licenses/* licenses/
+fi
+COBRA_HERE=1 COBRA_APPIMAGE=$(readlink -f "$APPIMAGE") exec "$here/CobraSplendente" "$@"

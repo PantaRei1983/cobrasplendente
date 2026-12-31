@@ -21,9 +21,11 @@ THE RIGHT FILES (the three zips without a disk: the list is on the project's pag
   A CHD's SHA-1 is written inside it: MAME's "chdman info -i 676a04.chd" shows it. The checksum of the file itself is another number.
   The launcher checks all this by itself and refuses a wrong file. Leave the zips and the CHDs as they are, do not unpack them.
 
-1. Unpack this folder somewhere in your home folder.
+1. The .tar.gz: unpack this folder somewhere in your home folder.
+   The AppImage: put it in a folder of your own, make it executable (its Properties, or chmod +x) and start it. It makes a folder CobraSplendente beside itself:
+   that is "this folder" below.
 2. Put the files in the roms folder (or drop them on the launcher's window: it knows which game they are of).
-3. Start CobraSplendente. If a double click does nothing, the program that unpacked it lost the mark that makes it a program: in a terminal, in this folder,
+3. Start CobraSplendente (or the AppImage). If a double click does nothing, the program that unpacked it lost the mark that makes it a program: in a terminal, in this folder,
        sh CobraSplendente.sh
    Choose the game at the top and press "Build the game". It downloads a C compiler (98 MB, once), translates the game's own programs and compiles them:
    a few minutes. Nothing is installed in the system. At the end it asks whether to delete the temporary files; if you are going to build another game too,
@@ -35,8 +37,9 @@ WITH RECOMPLAUNCHER: its Easy Setup does steps 2 and 3. Choose the folder with y
 then starts the game at once. For another game later, put its files in the same folder and set up again.
 The launcher's window can have any size; F11 or its button fills the screen, Esc comes back. It opens again as it was left (CobraSplendente.cfg).
 
-A NEW VERSION: press "Check for updates", under the launcher's version. It asks GitHub, and if there is a newer one downloads it, puts it in this folder and
-starts again; your files, settings and games stay. Then press "Update the game", for each game. By hand: unpack the new zip over the old folder.
+A NEW VERSION: press "Check for updates", under the launcher's version. It asks GitHub, and if there is a newer one downloads it, puts it in the old one's place
+and starts again; your files, settings and games stay. Then press "Update the game", for each game. By hand: unpack the new .tar.gz over the old folder, or put the new AppImage in the
+place of the old one.
 
 A wheel that does not answer, or has no force: the kernel needs a driver for it (new-lg4ff, hid-fanatecff, ...) and you the right to use it (its udev rules).
 

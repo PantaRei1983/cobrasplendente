@@ -38,8 +38,8 @@ Actual version is v0.50b (public beta, for Windows and Linux)
   "far", "farthest" or the arcade's own. What is new on the horizon fades in, and the distance costs little: the game stays at 60 pictures a second.
 - **Racing Jam and Chapter II: every version in one**. Esc, Machine, "Cabinet" chooses the machine they were sold in (with a hand brake, a clutch and a gate of gears, or
   without), "Region" its country. MAME has a set for each; the program is the same, so the main set is enough.
-- **A launcher for Linux** (x86-64), the same as on Windows: it takes your files, gets the C compiler, builds the games, starts them and updates itself. One zip
-  for every distribution of 2019 or later. It has not been tried on a real PC yet: see the note above.
+- **A launcher for Linux** (x86-64), the same as on Windows: it takes your files, gets the C compiler, builds the games, starts them and updates itself. An
+  AppImage (one file) or a `.tar.gz`, for every distribution of 2019 or later. It has not been tried on a real PC yet: see the note above.
 
 ## New in v0.40b
 
@@ -194,10 +194,18 @@ CHD of another game, or a file that is not needed, is refused and the launcher s
 
 ### Linux
 
-1. Download the Linux zip from the [Releases](https://github.com/PantaRei1983/cobrasplendente/releases) page and unpack it in your home folder.
-2. Put the files above in its `roms` folder.
-3. Start `CobraSplendente`, choose the game and press **Build the game**: a C compiler (98 MB) is downloaded into the launcher's own folder, nothing is installed in
-   the system. If a double click does nothing, open a terminal in the folder: `sh CobraSplendente.sh`.
+From the [Releases](https://github.com/PantaRei1983/cobrasplendente/releases) page take one of the two:
+
+- **`CobraSplendente-x86_64.AppImage`**: one file, nothing to unpack. Put it in a folder of your own, make it executable (its Properties, or `chmod +x`) and start it. It
+  makes a folder `CobraSplendente` beside itself, where your files, the games and the settings are.
+- **`cobrasplendente-linux.tar.gz`**: the same as a folder. Unpack it in your home folder.
+
+Then:
+
+1. Put the files above in the `roms` folder, or drop them on the launcher's window.
+2. (`.tar.gz`) Start `CobraSplendente`.
+3. Choose the game and press **Build the game**: a C compiler (98 MB) is downloaded into the launcher's own folder, nothing is installed in
+   the system. If a double click on the `.tar.gz`'s launcher does nothing, open a terminal in the folder: `sh CobraSplendente.sh`.
 4. Press **Play**. The games can then be started by themselves too.
 
 The downloads need `curl` or `wget`, the "Choose..." buttons `kdialog` or `zenity`; a desktop usually has them (without the latter, drop the files on the window).
@@ -244,12 +252,14 @@ that is not a draft and has a zip with `windows` in its name. The version of the
 
 ## The Linux release
 
-`dist/build-linux.sh` makes `out/cobrasplendente-linux.zip`; what it needs is at its top. The same launcher, with `src/launcher/linux.c` in place of `win.c`.
+`dist/build-linux.sh` makes `out/cobrasplendente-linux.tar.gz` and `out/CobraSplendente-x86_64.AppImage`; what it needs is at its top. The same launcher, with `src/launcher/linux.c` in place of `win.c`.
 
 - One package for all distributions: launcher, games and SDL2 (inside them) are compiled by zig for glibc 2.28. SDL2 takes X11, Wayland, PulseAudio, ALSA and udev from
   the system when it runs, and the OpenGL functions are loaded then too (`-DENG_GL_DYN`, `engine/gl_dyn.c`), so no library is needed at the start but the C library.
 - The game's log is written beside it, but goes to the terminal when it is started from one.
-- The update takes the zip with `linux` in its name. `CobraSplendente.sh` is for RecompLauncher and for a folder unpacked without the files' permissions.
+- The AppImage begins with the AppImage project's own static runtime, so no `libfuse2` is needed. `dist/AppRun` starts the launcher in `CobraSplendente/` beside the file, or in
+  `~/.local/share` where that cannot be written to, and copies `engine/` there once for each version. Unpacked into a plain folder it works in that folder.
+- The update takes the `.tar.gz` with `linux` in its name; the AppImage takes the new AppImage, which goes in its own place in one step. `CobraSplendente.sh` is for RecompLauncher and for a folder unpacked without the files' permissions.
 - Tried (Ubuntu 24.04, X11 without a screen, OpenGL without a graphics card): both games built from the zip, one in the window and one with `--prepare`; four
   pictures of a Racing Jam DX race are the development build's, bit for bit; Play, `--play` and the update, with curl and with wget. Not tried: Wayland, real graphics, sound, controllers.
 
