@@ -360,11 +360,24 @@ static void frame(void)                        /* one 60th of a second of the ma
 static uint64_t pace_last; static double pace_sum, pace_worst, pace_work, pace_work_max; static unsigned pace_n, pace_late, pace_long, pace_old;
 static double lag_sum; static int lag_mode = -1;                  /* the waits for the card; the window mode they are of */
 static void pace_reset(void) { pace_last = 0; }
+#ifdef NWK
+#include "../nwk/render.h"
+static double at_controls, at_machine, at_compose, at_record;      /* ms: what computing is made of */
+#define PART(to, what) { const uint64_t from_ = SDL_GetPerformanceCounter(); what to += (double)(SDL_GetPerformanceCounter() - from_) * 1000 / (double)SDL_GetPerformanceFrequency(); }
+#else
+#define PART(to, what) { what }
+#endif
 static void pace_say(void)
 {
     static const char *const mode[3] = { "window", "desktop full screen", "exclusive full screen" };
     if (pace_n >= 120) fprintf(stderr, "[PACE] %s, %u frames, %.2f ms each, %u late, %u a little long (worst %.1f ms); computing %.1f ms, at most %.1f, then waiting for the card %.1f; %u without a new picture%s\n", mode[lag_mode < 0 ? 0 : lag_mode], pace_n, pace_sum / pace_n, pace_late, pace_long, pace_worst,
                               pace_work / pace_n, pace_work_max, lag_sum / pace_n, pace_old, !low_lag ? "" : lag_rests ? "; low input lag rests" : "; low input lag");
+#ifdef NWK
+    if (pace_n >= 120) fprintf(stderr, "[PACE] computing, ms a frame: controls %.2f, machine %.2f, textures %.2f (%d made), vertices %.2f, shapes %.2f (%d a frame), copies %.2f, tilemap %.2f, picture %.2f, recording %.2f. The card's own time for the shapes: %.2f\n",
+        at_controls / pace_n, (at_machine - rgl_ms[RGL_TEXTURES] - rgl_ms[RGL_LISTS]) / pace_n, rgl_ms[RGL_TEXTURES] / pace_n, rgl_made, rgl_ms[RGL_CORNERS] / pace_n, (rgl_ms[RGL_LISTS] - rgl_ms[RGL_CORNERS]) / pace_n, rgl_shapes / (int)pace_n,
+        rgl_ms[RGL_COPIES] / pace_n, rgl_ms[RGL_TILEMAP] / pace_n, at_compose / pace_n, at_record / pace_n, rgl_card_n ? rgl_card_ms / rgl_card_n * rgl_plays / pace_n : 0.0);
+    memset(rgl_ms, 0, sizeof rgl_ms); rgl_card_ms = at_controls = at_machine = at_compose = at_record = 0; rgl_card_n = rgl_plays = rgl_made = rgl_shapes = 0;
+#endif
     pace_sum = pace_worst = pace_work = pace_work_max = lag_sum = 0; pace_n = pace_late = pace_long = pace_old = 0;
 }
 static void pace(double work, bool fresh)
@@ -608,13 +621,13 @@ int main(int argc, char **argv)
         const uint64_t w0 = SDL_GetPerformanceCounter();
         do {                                   /* starting up: as many frames as fit between two pictures */
             rec_quick = false;
-            if (test_keys) { input_neutral(); script(board_frames); } else input_update();
+            PART(at_controls, if (test_keys) { input_neutral(); script(board_frames); } else input_update();)
             coins(); service_hint();
             options_now(); rec_inputs();
             if (rec_quick) board_car_quick();
-            frame(); compose();
+            PART(at_machine, frame();) PART(at_compose, compose();)
 #ifdef NWK
-            rec_frame(nwk_ram, sizeof nwk_ram);
+            PART(at_record, rec_frame(nwk_ram, sizeof nwk_ram);)
 #else
             rec_frame(main_ram, sizeof main_ram);
 #endif

@@ -100,6 +100,11 @@ typedef struct Tex { Look l; struct Tex *next; GLuint id, there; int w, h, aniso
 enum { BUCKETS = 1024, PAGE = 10, PAGES = V_TEXMEM >> PAGE, KEEP = 400 /* frames */ };
 static Tex *bucket[BUCKETS]; static uint32_t page_at[2][2][PAGES], clock_ = 1; static int ntex; static unsigned made;
 
+/* for the log: how long the parts of a picture take here, in ms: textures made, the lists' corners sent, all of the lists' drawing, copies within it and after it, the
+ * tilemap; the card's own time for the lists, asked for now and then */
+double rgl_ms[RGL_PARTS], rgl_card_ms; int rgl_card_n, rgl_plays, rgl_made, rgl_shapes;
+static uint64_t tick(void) { return SDL_GetPerformanceCounter(); }
+static void spent(int part, uint64_t from) { rgl_ms[part] += (double)(tick() - from) * 1000 / (double)SDL_GetPerformanceFrequency(); }
 static void s_texels(Voodoo *v, int unit, uint32_t at) { page_at[v->board][unit][at >> PAGE] = ++clock_; }
 
 /* half the size; what cannot be seen does not colour what can */
@@ -195,7 +200,7 @@ static Tex *texture(Voodoo *v, int unit, int holes)
     Tex **b = &bucket[(h ^ h >> 15) % BUCKETS], *x = *b;
     /* one drawn before keeps its look until it is not needed any more: the lists may still hold it */
     while (x && (memcmp(&x->l, &l, sizeof l) || x->stamp == 0 || last_write(&l, x->bytes) > x->stamp)) { if (!memcmp(&x->l, &l, sizeof l)) x->stamp = 0; x = x->next; }
-    if (!x) { x = calloc(1, sizeof *x); if (!x) return NULL; x->l = l; x->next = *b; *b = x; ntex++; x->stamp = ++clock_; make(x, t, &l); }
+    if (!x) { x = calloc(1, sizeof *x); if (!x) return NULL; x->l = l; x->next = *b; *b = x; ntex++; x->stamp = ++clock_; const uint64_t from = tick(); make(x, t, &l); spent(RGL_TEXTURES, from); rgl_made++; }
     x->used = nwk_frames;
     now[v->board][unit].change = t->change; now[v->board][unit].texels = v->texels; now[v->board][unit].holes = holes; now[v->board][unit].fine = fine; now[v->board][unit].key = key; now[v->board][unit].pal = pal; now[v->board][unit].t = x;
     return x;
@@ -498,23 +503,27 @@ static GLenum factor(uint32_t f, bool src)
     switch (f) { case 1: return GL_SRC_ALPHA; case 2: return src ? GL_DST_COLOR : GL_SRC_COLOR; case 4: return GL_ONE; case 5: return GL_ONE_MINUS_SRC_ALPHA; case 6: return src ? GL_ONE_MINUS_DST_COLOR : GL_ONE_MINUS_SRC_COLOR; case 3: return GL_ONE; case 15: return src ? GL_ZERO : GL_SRC_COLOR; }
     return GL_ZERO;                            /* 3 and 7, the picture's alpha: there is none, it counts as 1 */
 }
+enum { VERTICES = 0x8892, STREAM = 0x88E0 };
+static GLuint corners;                         /* the corners of the list that is drawn, on the card: sent once, not with every shape */
 static void set_up(void)
 {
     pBindFramebuffer(FB, fbo[WORK]); glViewport(0, 0, cw, ch); pUseProgram(prog); pActiveTexture(TEX0);
-    if (pBindBuffer) pBindBuffer(0x8892, 0);
-    for (int i = 0; i < 4; i++) pEnableVertexAttribArray(i);
+    pBindBuffer(VERTICES, corners);
+    #define AT(i, n, f) pEnableVertexAttribArray(i); pVertexAttribPointer(i, n, GL_FLOAT, GL_FALSE, sizeof(Gv), (const void *)offsetof(Gv, f));
+    AT(0, 3, x) AT(1, 3, u) AT(2, 4, c) AT(3, 4, box)
+    #undef AT
     glEnable(GL_DEPTH_TEST); glEnable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 }
 static void set_down(void)
 {
     for (int i = 0; i < 4; i++) pDisableVertexAttribArray(i);
-    pUseProgram(0); glDisable(A2C); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glDepthMask(GL_TRUE); glBindTexture(GL_TEXTURE_2D, 0);
+    pBindBuffer(VERTICES, 0); pUseProgram(0); glDisable(A2C); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glDepthMask(GL_TRUE); glBindTexture(GL_TEXTURE_2D, 0);
 }
 static void blit(GLuint from, GLuint to, int x0, int y0, int x1, int y1)
 {
     if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > cw) x1 = cw; if (y1 > ch) y1 = ch;
     if (x1 <= x0 || y1 <= y0) return;
-    pBindFramebuffer(READ_FB, from); pBindFramebuffer(DRAW_FB, to); pBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    const uint64_t t = tick(); pBindFramebuffer(READ_FB, from); pBindFramebuffer(DRAW_FB, to); pBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST); spent(RGL_COPIES, t);
 }
 static void clip(const State *s)               /* left and right, below and above, from the origin of the shapes (400 lines up) */
 {
@@ -525,11 +534,42 @@ static void clip(const State *s)               /* left and right, below and abov
     glScissor(x0, y0, x1 > x0 ? x1 - x0 : 0, y1 > y0 ? y1 - y0 : 0);
 }
 static void rgbf(GLint u, uint32_t c) { pUniform4f(u, (float)(c >> 16 & 255), (float)(c >> 8 & 255), (float)(c & 255), (float)(c >> 24)); }
+/* What the program has been told already is not told again: a picture has some five hundred batches, and most differ in one thing or two. A driver takes its time
+ * for each call, and the Racing Jams make sixty such pictures a second */
+static struct { GLint state[4], tex[4]; float how[2], pale[3]; uint32_t col0, col1, key, fogc; int fog; GLuint pic, there; } told; static bool told_any;
+#define SAY(what, ...) { const __typeof__(told.what) x_ = { __VA_ARGS__ }; if (!told_any || memcmp(x_, told.what, sizeof x_)) { memcpy(told.what, x_, sizeof x_);
+#define SAID } }
+#define SAY1(what, v) if (!told_any || told.what != (v)) { told.what = (v);
+static void (APIENTRY *qBegin)(GLenum, GLuint), (APIENTRY *qEnd)(GLenum), (APIENTRY *qGen)(GLsizei, GLuint *), (APIENTRY *qInt)(GLuint, GLenum, GLint *), (APIENTRY *qLong)(GLuint, GLenum, uint64_t *);
+enum { ELAPSED = 0x88BF, RESULT = 0x8866, THERE = 0x8867, ASKS = 4 }; static GLuint ask[ASKS]; static bool asked[ASKS]; static int ask_at;
+static bool clock_begin(void)
+{
+    static unsigned n; if (!qLong || ++n % 31) return false;               /* now and then: asking may hold a driver up that works in a thread of its own */
+    if (asked[ask_at]) { GLint there = 0; uint64_t t = 0; qInt(ask[ask_at], THERE, &there); if (!there) return false; qLong(ask[ask_at], RESULT, &t); rgl_card_ms += (double)t / 1e6; rgl_card_n++; asked[ask_at] = false; }
+    qBegin(ELAPSED, ask[ask_at]); return true;
+}
+static void clock_end(void) { qEnd(ELAPSED); asked[ask_at] = true; ask_at = (ask_at + 1) % ASKS; }
+static void clock_find(void)
+{
+    if (!SDL_GL_ExtensionSupported("GL_ARB_timer_query")) return;
+    *(void **)&qBegin = SDL_GL_GetProcAddress("glBeginQuery"); *(void **)&qEnd = SDL_GL_GetProcAddress("glEndQuery"); *(void **)&qGen = SDL_GL_GetProcAddress("glGenQueries"); *(void **)&qInt = SDL_GL_GetProcAddress("glGetQueryObjectiv");
+    if (qBegin && qEnd && qGen && qInt) { *(void **)&qLong = SDL_GL_GetProcAddress("glGetQueryObjectui64v"); qGen(ASKS, ask); }
+}
+static void play_(int board, const List *l);
 static void play(int board, const List *l)
 {
+    const uint64_t from = tick(); const bool clock = clock_begin();
+    play_(board, l); rgl_plays++;
+    if (clock) clock_end();
+    spent(RGL_LISTS, from);
+}
+static void play_(int board, const List *l)
+{
     static const GLenum cmp[8] = { GL_NEVER, GL_LESS, GL_EQUAL, GL_LEQUAL, GL_GREATER, GL_NOTEQUAL, GL_GEQUAL, GL_ALWAYS };
-    const bool filter = rgl_aa == AA_FXAA || rgl_aa == AA_SMAA; bool scene = false, smoothed = false; float late[4] = { 1e9f, 1e9f, -1e9f, -1e9f }; int fog = -1;
-    set_up();
+    const bool filter = rgl_aa == AA_FXAA || rgl_aa == AA_SMAA; bool scene = false, smoothed = false; float late[4] = { 1e9f, 1e9f, -1e9f, -1e9f };
+    if (!corners) pGenBuffers(1, &corners);
+    const uint64_t from = tick(); pBindBuffer(VERTICES, corners); pBufferData(VERTICES, (ptrdiff_t)sizeof(Gv) * (l->nv ? l->nv : 1), l->nv ? l->v : NULL, STREAM); spent(RGL_CORNERS, from); rgl_shapes += l->nb;
+    set_up(); told_any = false;
     if (!l->nb || l->b[0].kind != 1) { set_down(); blit(fbo[board], fbo[WORK], 0, 0, cw, ch); set_up(); }          /* it goes on over the last one */
     for (int i = 0; i < l->nb; i++) {
         const Batch *const b = &l->b[i]; const State *const s = &b->s;
@@ -542,7 +582,7 @@ static void play(int board, const List *l)
         }
         if (!s->flat) scene = true;
         else if (filter && scene && !smoothed) {     /* the scene is there and something flat comes next, the writing over it: now its edges are smoothed, and only its */
-            set_down(); aa_run(rgl_aa, color[WORK], cw, ch, fbo[FINAL]); blit(fbo[FINAL], fbo[WORK], 0, 0, cw, ch); set_up(); clip(s); smoothed = true;
+            set_down(); aa_run(rgl_aa, color[WORK], cw, ch, fbo[FINAL]); blit(fbo[FINAL], fbo[WORK], 0, 0, cw, ch); set_up(); clip(s); smoothed = true; told_any = false;
         }
         if (!s->flat && smoothed) for (int k = b->first; k < b->first + b->n; k++) { const Gv *const p = &l->v[k]; if (p->x < late[0]) late[0] = p->x; if (p->y < late[1]) late[1] = p->y; if (p->x > late[2]) late[2] = p->x; if (p->y > late[3]) late[3] = p->y; }
         const bool blend = s->am >> 4 & 1; const uint32_t sf = s->am >> 8 & 15, df = s->am >> 12 & 15, af = s->am >> 1 & 7; const bool solid = !blend || sf == 4 && df == 0;
@@ -551,21 +591,22 @@ static void play(int board, const List *l)
         /* shapes cut out of a texture: the board shows a point as soon as anything of it is there; with finer textures it is cut at half, with several samples a pixel softly */
         const bool cut = s->am & 1 && (af >= 4 && af <= 6) && solid && s->tex && rgl_filter && s->holes; const float ref = (float)(s->am >> 24); const bool soft = solid && samples && (cut || s->holes == 2 || s->holes == 5);
         if (soft) glEnable(A2C); else glDisable(A2C);
-        pUniform4i(u_state, (GLint)s->cp, (GLint)s->fm, (GLint)s->am, s->holes == 4 ? 0 : s->holes == 5 && (solid || s->fz >> 10 & 1) ? 6 : s->holes);          /* 5: a soft edge would let the sky through, when it keeps what is behind out by its depth */
-        pUniform4i(u_tex, s->t ? s->tex : 0, s->t ? s->t->w : 1, s->t ? s->t->h : 1, (int16_t)s->za);
-        pUniform2f(u_how, cut && ref < 1 ? 127.5f : ref, soft ? 2 : cut ? 1 : 0);
+        SAY(state, (GLint)s->cp, (GLint)s->fm, (GLint)s->am, s->holes == 4 ? 0 : s->holes == 5 && (solid || s->fz >> 10 & 1) ? 6 : s->holes) pUniform4i(u_state, x_[0], x_[1], x_[2], x_[3]); SAID          /* 5: a soft edge would let the sky through, when it keeps what is behind out by its depth */
+        SAY(tex, s->t ? s->tex : 0, s->t ? s->t->w : 1, s->t ? s->t->h : 1, (int16_t)s->za) pUniform4i(u_tex, x_[0], x_[1], x_[2], x_[3]); SAID
+        SAY(how, cut && ref < 1 ? 127.5f : ref, soft ? 2 : cut ? 1 : 0) pUniform2f(u_how, x_[0], x_[1]); SAID
         const bool pale = s->pale && far_fade[nwk_reach][1] > 0; if (pale && solid && !soft) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
-        if (pale) pUniform3f(u_pale, 4 / far_fade[nwk_reach][0], 4 / far_fade[nwk_reach][1], solid && !soft); else pUniform3f(u_pale, 0, 0, 0);
-        rgbf(u_col0, s->c0); rgbf(u_col1, s->c1); rgbf(u_key, s->key);
-        if (s->fm & 1) { rgbf(u_fogc, s->fogc); if (fog != s->fog) { pUniform2fv(u_fogt, 64, l->fog[s->fog][0]); fog = s->fog; } }
+        SAY(pale, pale ? 4 / far_fade[nwk_reach][0] : 0, pale ? 4 / far_fade[nwk_reach][1] : 0, pale && solid && !soft) pUniform3f(u_pale, x_[0], x_[1], x_[2]); SAID
+        SAY1(col0, s->c0) rgbf(u_col0, s->c0); } SAY1(col1, s->c1) rgbf(u_col1, s->c1); } SAY1(key, s->key) rgbf(u_key, s->key); }
+        if (!told_any) told.fog = -1, told.fogc = ~s->fogc;
+        if (s->fm & 1) { if (told.fogc != s->fogc) rgbf(u_fogc, told.fogc = s->fogc); if (told.fog != s->fog) pUniform2fv(u_fogt, 64, l->fog[told.fog = s->fog][0]); }
+        if (!told_any) told.pic = told.there = 0;
         if (s->t) {
-            const int want = s->t->fine && rgl_max_aniso ? rgl_filter < rgl_max_aniso ? rgl_filter : rgl_max_aniso : 1;
-            if (s->holes == 5) { pActiveTexture(TEX0 + 1); glBindTexture(GL_TEXTURE_2D, s->t->there); if (s->t->aniso != want) glTexParameterf(GL_TEXTURE_2D, 0x84FE, (float)want); pActiveTexture(TEX0); }
-            glBindTexture(GL_TEXTURE_2D, s->t->id);
-            if (s->t->aniso != want) { glTexParameterf(GL_TEXTURE_2D, 0x84FE, (float)want); s->t->aniso = want; }
+            const int want = s->t->fine && rgl_max_aniso ? rgl_filter < rgl_max_aniso ? rgl_filter : rgl_max_aniso : 1; const bool other = s->t->aniso != want;
+            if (s->holes == 5 && (told.there != s->t->there || other)) { pActiveTexture(TEX0 + 1); glBindTexture(GL_TEXTURE_2D, told.there = s->t->there); if (other) glTexParameterf(GL_TEXTURE_2D, 0x84FE, (float)want); pActiveTexture(TEX0); }
+            if (told.pic != s->t->id || other) glBindTexture(GL_TEXTURE_2D, told.pic = s->t->id);
+            if (other) { glTexParameterf(GL_TEXTURE_2D, 0x84FE, (float)want); s->t->aniso = want; }
         }
-        const Gv *const v = l->v;
-        pVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &v->x); pVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Gv), &v->u); pVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), v->c); pVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Gv), v->box);
+        told_any = true;
         glDrawArrays(GL_TRIANGLES, b->first, b->n);
         rgl_drawcalls++;
     }
@@ -712,6 +753,7 @@ bool rgl_init(void)
     targets();
     pBindFramebuffer(FB, 0);
     if (glGetError()) { fprintf(stderr, "[GL] set-up error\n"); return false; }
+    clock_find();
     voodoo_sink = &sink; nwk_draw_between = draw_between; if (game == &games[THRILLD]) { nwk_far = far_step; far_keeps = true; }
     return true;
 }
@@ -778,7 +820,7 @@ void rgl_compose(void)
     pBindFramebuffer(FB, fbo[FINAL]); glViewport(0, 0, cw, ch); glDisable(GL_SCISSOR_TEST);
     if (nwk_voodoo(nwk_shown)->reg[V_INIT1] >> 12 & 1) { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); } else blit(fbo[nwk_shown], fbo[FINAL], 0, 0, cw, ch);
     pBindFramebuffer(FB, fbo[FINAL]);
-    layer(psac_changed());
+    const uint64_t from = tick(); layer(psac_changed()); spent(RGL_TILEMAP, from);
 }
 void rgl_black(int ww, int wh) { pBindFramebuffer(FB, 0); glDisable(GL_SCISSOR_TEST); glViewport(0, 0, ww, wh); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
 void rgl_show(int ww, int wh, int x, int y, int w, int h, bool sharp)

@@ -3,6 +3,7 @@
 #define GLF_H
 #include "eng_gl.h"
 #include <stdbool.h>
+#include <stddef.h>
 #ifndef APIENTRY
 #define APIENTRY
 #endif
@@ -13,7 +14,7 @@ enum { FB = 0x8D40, READ_FB = 0x8CA8, DRAW_FB = 0x8CA9, COLOR0 = 0x8CE0, DEPTH_A
     F(GLint, GetUniformLocation, (GLuint, const char *)) F(void, Uniform1i, (GLint, GLint)) F(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint)) F(void, Uniform2i, (GLint, GLint, GLint)) F(void, Uniform2f, (GLint, GLfloat, GLfloat)) F(void, Uniform3f, (GLint, GLfloat, GLfloat, GLfloat)) F(void, Uniform2fv, (GLint, GLsizei, const GLfloat *)) F(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
     F(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) F(void, EnableVertexAttribArray, (GLuint)) F(void, DisableVertexAttribArray, (GLuint)) \
     F(void, ActiveTexture, (GLenum)) F(void, GenFramebuffers, (GLsizei, GLuint *)) F(void, BindFramebuffer, (GLenum, GLuint)) F(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
-    F(GLenum, CheckFramebufferStatus, (GLenum)) F(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) F(void, BindBuffer, (GLenum, GLuint)) \
+    F(GLenum, CheckFramebufferStatus, (GLenum)) F(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) F(void, BindBuffer, (GLenum, GLuint)) F(void, GenBuffers, (GLsizei, GLuint *)) F(void, BufferData, (GLenum, ptrdiff_t, const void *, GLenum)) \
     F(void, GenRenderbuffers, (GLsizei, GLuint *)) F(void, BindRenderbuffer, (GLenum, GLuint)) F(void, RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei)) \
     F(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint)) F(void, DeleteRenderbuffers, (GLsizei, const GLuint *))
 #define F(r, n, a) extern r (APIENTRY *p##n) a;
