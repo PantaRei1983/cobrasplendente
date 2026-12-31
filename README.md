@@ -6,7 +6,7 @@
   <img width="50%" alt="Cobra Splendente" src="logo/Cobra_Splendente_logo.jpg" />
 </p>
 
-Two of Konami's arcade boards on a PC, by static recompilation:
+Five of Konami's arcade boards on a PC, by static recompilation:
 
 - the **Cobra**, with its two games, **Racing Jam DX** and **Fighting Wu-Shu 2nd!**: three PowerPC CPUs (603 main, 604 graphics, 403 sub) and a disk;
 - the **NWK-TR**, with **Racing Jam**, **Racing Jam: Chapter II** and **Thrill Drive**: a PowerPC 403, a 68000 for the sound, and two video boards that draw the
