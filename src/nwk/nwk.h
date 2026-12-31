@@ -21,7 +21,12 @@ extern bool nwk_original;                      /* 55.21 Hz, not 60 */
 extern bool nwk_slow;                          /* the SHARCs only as fast as the board's */
 extern int nwk_quick;                          /* how many times faster than the machine's the SHARCs run at 60 Hz */
 extern uint32_t nwk_list_words;                /* how long the last list of drawing commands was, of 16384 words */
-extern int nwk_reach;                          /* Thrill Drive: how far one sees: 0 as the arcade, 1 and 2 the whole course, but for what looks small from there */
+extern int nwk_reach;                          /* Thrill Drive: how far one sees: 0 as the arcade, 1 and 2 the whole course, but for what looks small */
+extern struct NwkFar { uint32_t from, to; } nwk_far_list;                     /* Thrill Drive: where our own models stand in the list now being made, in halfwords; from 0: it has none */
+extern void (*nwk_far)(int what, bool between);                               /* the SHARC comes to the n-th of them; or: */
+enum { FAR_LIST = -1 /* a new list begins */, FAR_HERE = -2 /* it has come to their place */, FAR_PAST = -3 /* and past it */ };
+extern float nwk_view_width, nwk_view_at[4];   /* half of what the view shows, for a distance of 1; where on the screen its middle is, and how large a unit is there */
+extern float nwk_view[12];                     /* where the origin is for the camera, and its three directions: side, up, back, by x, by y, by z */
 extern uint32_t nwk_model;                     /* Thrill Drive: the number of the model being drawn */
 extern bool nwk_sixty;                         /* Thrill Drive: a picture between two of its 30 a second (between.h) */
 extern bool (*nwk_draw_between)(bool begin);   /* the renderer: what follows is that picture; it is whole */

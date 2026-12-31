@@ -16,8 +16,8 @@
 #include <string.h>
 
 enum { LEFT = 0x3820, RIGHT = 0x382c, AHEAD = 0x3838, RANGE = 0x3854, HEIGHT = 0x3858, FAR_OFF = 0x18000, HILLS = 0x8000, FINE = 60000, PIECES = 256 };
-enum { DRAW = 0x8001f8b0, MINE = 0x60000000 /* where the 403 finds our tables */, ENTRY = 0x28, ALL = 4096, MOST = 1536, FARTHER = 0xb000, LIST_MOST = 13500 /* of 16384 words */, WORDS = 9, PIECE_TIME = 130 };
-typedef struct { int32_t x, y, z; int16_t section, r; uint8_t entry[ENTRY]; } Piece;
+enum { DRAW = 0x8001f8b0, MINE = 0x60000000 /* where the 403 finds our tables */, ENTRY = 0x28, ALL = 4096, MOST = 1536, FARTHER = 0xb000, LIST_MOST = 13500 /* of 16384 words */, WORDS = 9, PIECE_TIME = 130, AGAIN = 10 /* pieces made anew in a picture */, NEAR = 9000 /* what is not farther is left to the game */ };
+typedef struct { int32_t x, y, z; int16_t section, also, r; uint8_t entry[ENTRY]; } Piece;           /* also: the way back has the same pieces once more, as another section */
 static CodeFn draw, seen[2];
 static uint32_t kind_at, kind;                 /* the course's kind, set aside for one picture */
 static int32_t horizon = FAR_OFF;
@@ -72,8 +72,7 @@ void scenery_restore(void) { if (kind_at) { set(kind_at, (int32_t)kind); kind_at
 static uint32_t seen0(Cpu *c, uint32_t pc) { widen(); return seen[0](c, pc); }
 static uint32_t seen1(Cpu *c, uint32_t pc) { widen(); return seen[1](c, pc); }
 /* ---- Thrill Drive */
-int nwk_reach = 1;
-static const float small[3] = { 0, 60, 300 };              /* not drawn: what is smaller than half the picture's width divided by this */
+static const float small[3] = { 0, 200, 400 };              /* not drawn: what is smaller than half the picture's width divided by this */
 static int16_t half_(uint32_t a) { return (int16_t)be16(ram(a)); }
 /* A camera, the driver's or the mirror's, set up anew for each picture: how far it sees (74, and 7c for what moves), how wide at the sides (64, for 256 ahead), the
  * same as a plane (84, 88, its length 8c) */
@@ -81,8 +80,8 @@ static void look_on(uint32_t r2)
 {
     static int32_t made[8]; static int at;
     const uint32_t k = (uint32_t)get(r2 + 0x7c); const int32_t side = get(k + 0x64);
-    const bool known = nwk_reach && get(k + 0x74) >= 0x4000;               /* the same picture's */
-    if (nwk_reach && !known) { const bool ahead = get(k + 0x74) > 0x2000; if (ahead) set(k + 0x7c, FARTHER); set(k + 0x74, ahead ? FARTHER : 0x4000); }
+    const int32_t reach = get(k + 0x74); const bool known = nwk_reach && (reach >= 0x4000 || reach & 1);          /* the same picture's */
+    if (nwk_reach && !known) { const bool ahead = reach > 0x2000; if (ahead) set(k + 0x7c, FARTHER); set(k + 0x74, ahead ? FARTHER : nwk_reach == 2 ? 0x4000 : reach | 1); }
     if (known || !scene_far || wide_k == 1) return;
     if (!nwk_reach) for (int i = 0; i < 8; i++) if (made[i] == side) return;
     const double far = get(k + 0x88) * (double)wide_k, a = get(k + 0x84);
@@ -92,7 +91,9 @@ static void look_on(uint32_t r2)
 typedef struct { float side[3], ahead[3], wide, lean; int32_t at[3]; } Eye;
 static Eye eye_of(uint32_t k)
 {
+    const float drawn = nwk_view_width;           /* from behind the car one sees wider than the 403's planes say */
     Eye e = { .wide = (float)get(k + 0x64) / 256, .at = { get(k + 0x48), get(k + 0x4c), get(k + 0x50) } };
+    if (drawn > e.wide && drawn < 6) e.wide = drawn;
     e.lean = sqrtf(1 + e.wide * e.wide);
     for (uint32_t i = 0; i < 3; i++) { e.side[i] = (float)get(k + 0x18 + 12 * i) / 32768; e.ahead[i] = (float)-get(k + 0x20 + 12 * i) / 32768; }
     return e;
@@ -101,7 +102,7 @@ static Eye eye_of(uint32_t k)
 static float sees(const Eye *e, int32_t x_, int32_t y_, int32_t z_, float r)
 {
     const float x = (float)(x_ - e->at[0]), y = (float)(y_ - e->at[1]), z = (float)(z_ - e->at[2]), d = x * e->ahead[0] + y * e->ahead[1] + z * e->ahead[2];
-    if (d < -r || fabsf(x * e->side[0] + y * e->side[1] + z * e->side[2]) > d * e->wide + r * e->lean || r * small[nwk_reach] < d * e->wide) return -1;
+    if (d < -r || (nwk_reach && d - r > far_fade[nwk_reach][1]) || fabsf(x * e->side[0] + y * e->side[1] + z * e->side[2]) > d * e->wide + r * e->lean || r * small[nwk_reach] < d * e->wide) return -1;
     return d > 0 ? d : 0;
 }
 /* The rest of the course. The function at 1f8b0 goes through the table of pieces and writes what is to be seen of them into the list for the SHARC. It runs some
@@ -111,15 +112,22 @@ static float sees(const Eye *e, int32_t x_, int32_t y_, int32_t z_, float r)
 static Piece piece[ALL]; static int pieces; static uint32_t pieces_of;
 static uint8_t mine_[0x10000]; static int chosen;
 static CodeFn draw_table, look[2]; static bool ours;
+/* the piece that stands there, or -1 */
+static int16_t shelf[1024], nextto[ALL];
+static unsigned shelf_of(int32_t x, int32_t z) { return ((uint32_t)x * 2654435761u ^ (uint32_t)z * 2246822519u) >> 22; }
+static int piece_at(int32_t x, int32_t y, int32_t z, int r) { int i = shelf[shelf_of(x, z)]; while (i >= 0 && (piece[i].x != x || piece[i].y != y || piece[i].z != z || piece[i].r != r)) i = nextto[i]; return i; }
 static void course_read(uint32_t r2, uint32_t course)
 {
     const uint32_t models = (uint32_t)get(course + 0x10), sine = (uint32_t)get(r2 + 0x38); uint32_t e = (uint32_t)get(course + 4);
-    pieces = 0; pieces_of = course;
+    static uint32_t from[ALL]; for (int i = 0; i < 1024; i++) shelf[i] = -1; pieces = 0; pieces_of = course;
     for (int n = 0; n < ALL && half_(e) != -1; n++, e += 0x1c) {
         if (half_(e + 0x16)) continue;         /* what can be run down or changes: the game has all of it at hand, and draws it by itself */
-        Piece *const p = &piece[pieces++]; uint8_t *const t = p->entry; const uint32_t k = models + ((uint32_t)(half_(e) - 0x498) & 0x3ff) * 4;
-        *p = (Piece){ .x = get(e + 4), .y = get(e + 8), .z = get(e + 12), .section = half_(e + 0x18), .r = half_(k) };
+        int twin = 0; while (twin < pieces && memcmp(ram(from[twin]), ram(e), 0x16)) twin++;
+        if (twin < pieces) { piece[twin].also = half_(e + 0x18); continue; }
+        from[pieces] = e; Piece *const p = &piece[pieces++]; uint8_t *const t = p->entry; const uint32_t k = models + ((uint32_t)(half_(e) - 0x498) & 0x3ff) * 4;
+        *p = (Piece){ .x = get(e + 4), .y = get(e + 8), .z = get(e + 12), .section = half_(e + 0x18), .also = -1, .r = half_(k) };
         const int rx = half_(e + 0x10), ry = half_(e + 0x12), rz = half_(e + 0x14); const bool turned = rx || ry || rz;
+        int16_t *const on = &shelf[shelf_of(p->x, p->z)]; nextto[p - piece] = *on; *on = (int16_t)(p - piece);
         t[0] = turned ? 0x80 : 0xa0; t[1] = (uint8_t)p->section; memcpy(t + 2, ram(e), 2); memcpy(t + 4, ram(k + 2), 2); memcpy(t + 6, ram(k), 2); memcpy(t + 8, ram(e + 4), 12);
         if (!turned) continue;
         const int sa = half_(sine + 2 * (uint32_t)(rz & 0xfff)), ca = half_(sine + 0x800 + 2 * (uint32_t)(rz & 0xfff)), sb = half_(sine + 2 * (uint32_t)(ry & 0xfff)), cb = half_(sine + 0x800 + 2 * (uint32_t)(ry & 0xfff)),
@@ -133,34 +141,49 @@ static int larger(const void *a, const void *b) { const float x = ((const Seen *
 static int farther(const void *a, const void *b) { const float x = ((const Seen *)a)->d, y = ((const Seen *)b)->d; return x > y ? -1 : x < y; }
 static void choose(uint32_t r2)
 {
-    static Seen seen_[ALL]; const uint32_t s = (uint32_t)get(r2 + 0x1f4); const Eye e = eye_of((uint32_t)get(r2 + 0x7c)); bool theirs[256] = { false }; int n = 0;
+    static Seen seen_[ALL], old_[ALL]; FarList *const l_ = &far_making; int nold = 0; const uint32_t s = (uint32_t)get(r2 + 0x1f4); const Eye e = eye_of((uint32_t)get(r2 + 0x7c)); bool theirs[256] = { false }; int n = 0;
+    l_->nkept = l_->nsent = 0;
     for (uint32_t j = 0; j < 16 && half_(s + 8 + 2 * j) != -1; j++) theirs[half_(s + 8 + 2 * j) & 255] = true;
     for (int i = 0; i < pieces; i++) {
-        const Piece *const p = &piece[i]; if (theirs[p->section & 255]) continue;
+        const Piece *const p = &piece[i]; const bool near = theirs[p->section & 255] || p->also >= 0 && theirs[p->also & 255]; if (near && !far_keeps) continue;
         const float d = sees(&e, p->x, p->y, p->z, p->r);
-        if (d >= 0) seen_[n++] = (Seen){ d, (float)p->r / (d + 1), i };
+        if (d < 0 || near && d < NEAR) continue;
+        const float dx = (float)(e.at[0] - p->x), dy = (float)(e.at[1] - p->y), dz = (float)(e.at[2] - p->z), l = sqrtf(dx * dx + dy * dy + dz * dz) + 1, to[3] = { dx / l, dy / l, dz / l }, size = (float)p->r / (d + 1);
+        const float old = far_keeps && d > p->r + 256 ? far_staleness(i, to, size) : -1;             /* not what the camera is in: that is cut at its sides */
+        if (old >= 0 && l_->nkept < FAR_MOST) { l_->kept[l_->nkept++] = (int16_t)i; if (old >= 1) old_[nold++] = (Seen){ d, old * size, i }; }
+        else seen_[n++] = (Seen){ d, size, i };
     }
+    /* of what is kept and old some is made anew: then it is in the list, and not shown from what is kept */
+    if (nold > AGAIN) { qsort(old_, (size_t)nold, sizeof *old_, larger); nold = AGAIN; }
+    for (int i = 0; i < nold; i++) { seen_[n++] = old_[i]; for (int k = 0; k < l_->nkept; k++) if (l_->kept[k] == old_[i].i) { l_->kept[k] = l_->kept[--l_->nkept]; break; } }
     /* the last list without what was put into it here, and how many pieces fit besides */
     int room = (LIST_MOST - ((int)nwk_list_words - WORDS * chosen)) / WORDS; if (room > MOST) room = MOST; if (room < 0) room = 0;
     if (n > room) { qsort(seen_, (size_t)n, sizeof *seen_, larger); n = room; }
     qsort(seen_, (size_t)n, sizeof *seen_, farther);         /* the farthest first: some have holes to see through */
     memset(mine_, 0, sizeof mine_); chosen = n;
-    for (int i = 0; i < n; i++) memcpy(mine_ + ENTRY * i, piece[seen_[i].i].entry, ENTRY);
+    for (int i = 0; i < n; i++) { memcpy(mine_ + ENTRY * i, piece[seen_[i].i].entry, ENTRY); l_->sent[l_->nsent++] = (int16_t)seen_[i].i; }
+    for (uint32_t i = 0; i < 3; i++) { l_->v.side[i] = e.side[i]; l_->v.ahead[i] = e.ahead[i]; l_->v.up[i] = (float)get((uint32_t)get(r2 + 0x7c) + 0x1c + 12 * i) / 32768; l_->v.at[i] = e.at[i]; }
+    l_->any = true;
 }
+float far_radius(int i) { return piece[i].r; }
+void far_place(int i, int32_t at[3]) { at[0] = piece[i].x; at[1] = piece[i].y; at[2] = piece[i].z; }
+FarList far_making; bool far_keeps; const float far_fade[3][2] = { { 0, 0 }, { 60000, 95000 }, { 110000, 170000 } };
+static uint32_t list_at(uint32_t r2) { return ((uint32_t)get((uint32_t)get((uint32_t)get(r2 + 8)) + 0x18) & 0xffff) / 2; }           /* where the 403 writes next, in halfwords */
 static uint32_t draw_all(Cpu *c, uint32_t pc)
 {
     const uint32_t r2 = c->g.r[2]; static uint32_t back, table; static int pass, passes;
     if (!ours || c->g.lr != DRAW) {            /* the game calls it */
         ours = false; nwk_quick = 3;
         const uint32_t course = (uint32_t)get(r2 + 0x1f0) + 20 * (uint32_t)(int8_t)*ram((uint32_t)get(r2 + 0x2c) + 0xb5);
-        if (!nwk_reach) { chosen = 0; return draw_table(c, pc); }
-        if (pieces_of != course) course_read(r2, course);
+        if (!nwk_reach) { chosen = 0; far_making.any = false; return draw_table(c, pc); }
+        if (pieces_of != course) { course_read(r2, course); far_forget(); }
         look_on(r2); choose(r2);
+        nwk_far_list.from = nwk_far_list.to = list_at(r2);
         if (!chosen) return draw_table(c, pc);
         nwk_quick = 24; ours = true; back = c->g.lr; table = (uint32_t)get(r2 + 0xacc); pass = 0; passes = (chosen + 255) / 256;
     }
     if (pass < passes) { set(r2 + 0xacc, (int32_t)(MINE + 256 * ENTRY * (uint32_t)pass++)); c->g.lr = DRAW; }
-    else { set(r2 + 0xacc, (int32_t)table); ours = false; c->g.lr = back; }
+    else { set(r2 + 0xacc, (int32_t)table); ours = false; c->g.lr = back; nwk_far_list.to = list_at(r2); }
     return draw_table(c, pc);
 }
 static uint32_t looks(Cpu *c, uint32_t pc, int which)       /* is a piece to be seen? r3 r4 r5: where it is, r6: its radius */
@@ -173,7 +196,9 @@ static uint32_t looks(Cpu *c, uint32_t pc, int which)       /* is a piece to be 
     look_on(c->g.r[2]);
     const uint32_t k = (uint32_t)get(c->g.r[2] + 0x7c);
     if (!nwk_reach || get(k + 0x74) != FARTHER) return look[which](c, pc);
-    const Eye e = eye_of(k); c->g.r[3] = sees(&e, (int32_t)c->g.r[3], (int32_t)c->g.r[4], (int32_t)c->g.r[5], (float)(int32_t)c->g.r[6]) >= 0; c->left -= 90;
+    const Eye e = eye_of(k); const float d = sees(&e, (int32_t)c->g.r[3], (int32_t)c->g.r[4], (int32_t)c->g.r[5], (float)(int32_t)c->g.r[6]);
+    const bool other = d >= NEAR && far_keeps && c->g.lr - DRAW < 0x57c && piece_at((int32_t)c->g.r[3], (int32_t)c->g.r[4], (int32_t)c->g.r[5], (int32_t)c->g.r[6]) >= 0;          /* chosen above, with the far ones */
+    c->g.r[3] = d >= 0 && !other; c->left -= 90;
     return c->g.lr;
 }
 static uint32_t look0(Cpu *c, uint32_t pc) { return looks(c, pc, 0); }

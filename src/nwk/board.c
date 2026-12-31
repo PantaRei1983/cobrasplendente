@@ -74,6 +74,7 @@ static void between_begin(void)                /* the 403 has just told the SHAR
     if (!kept) return;
     between_list(); state(&was, false); kept_at = nwk_frames;
 }
+static void far_begin(bool new);
 static bool at_rest(const Sharc *s) { return s->idle && !s->pending && !(s->dma_status | (uint32_t)s->dma_start[0] | (uint32_t)s->dma_start[1]); }
 static void between_draw(void)                 /* at the start of a frame */
 {
@@ -83,14 +84,36 @@ static void between_draw(void)                 /* at the start of a frame */
     state(&after, false);
     for (int i = nundo - 1; i >= 0; i--) { *undo[i].at = undo[i].old; if (undo[i].unit >= 0 && voodoo_sink) voodoo_sink->texels(cg[0].v, undo[i].unit, (uint32_t)((uint8_t *)undo[i].at - cg[0].v->tmu[undo[i].unit].ram)); }
     if (nundo) after.v.texels++;
-    state(&was, true); again = true; nwk_draw_between(true);
+    state(&was, true); again = true; nwk_draw_between(true); far_begin(false);
     for (int i = 0; i < 1000 && (!i || !at_rest(&sharc[0])); i++) sharc_run(&sharc[0], 20000);
     nwk_draw_between(false); again = false; state(&after, true);
 }
 
+/* Thrill Drive's far scenery (scenery.c, render.c). The program keeps what belongs to a view from 28220 on: 18 how near, 19 how far one sees, 32000 units */
+enum { VIEW = 0x28220, LOOK = 0x29c64 /* the camera of the scene, as the program has set it up: nwk_view */ };
+int nwk_reach = 1; struct NwkFar nwk_far_list; void (*nwk_far)(int what, bool between); static struct NwkFar far_now; static int far_n, far_at;
+static uint32_t *view_of(int i) { return &sharc[0].block[1][VIEW - 0x28000 + i]; }
+static float constant(int i) { float f; memcpy(&f, view_of(i), 4); return f; }
+float nwk_view_width, nwk_view_at[4], nwk_view[12];
+static void far_begin(bool new)
+{
+    if (new) {
+        far_now = nwk_far_list; nwk_far_list.from = nwk_far_list.to = 0;
+        const float f = constant(25), much = -4e6f, usual = -32000; const bool more = nwk_reach && far_now.from;
+        if (f == usual && more) memcpy(view_of(25), &much, 4); else if (f == much && !more) memcpy(view_of(25), &usual, 4);
+    }
+    far_at = far_n = 0; if (nwk_far) nwk_far(FAR_LIST, !new);
+}
+static inline void far_look(const Sharc *s, uint32_t h)
+{
+    if (!far_now.from || far_at > 1 || h < far_now.from) return;
+    if (!far_at) { far_at = 1; nwk_view_width = constant(26); { const float at[4] = { constant(18) / 16, 400 - constant(19) / 16, constant(20) / -16, constant(22) / -16 }; memcpy(nwk_view_at, at, sizeof at); } memcpy(nwk_view, view_of(LOOK - VIEW), sizeof nwk_view); nwk_far(FAR_HERE, again); }
+    if (h >= far_now.to) { far_at = 2; nwk_far(FAR_PAST, again); } else if (s->pc == 0x20dd9) nwk_far(far_n++, again);
+}
 static uint32_t dsp_r(Sharc *s, uint32_t a)
 {
     Cg *const c = &cg[s->board];
+    if (nwk_far && a < 0x420000 && a >= 0x400000 && !s->board) far_look(s, a & 0x7fff);
     if (a < 0x420000 && a >= 0x400000 && (s->pc == 0x20dd9 || s->pc == 0x20d4c)) nwk_model = shared_r(c, a);
     if (a < 0x420000 && a >= 0x400000 && s->board == 0) { uint32_t v; if (again) { if (between_read(a, &v)) return v; } else if (kept) between_note(s->pc, a, c->shared[c->bank ^ 1]); }
     if (a < 0x420000 && a >= 0x400000) { if (nwk_wide != 1 && view_at[s->board] && s->pc - view_at[s->board] < 5) return view_r(c, a, s->pc - view_at[s->board]); return shared_r(c, a); }
@@ -125,7 +148,7 @@ static void comm_w(uint32_t v, uint32_t mask)                             /* the
         c->bank = v >> 24 & 1; if (v >> 31) c->state |= 0x10; c->pci = v >> 29 & 1;
         sharc_reset(s, v >> 28 & 1);
         if (v >> 25 & 1) sharc_irq(s, 0, true);
-        if (v >> 26 & 1) { sharc_irq(s, 1, true); if (!cg_id) { nwk_list_words = list_words; list_words = 0; between_begin(); } }
+        if (v >> 26 & 1) { sharc_irq(s, 1, true); if (!cg_id) { nwk_list_words = list_words; list_words = 0; between_begin(); far_begin(true); } }
     }
     if (mask & 0x00ff0000) c->out3d = v >> 22 & 1;
     if (mask & 0xff) c->from_ppc[0] = v & 0xff;

@@ -11,7 +11,9 @@
 #include "nwk.h"
 #include "voodoo.h"
 #include "render.h"
+#include "scenery.h"
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +27,7 @@ static const char *const vs_text =
  * tex: 1 textured, 2 its coordinates divided by W, 4 single texels; its width, its height in texels, the depth bias. how: the alpha test's reference, a solid shape cut out by it: 1 at half, 2 softly */
 static const char *const fs_text =
     "#version 130\n"
-    "uniform sampler2D pic; uniform sampler2D there; uniform ivec4 state; uniform ivec4 tex; uniform vec4 col0; uniform vec4 col1; uniform vec4 fogc; uniform vec4 key; uniform vec2 fogt[64]; uniform vec2 how;\n"
+    "uniform sampler2D pic; uniform sampler2D there; uniform ivec4 state; uniform ivec4 tex; uniform vec4 col0; uniform vec4 col1; uniform vec4 fogc; uniform vec4 key; uniform vec2 fogt[64]; uniform vec3 pale; uniform vec2 how;\n"
     "centroid in vec3 tc; centroid in vec4 c; in vec4 lim; in float iw; out vec4 o;\n"
     "bool on(int v, int n) { return ((v >> n) & 1) != 0; }\n"
     "float unit(float a, float l, bool sub, float f, bool rev, float add, bool inv) { if (!rev) f = 255.0 - f; float v = clamp((sub ? a - l : a) * (f + 1.0) / 256.0 + add, 0.0, 255.0); return inv ? 255.0 - v : v; }\n"
@@ -73,6 +75,7 @@ static const char *const fs_text =
     "    r.rgb = clamp(g, 0.0, 255.0);\n"
     "  }\n"
     "  if (how.y > 1.5) r.a = cut * 255.0; else r.a *= seen;\n"
+    "  if (pale.y > 0.0) r.a = (pale.z > 0.5 ? 255.0 : r.a) * clamp((iw - pale.y) / (pale.x - pale.y), 0.0, 1.0);\n"
     "  o = r / 255.0; gl_FragDepth = floor(zb) / 65536.0;\n"
     "}\n";
 /* a finished layer over the picture; enlarged, its pixels keep their shape with edges one screen pixel wide */
@@ -88,7 +91,7 @@ float wide_k = 1; bool wide_edges = true;
 enum { A2C = 0x809E /* alpha to coverage */, FINAL = 2, WORK = 3 };
 static GLuint prog, flat, layer_tex, fbo[4], color[4], depth;    /* each board's last picture, the finished one, room to work in */
 static GLuint many[2]; static int samples;     /* with several samples a pixel, its own buffer and depth */
-static GLint u_state, u_tex, u_col0, u_col1, u_fogc, u_key, u_fogt, u_how, u_flat_screen, u_part, u_rows;
+static GLint u_state, u_tex, u_col0, u_col1, u_fogc, u_key, u_fogt, u_how, u_pale, u_flat_screen, u_part, u_rows;
 static int cw, ch, want_w = 512, want_h = 400;
 
 /* ---- textures ------------------------------------------------------------------------------------------------------------------------------------ */
@@ -197,17 +200,18 @@ static Tex *texture(Voodoo *v, int unit, int holes)
     now[v->board][unit].change = t->change; now[v->board][unit].texels = v->texels; now[v->board][unit].holes = holes; now[v->board][unit].fine = fine; now[v->board][unit].key = key; now[v->board][unit].pal = pal; now[v->board][unit].t = x;
     return x;
 }
+static void far_gone(const Tex *t);
 static void sweep(void)                        /* those not used for some seconds go */
 {
     static int at;
-    for (int n = 0; n < 32; n++, at = (at + 1) % BUCKETS) for (Tex **p = &bucket[at]; *p; ) { Tex *const x = *p; if (nwk_frames - x->used < KEEP || nwk_frames < x->used) { p = &x->next; continue; } *p = x->next; glDeleteTextures(1, &x->id); if (x->there) glDeleteTextures(1, &x->there); free(x); ntex--; }
+    for (int n = 0; n < 32; n++, at = (at + 1) % BUCKETS) for (Tex **p = &bucket[at]; *p; ) { Tex *const x = *p; if (nwk_frames - x->used < KEEP || nwk_frames < x->used) { p = &x->next; continue; } far_gone(x); *p = x->next; glDeleteTextures(1, &x->id); if (x->there) glDeleteTextures(1, &x->there); free(x); ntex--; }
 }
 
 /* ---- the lists ------------------------------------------------------------------------------------------------------------------------------------- */
 typedef struct { float x, y, w, u, v, q, c[4], box[4]; } Gv;          /* box: the texels a flat shape may show, from middle to middle */
-typedef struct { uint32_t cp, fz, am, fm, za, c0, c1, key, fogc, cx, cy; int fog, holes, tex; int model; bool flat, small, cabin; Tex *t; } State;          /* small: a view smaller than the screen; cabin: the inside of the car */
+typedef struct { uint32_t cp, fz, am, fm, za, c0, c1, key, cx, cy; int holes, tex, model; uint32_t fogc; int fog; bool pale, flat, small, cabin; Tex *t; } State;          /* pale: scenery, that fades with the distance; small: a view smaller than the screen; cabin: the inside of the car */
 typedef struct { State s; int first, n, kind; } Batch;                 /* kind 0 triangles, 1 a fill */
-typedef struct { Batch *b; Gv *v; GLfloat (*fog)[64][2]; int nb, nv, nf, rb, rv, rf; uint32_t fogs; bool ready, scene; } List;         /* scene: something in three dimensions is in it */
+typedef struct { Batch *b; Gv *v; GLfloat (*fog)[64][2]; int nb, nv, nf, rb, rv, rf; uint32_t fogs; bool ready, scene; int far_b, far_n; } List;         /* scene: something in three dimensions is in it; far_b: before which batch the kept scenery belongs, -1 none; far_n: its batches */
 static List list[2][2]; static int now[2];     /* of each board: the one being made, the last whole one */
 static List middle; static bool between;       /* a picture between two (between.h) */
 static List *making(const Voodoo *v) { return between ? &middle : &list[v->board][now[v->board]]; }
@@ -260,6 +264,142 @@ static int alpha_at(uint32_t cp, uint32_t c0, uint32_t ta)               /* what
     int r = ((int)(cp >> 17 & 1 ? 0 : a) - (int)(cp >> 18 & 1 ? l : 0)) * (int)(k + 1) / 256 + (int)(cp >> 23 & 3 ? l : 0); r = r < 0 ? 0 : r > 255 ? 255 : r;
     return cp >> 25 & 1 ? 255 - r : r;
 }
+
+/* ---- Thrill Drive's far scenery ------------------------------------------------------------------------------------------------------------------- */
+/* What the SHARC makes of a far piece hardly changes from one picture to the next, but costs it as much each time. So the triangles it has made are kept, taken
+ * back from the screen into the course's space, and shown again from the camera of each later picture. A piece is made anew when the camera has come nearer or
+ * looks at it from another side, and every few seconds */
+typedef struct { State s; int first, n; } FarPart;
+typedef struct { FarPart *part; Gv *v; int np, nv, rp, rv; float to[3], size; uint32_t at; bool any, part_of; } FarKept;       /* part_of: some of it was perhaps beside the picture, and is missing */
+static FarKept far_kept[FAR_MOST], far_new; static FarList far_now; static int far_piece = -1, far_filter; static bool far_whole, far_begun; static State far_onto;
+enum { FAR_AGE = 420 };                        /* frames */
+void far_forget(void) { for (int i = 0; i < FAR_MOST; i++) far_kept[i].any = false; far_piece = -1; }
+static void far_gone(const Tex *t) { for (int i = 0; i < FAR_MOST; i++) if (far_kept[i].any) for (int k = 0; k < far_kept[i].np; k++) if (far_kept[i].part[k].s.t == t) far_kept[i].any = false; }
+float far_staleness(int i, const float to[3], float size)
+{
+    const FarKept *const k = i < FAR_MOST ? &far_kept[i] : NULL;
+    if (!k || !k->any || far_filter != rgl_filter) return -1;
+    for (int p = 0; p < k->np; p++) if (k->part[p].s.t && !k->part[p].s.t->stamp) return -1;       /* its textures have changed in the board's memory */
+    const float side = 1 - (to[0] * k->to[0] + to[1] * k->to[1] + to[2] * k->to[2]), near_ = size / k->size, age = (float)(nwk_frames - k->at) / (k->part_of ? FAR_AGE / 14 : FAR_AGE);
+    const float a = side / 0.0035f, b = near_ > 1 ? (near_ - 1) / 0.35f : (1 / near_ - 1) / 1.5f;               /* 5 degrees; a third larger */
+    return a > b ? a > age ? a : age : b > age ? b : age;
+}
+static int far_way(const State *s);
+static void far_take(const State *s, const Gv *g)      /* a triangle of the piece the SHARC is at */
+{
+    FarKept *const k = &far_new; const FarView *const e = &far_now.v; int32_t o[3]; far_place(far_now.sent[far_piece], o);
+    if (!k->np || memcmp(&k->part[k->np - 1].s, s, sizeof *s)) { k->part = room(k->part, k->np, &k->rp, sizeof *k->part); k->part[k->np++] = (FarPart){ *s, k->nv, 0 }; }
+    k->v = room(k->v, k->nv + 3, &k->rv, sizeof *k->v);
+    for (int i = 0; i < 3; i++) {
+        Gv *const p = &k->v[k->nv++]; *p = g[i];
+        if (s->small || far_way(s) && ((s->cp & 3) != 1 || far_way(s) == 1 && s->c0) || g[i].x < 0.6f || g[i].x > 511.4f || g[i].y < 16.6f || g[i].y > 399.4f || g[i].w <= 0) far_whole = false;              /* cut at the picture's edge */
+        const float z = 4 / g[i].w, x = (g[i].x - nwk_view_at[0]) / nwk_view_at[2] * z, y = (nwk_view_at[1] - g[i].y) / nwk_view_at[3] * z;
+        for (int j = 0; j < 3; j++) (&p->x)[j] = (float)(e->at[j] - o[j]) + x * e->side[j] + y * e->up[j] + z * e->ahead[j];
+        p->u /= g[i].w; p->v /= g[i].w; p->q /= g[i].w;
+    }
+    k->part[k->np - 1].n += 3;
+}
+static void far_done(void)                     /* and that was all of it */
+{
+    if (far_piece < 0) return;
+    const int id = far_now.sent[far_piece]; FarKept *const k = &far_kept[id];
+    if (far_whole && id < FAR_MOST) {
+        const FarKept old = *k; int32_t o[3]; float l = 0, d = 0; far_place(id, o);
+        *k = far_new; far_new = old; k->any = true; k->at = nwk_frames - (uint32_t)(id * 7 % 90);            /* not all of them again at once */
+        for (int j = 0; j < 3; j++) { k->to[j] = (float)(far_now.v.at[j] - o[j]); l += k->to[j] * k->to[j]; d -= k->to[j] * far_now.v.ahead[j]; }
+        l = sqrtf(l) + 1; for (int j = 0; j < 3; j++) k->to[j] /= l;
+        float x = 0; for (int j = 0; j < 3; j++) x -= k->to[j] * l * far_now.v.side[j];
+        k->size = far_radius(id) / (d + 1); k->part_of = !k->np || d < 1 || (fabsf(x) + far_radius(id)) * nwk_view_at[2] > d * 256;
+    }
+    far_new.np = far_new.nv = 0; far_piece = -1;
+}
+typedef struct { const FarPart *f; int first, shift; bool blend; float d; } FarPut;
+static int far_order(const void *a, const void *b)     /* what is alike together, so that it is drawn at once; what one sees through last, and the farthest of it first */
+{
+    const FarPut *const x = a, *const y = b;
+    if (x->blend != y->blend) return x->blend - y->blend;
+    if (x->blend) return x->d > y->d ? -1 : x->d < y->d;
+    if (x->f->s.t != y->f->s.t) return x->f->s.t < y->f->s.t ? -1 : 1;
+    return memcmp(&x->f->s, &y->f->s, offsetof(State, fogc));
+}
+static bool far_alike(const State *a, const State *b) { return a->t == b->t && !memcmp(a, b, offsetof(State, fogc)); }
+static void far_show(List *l, const FarView *e)
+{
+    static Gv *v; static int rv; static FarPut *put; static int rp; int nv = 0, np = 0;
+    const float mx = nwk_view_at[0], my = nwk_view_at[1], fx = nwk_view_at[2], fy = nwk_view_at[3]; const State onto = far_onto; l->far_b = l->nb; l->far_n = 0;
+    for (int i = 0; i < far_now.nkept; i++) {
+        const FarKept *const k = &far_kept[far_now.kept[i]]; if (!k->any) continue;
+        int32_t o[3]; far_place(far_now.kept[i], o); const float c[3] = { (float)(o[0] - e->at[0]), (float)(o[1] - e->at[1]), (float)(o[2] - e->at[2]) };
+        v = room(v, nv + k->nv, &rv, sizeof *v); Gv *const to = v + nv; bool behind = false;
+        for (int j = 0; j < k->nv; j++) {
+            const Gv *const f = &k->v[j]; Gv *const p = &to[j]; *p = *f;
+            const float x = f->x + c[0], y = f->y + c[1], z = f->w + c[2], a = x * e->ahead[0] + y * e->ahead[1] + z * e->ahead[2];
+            if (a < 50) { behind = true; break; }
+            p->w = 4 / a; p->x = mx + fx * (x * e->side[0] + y * e->side[1] + z * e->side[2]) / a; p->y = my - fy * (x * e->up[0] + y * e->up[1] + z * e->up[2]) / a;
+            if (onto.small) p->x = small_x(&onto, p->x);
+            p->u = f->u * p->w; p->v = f->v * p->w; p->q = f->q * p->w;
+        }
+        if (behind) continue;
+        put = room(put, np + k->np, &rp, sizeof *put);
+        for (int p = 0; p < k->np; p++) { const State *const s = &k->part[p].s; put[np++] = (FarPut){ &k->part[p], nv + k->part[p].first, 0, s->am >> 4 & 1 && !((s->am >> 8 & 15) == 4 && !(s->am >> 12 & 15)), 1 / to->w }; if (s->t) s->t->used = nwk_frames; }
+        nv += k->nv;
+    }
+    qsort(put, (size_t)np, sizeof *put, far_order);
+    l->v = room(l->v, l->nv + nv, &l->rv, sizeof *l->v);
+    for (int i = 0; i < np; i++) {
+        const FarPart *const f = put[i].f;
+        State want = f->s; want.cx = onto.cx; want.cy = onto.cy; want.small = onto.small;
+        if (!l->far_n || !far_alike(&l->b[l->nb - 1].s, &want)) { l->b = room(l->b, l->nb, &l->rb, sizeof *l->b); l->b[l->nb++] = (Batch){ want, l->nv, 0, 0 }; l->far_n++; }
+        memcpy(l->v + l->nv, v + put[i].first, (size_t)f->n * sizeof *v); l->nv += f->n; l->b[l->nb - 1].n += f->n;
+    }
+}
+/* The fog may have changed since, and there is lightning: for some moments a colour is added to all that is solid (color0) while its own light goes down, and at its
+ * height nothing is left of the textures (color1 instead). What is kept gets all this from what the SHARC draws after it, by the two ways in which its shapes are coloured */
+static int far_way(const State *s) { return (s->cp & ~3u) == 0xc006c14 ? 1 : (s->cp & ~3u) == 0xc002c14 ? 2 : 0; }
+static void far_light(List *l)
+{
+    if (l->far_b < 0) return;
+    const State *fog = NULL, *way[3] = { NULL }; const int end = l->far_b + l->far_n; const bool small = l->far_n && l->b[l->far_b].s.small;
+    for (int i = end; i < l->nb && !(fog && way[1] && way[2]); i++) {
+        const State *const s = &l->b[i].s; if (l->b[i].kind || s->flat || s->cabin || s->small != small) continue;
+        if (!fog && s->fm & 1) fog = s;
+        if (far_way(s) && !way[far_way(s)]) way[far_way(s)] = s;
+    }
+    for (int k = l->far_b; k < end; k++) {
+        State *const s = &l->b[k].s; const State *const w = way[far_way(s)];
+        if (!fog) s->fm &= ~1u; else if (s->fm & 1) { s->fog = fog->fog; s->fogc = fog->fogc; }
+        if (!far_way(s) || !w) continue;
+        s->cp = w->cp; s->c0 = w->c0; s->c1 = w->c1;
+        if (far_way(s) == 1 && s->c0) { const float light = 1 - (float)(s->c0 >> 16 & 255) / 116; for (int i = l->b[k].first; i < l->b[k].first + l->b[k].n; i++) l->v[i].c[3] *= light > 0 ? light : 0; }
+    }
+    l->far_b = -1;
+}
+/* The camera as the SHARC has it: from behind the car it leans with the car, which the 403 does not keep, and in a picture between two it is half way */
+static bool far_look_from(FarView *e)
+{
+    const float *const m = nwk_view + 3; float like = 0, *const row[3] = { e->side, e->up, e->ahead }; double at[3] = { 0, 0, 0 };
+    for (int i = 0; i < 3; i++) like -= m[3 * i + 2] * e->ahead[i];
+    if (!(like > 0.9f && like < 1.1f)) return false;
+    for (int r = 0; r < 3; r++) for (int i = 0; i < 3; i++) { const float v = m[3 * i + r]; at[i] -= (double)v * nwk_view[r]; row[r][i] = r == 2 ? -v : v; }
+    for (int i = 0; i < 3; i++) if (fabs(at[i] - e->at[i]) > 5000) return false;
+    for (int i = 0; i < 3; i++) e->at[i] = (int32_t)lrint(at[i]);
+    return true;
+}
+static void far_step(int what, bool in_between)
+{
+    if (what == FAR_LIST) {
+        far_begun = false;
+        if (in_between) return;
+        far_done(); far_now = far_making; far_making.any = false;
+        if (far_filter != rgl_filter) { far_forget(); far_filter = rgl_filter; }
+        return;
+    }
+    if (!far_now.any) return;
+    if (what == FAR_HERE) { FarView v = far_now.v; if (!far_look_from(&v)) { far_now.any = in_between && far_now.any; } else { List *const l = in_between ? &middle : &list[0][now[0]]; far_begun = true; far_onto = state(nwk_voodoo(0), l); if (!in_between) far_now.v = v; far_show(l, &v); } return; }
+    if (in_between) return;
+    far_done();
+    if (what >= 0 && what < far_now.nsent) { far_piece = what; far_whole = true; }
+}
 static void s_triangle(Voodoo *v)
 {
     List *const l = making(v);
@@ -277,6 +417,7 @@ static void s_triangle(Voodoo *v)
         s.flat = !t->dx.w && !t->dy.w;
     } else s.flat = !v->wdx && !v->wdy;
     const int32_t X[3] = { v->ax, v->bx, v->cx }, Y[3] = { v->ay, v->by, v->cy };
+    s.pale = far_begun && !v->board && !s.flat;
     if (!l->nb || l->b[l->nb - 1].kind || memcmp(&l->b[l->nb - 1].s, &s, sizeof s)) { l->b = room(l->b, l->nb, &l->rb, sizeof *l->b); l->b[l->nb++] = (Batch){ s, l->nv, 0, 0 }; }
     l->v = room(l->v, l->nv + 3, &l->rv, sizeof *l->v);
     Gv *const g = l->v + l->nv;
@@ -304,6 +445,7 @@ static void s_triangle(Voodoo *v)
     }
     if (s.small) for (int i = 0; i < 3; i++) g[i].x = small_x(&s, g[i].x);
     if (!s.flat) l->scene = true; else if (!s.small) place(v, l, g, &s);
+    if (far_piece >= 0 && !between && !v->board && !s.flat) far_take(&s, g);
     l->nv += 3; l->b[l->nb - 1].n += 3;
 }
 static void s_fill(Voodoo *v)
@@ -407,6 +549,8 @@ static void play(int board, const List *l)
         pUniform4i(u_state, (GLint)s->cp, (GLint)s->fm, (GLint)s->am, s->holes == 4 ? 0 : s->holes == 5 && solid ? 6 : s->holes);
         pUniform4i(u_tex, s->t ? s->tex : 0, s->t ? s->t->w : 1, s->t ? s->t->h : 1, (int16_t)s->za);
         pUniform2f(u_how, cut && ref < 1 ? 127.5f : ref, soft ? 2 : cut ? 1 : 0);
+        const bool pale = s->pale && far_fade[nwk_reach][1] > 0; if (pale && solid && !soft) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+        if (pale) pUniform3f(u_pale, 4 / far_fade[nwk_reach][0], 4 / far_fade[nwk_reach][1], solid && !soft); else pUniform3f(u_pale, 0, 0, 0);
         rgbf(u_col0, s->c0); rgbf(u_col1, s->c1); rgbf(u_key, s->key);
         if (s->fm & 1) { rgbf(u_fogc, s->fogc); if (fog != s->fog) { pUniform2fv(u_fogt, 64, l->fog[s->fog][0]); fog = s->fog; } }
         if (s->t) {
@@ -526,18 +670,18 @@ static void s_swap(Voodoo *v)
     const int b = v->board; List *const l = &list[b][now[b]];
     if (between) return;
     if (l->nb) {
-        cockpit(l); l->ready = true; list[b][now[b] ^ 1].ready = false; now[b] ^= 1;
+        cockpit(l); far_light(l); l->ready = true; list[b][now[b] ^ 1].ready = false; now[b] ^= 1;
         targets(); play(b, l); fresh = true; scenes |= l->scene;
-        List *const n = &list[b][now[b]]; n->nb = n->nv = n->nf = 0; n->scene = false;
+        List *const n = &list[b][now[b]]; n->nb = n->nv = n->nf = 0; n->scene = false; n->far_b = -1;
     }
     if (!b) sweep();
 }
 static bool draw_between(bool begin)
 {
     between = begin;
-    if (begin) { middle.nb = middle.nv = middle.nf = 0; middle.scene = false; return true; }
+    if (begin) { middle.nb = middle.nv = middle.nf = 0; middle.scene = false; middle.far_b = -1; return true; }
     if (!middle.nb || middle.b[0].kind != 1) return false;
-    cockpit(&middle); targets(); play(0, &middle); fresh = true; scenes |= middle.scene;
+    cockpit(&middle); far_light(&middle); targets(); play(0, &middle); fresh = true; scenes |= middle.scene;
     return true;
 }
 static const VoodooSink sink = { s_triangle, s_fill, s_swap, s_texels };
@@ -548,7 +692,7 @@ bool rgl_init(void)
     prog = rgl_program(vs_text, fs_text); flat = rgl_program(vs_flat, fs_flat);
     if (!prog || !flat) return false;
 #define U(n) u_##n = pGetUniformLocation(prog, #n);
-    U(state) U(tex) U(col0) U(col1) U(fogc) U(key) U(fogt) U(how)
+    U(state) U(tex) U(col0) U(col1) U(fogc) U(key) U(fogt) U(how) U(pale)
 #undef U
     u_flat_screen = pGetUniformLocation(flat, "screen"); u_part = pGetUniformLocation(flat, "part"); u_rows = pGetUniformLocation(flat, "rows");
     pUseProgram(prog); pUniform1i(pGetUniformLocation(prog, "pic"), 0); pUniform1i(pGetUniformLocation(prog, "there"), 1); pUseProgram(flat); pUniform1i(pGetUniformLocation(flat, "pic"), 0); pUseProgram(0);
@@ -561,7 +705,7 @@ bool rgl_init(void)
     targets();
     pBindFramebuffer(FB, 0);
     if (glGetError()) { fprintf(stderr, "[GL] set-up error\n"); return false; }
-    voodoo_sink = &sink; nwk_draw_between = draw_between;
+    voodoo_sink = &sink; nwk_draw_between = draw_between; if (game == &games[THRILLD]) { nwk_far = far_step; far_keeps = true; }
     return true;
 }
 void rgl_size(int w, int h) { h = (h * 400 + rgl_lines / 2) / rgl_lines; want_w = w < 64 ? 64 : w > 8192 ? 8192 : w; want_h = h < 50 ? 50 : h > 8192 ? 8192 : h; }

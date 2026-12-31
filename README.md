@@ -31,8 +31,8 @@ Actual version is v0.50b (public beta, for Windows and Linux)
   filters, FXAA, SMAA and MSAA, wheel, force feedback, gamepad vibration, free play, quick start, 60 or 55.2 Hz, and "Wide sides": the scenery to the horizon.
 - **Thrill Drive at 60 pictures a second**: the arcade draws 30. Between two of them another is drawn, with every thing half way; the game's own speed does not
   change. Esc, Machine, Speed: "60 Hz, 60 fps", "60 Hz, 30 fps as the arcade", or "original, 55.2 Hz". At 60 Hz it does not slow down in busy places any more.
-- **Thrill Drive to the horizon**: the arcade shows a block or two, and buildings and hills appear all at once. Esc, Machine, "Draw distance": "far", "farthest" or the
-  arcade's own.
+- **Thrill Drive to the horizon**: the arcade shows a block or two, and buildings and hills appear all at once, mountains piece by piece. Esc, Machine, "Draw distance":
+  "far", "farthest" or the arcade's own. What is new on the horizon fades in, and the distance costs little: the game stays at 60 pictures a second.
 - **Racing Jam and Chapter II: every version in one**. Esc, Machine, "Cabinet" chooses the machine they were sold in (with a hand brake, a clutch and a gate of gears, or
   without), "Region" its country. MAME has a set for each; the program is the same, so the main set is enough.
 - **A launcher for Linux** (x86-64), the same as on Windows: it takes your files, gets the C compiler, builds the games, starts them and updates itself. One zip
@@ -372,8 +372,12 @@ All of `src/nwk/` runs on one thread, in turns of 100 us: the 403 (`src/ppc.c`, 
 - Thrill Drive's view from the driver's seat: the car's inside was made for a 4:3 picture. What crosses that picture's sides is cut there and drawn out to the screen's,
   the pillar and the dashboard each along the lines its outline has (`render.c`, `cockpit()`). The models are known by their numbers, table `800d1f18` of the 403's memory.
 - Scenery (`scenery.c`): the Racing Jams' function at `80028f68`, Chapter II's at `800298b0`, goes through the course's pieces for a camera's planes and range at `3820`;
-  both are given more to see. Thrill Drive's program keeps the pieces of three sections of the road in a table of 256, and `8001f8b0` goes through it. That runs up to six
+  both are given more to see. Thrill Drive's program keeps the pieces of three sections of the road in a table of 256, and `8001f8b0` goes through it. That runs some
   times more for a picture, with tables of our own: the pieces of all the other sections the camera has before it, unless they look small from there.
+- Thrill Drive's SHARC cuts everything off at 32000 units, a triangle at a time (memory `28239`): that made mountains grow piece by piece, and most of the work on
+  what is far was thrown away. The limit is moved away. The far pieces go through the SHARC once; `render.c` keeps the triangles that come out, takes them back into the
+  course's space with the camera at `29c64`, and shows them from the camera of each later picture. A piece is made anew when it is a third nearer, seen from 5 degrees
+  aside, or some seconds old, ten in a picture at most. Fog and lightning are taken from what the SHARC draws in the same picture.
 - Wheel and pedals: the converter gives 13 bits, a sign and 0 to 4095. When the programs start they take the wheel's place for its middle and the pedals' for their rest, and
   a certain way from there for all of it: Racing Jam 1536 to each side and 1216 for a pedal, Thrill Drive 1700 and 1100. `cobra.c` reads those from their memory, so that
   the player's full lock and floored pedal are the game's, and lets everything rest until they are learnt.
