@@ -248,6 +248,11 @@ static void place(Voodoo *v, List *l, Gv *g, const State *s)
     const bool drive = game == &games[THRILLD]; float lo = 1e9f, hi = -1e9f;
     const bool figure = drive ? g[0].w == 0.08f || fabsf(g[0].w - 0.04f) < 1e-5f : g[0].w >= 0.99f, panel = drive && !figure && (s->fz >> 5 & 7) == 7 && (g[0].y < 70 || g[0].y > 320);       /* Thrill Drive's boxes and dial come through a view: they are narrow already */
     if (!figure && !panel) return;
+    if (panel) {                               /* four triangles over the whole screen, a fade: no panel is as high */
+        float top = 1e9f, end = -1e9f;
+        for (int i = 0; i < 3; i++) { if (g[i].y < top) top = g[i].y; if (g[i].y > end) end = g[i].y; }
+        if (end - top > 300) return;
+    }
     /* Thrill Drive draws its results with such figures too: only the rev counter's needle says that it is a race */
     if (figure && (drive ? g[0].y > 330 && g[1].y > 330 && g[2].y > 330 && g[0].x < 100 : g[0].w > 1.1f)) race_at[v->board] = nwk_frames;      /* a rev counter's needle, a car on the map */
     if (wide_k == 1) return;
@@ -546,7 +551,7 @@ static void play(int board, const List *l)
         /* shapes cut out of a texture: the board shows a point as soon as anything of it is there; with finer textures it is cut at half, with several samples a pixel softly */
         const bool cut = s->am & 1 && (af >= 4 && af <= 6) && solid && s->tex && rgl_filter && s->holes; const float ref = (float)(s->am >> 24); const bool soft = solid && samples && (cut || s->holes == 2 || s->holes == 5);
         if (soft) glEnable(A2C); else glDisable(A2C);
-        pUniform4i(u_state, (GLint)s->cp, (GLint)s->fm, (GLint)s->am, s->holes == 4 ? 0 : s->holes == 5 && solid ? 6 : s->holes);
+        pUniform4i(u_state, (GLint)s->cp, (GLint)s->fm, (GLint)s->am, s->holes == 4 ? 0 : s->holes == 5 && (solid || s->fz >> 10 & 1) ? 6 : s->holes);          /* 5: a soft edge would let the sky through, when it keeps what is behind out by its depth */
         pUniform4i(u_tex, s->t ? s->tex : 0, s->t ? s->t->w : 1, s->t ? s->t->h : 1, (int16_t)s->za);
         pUniform2f(u_how, cut && ref < 1 ? 127.5f : ref, soft ? 2 : cut ? 1 : 0);
         const bool pale = s->pale && far_fade[nwk_reach][1] > 0; if (pale && solid && !soft) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
