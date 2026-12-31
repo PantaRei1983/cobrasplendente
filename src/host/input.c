@@ -1,6 +1,7 @@
 /* input.c -- see input.h. Keyboard, gamepad and mouse bindings are engine/eng_bind.c's; a wheel, a pedal set or a shifter (whatever SDL does not know
  * as a gamepad) is bound here, by moving it: every action can have one axis half, button or hat direction of one such device. */
 #include "input.h"
+#include "rec.h"
 #include "steer.h"
 #include "rumble.h"
 #include "../board.h"
@@ -398,7 +399,7 @@ void input_update(void)
             CarState c;
             const bool hand = pedal[2] > 0.3f;
             board_car(&c);
-            if (quick_bends && c.race && !c.quick && c.forward && c.kmh > 25 && fabsf(c.slide) < 12) { board_car_quick(); c.quick = true; }
+            if (quick_bends && c.race && !c.quick && c.forward && c.kmh > 25 && fabsf(c.slide) < 12) { rec_quick = true; c.quick = true; }
             pad.wheel = wheel;
             if (game->nwk) wheel = steer_speed(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, c.race ? c.kmh : 0, pad_sens * (game->handbrake ? 0.8f : 1.2f) / 100);
             else wheel = steer_pad(&pad, kl != kr ? (kr ? 1 : -1) : copysignf(m, s), kl != kr, hand, &c, (hand ? hand_sens : pad_sens) / 100.0f);

@@ -57,6 +57,7 @@ int  eng_disp_win_h(int k);
 void eng_disp_render_size(int *w, int *h);
 /* The picture's rectangle in drawable pixels (x, y from the top-left) for a render of bw x bh. */
 SDL_Rect eng_disp_picture_rect(int bw, int bh);
+void eng_fs_drawable(SDL_Window *w, int *ww, int *wh);   /* what is seen of the window, in pixels (eng_fullscreen.h) */
 bool eng_disp_sharp(void);                 /* the filter rt_end_rect wants: nearest (sharp / integer) or linear */
 void eng_disp_toggle_fullscreen(void);     /* F11: windowed <-> fullscreen (desktop) */
 

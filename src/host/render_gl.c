@@ -55,7 +55,7 @@ static const char *const fs_flat =
     "#version 130\nuniform sampler2D pic; uniform vec2 screen; in vec2 tc; out vec4 o;\n"
     "void main() { vec2 p = tc * screen, w = max(fwidth(p), vec2(1e-5)), f = floor(p - 0.5) + 0.5; o = texture(pic, (f + clamp((p - f - 0.5) / w + 0.5, 0.0, 1.0)) / screen); }\n";
 
-int rgl_light = 100, rgl_filter, rgl_drawcalls, rgl_lines = 384, rgl_aa, rgl_max_samples = 1, rgl_max_aniso;
+int rgl_light = 100, rgl_filter, rgl_look, rgl_drawcalls, rgl_lines = 384, rgl_aa, rgl_max_samples = 1, rgl_max_aniso;
 #define BELOW (ch - (int)(ch * (int64_t)rgl_lines / 400))        /* of the picture's own lines, those under the last one shown */
 static GLuint prog, flat, memtex, layer_tex, fbo[3], color[3], depth;    /* 0 back, 1 front (two buffers that change places), 2 the finished picture */
 enum { A2C = 0x809E /* alpha to coverage */ };

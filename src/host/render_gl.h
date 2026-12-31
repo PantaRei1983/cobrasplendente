@@ -12,6 +12,7 @@ void rgl_show(int win_w, int win_h, int x, int y, int w, int h, bool sharp);    
 void rgl_black(int win_w, int win_h);          /* into the window: nothing, for the menu and the hints to go over */
 void rgl_picture_size(int *w, int *h);
 bool rgl_read(unsigned char *rgb);             /* the finished picture, top row first */
+extern int rgl_look;                           /* rgl_filter as the machine knows it: when it changes, Thrill Drive's far scenery is made anew */
 extern int rgl_filter;                         /* 3D textures: 0 = the board's (bilinear), 1 = trilinear, 2 4 8 16 = with that much anisotropy */
 extern int rgl_aa;                             /* edges: aa.h */
 extern int rgl_max_samples, rgl_max_aniso;     /* what the card can do */

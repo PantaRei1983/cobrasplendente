@@ -48,7 +48,7 @@ int eng_disp_win_h(int k) { return BASE_H * k; }
 static void out_size(int *w, int *h)             /* the window's drawable, in pixels */
 {
     *w = BASE_W; *h = BASE_H;
-    if (win) SDL_GL_GetDrawableSize(win, w, h);
+    if (win) eng_fs_drawable(win, w, h);
     if (*w < 1 || *h < 1) { *w = BASE_W; *h = BASE_H; }
 }
 
@@ -125,7 +125,7 @@ static void apply_window_(int from_menu)
         if (!known && !from_menu && kept && *kept) {     /* kept on another monitor (or signal): not tried here */
             fprintf(stderr, "[DISPLAY] exclusive %dx%d was not kept on this monitor (%s, kept: %s): borderless full screen\n", got.w, got.h, id, kept);
             g_eng_disp.winmode = 1;
-            SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+            eng_fs_desktop(win);
             SDL_ShowCursor(SDL_DISABLE);
             return;
         }
@@ -261,6 +261,7 @@ void eng_disp_attach(SDL_Window *w)
 {
     win = w;
     if (g_eng_disp.winmode == 2) { apply_window_(0); }       /* exclusive: set the mode */
+    else if (g_eng_disp.winmode && !g_eng_disp_fixed_window) eng_fs_over(win);         /* before its first picture */
     else if (!g_eng_disp.winmode && g_eng_disp.scale > max_scale()) apply_window();   /* too big for this display: shrink */
     if (g_eng_disp.winmode) SDL_ShowCursor(SDL_DISABLE);
     if (volume_hook) volume_hook(g_eng_disp.volume);

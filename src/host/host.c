@@ -2,6 +2,7 @@
  * src/nwk/cobra.c makes look like a Cobra.
  *
  *   Esc menu (pad: R3, or Start held), F11 / Alt+Enter full screen, F12 screenshot, P pause; the rest is in the menu's Controls page.
+ * A session is recorded (rec.h); F9 keeps a copy; a recording dropped on the window or the program, or --replay FILE, is played. Tab: faster.
  * The player's ROM zip and CHD are looked for in roms/ and beside the program. Tests: --frames N, --shots F,F,.. PREFIX, --keys "F-F:start,.." */
 #include <SDL2/SDL.h>
 #ifdef _WIN32
@@ -9,6 +10,7 @@
 #include <direct.h>
 #define mkdir(p, m) _mkdir(p)
 #define chdir _chdir
+#define getcwd _getcwd
 #else
 #include <sys/stat.h>
 #include <unistd.h>
@@ -27,12 +29,15 @@
 #include "../wide.h"
 #include "../scene.h"
 #include "input.h"
+#include "rec.h"
 #include "../gfx.h"
 #include "../files.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <wchar.h>
 
 static SDL_Window *win;
 static SDL_GLContext glc;
@@ -42,6 +47,7 @@ static const char *nv_file;
 static const char *name_of(const char *end) { static char n[4][64]; static int k; snprintf(n[k = (k + 1) & 3], 64, "%s%s", game->base, end); return n[k]; }     /* "racingjam.cfg" */
 static const char *test_keys;                  /* --keys */
 static long frames_left = -1;
+static bool replayed, keep_rec, recording = true; static char drop[1024];      /* replayed: a recording is played, nothing is saved. drop: one to go on with */
 static uint32_t shots[64]; static int nshots; static const char *shot_prefix = "shot";
 
 static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv("COBRA_QUIET")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, game->title, what, win); }
@@ -49,13 +55,13 @@ static void fail(const char *what) { fprintf(stderr, "%s\n", what); if (!getenv(
 /* ---- the menu's Machine page -------------------------------------------------------------------------------------------------------------- */
 enum { LIGHT = 120 };                          /* as other versions of the game are shown on a PC (measured: 119 %) */
 static bool low_lag; static int lag_late, lag_frames;
-enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD, M_CABINET, M_REGION, M_REACH };
+enum { M_FREE, M_QUICK, M_SPEED, M_LAG, M_HUD, M_LIGHT, M_SIDES, M_ROAD, M_CABINET, M_REGION, M_REACH, M_REC };
 #ifdef NWK
-extern int nwk_cabinet, nwk_region, nwk_reach; extern bool nwk_sixty;                  /* src/nwk/nwk.h */
+extern int64_t nwk_clock; extern uint8_t nwk_ram[0x400000]; extern int nwk_cabinet, nwk_region, nwk_reach; extern bool nwk_sixty;                  /* src/nwk/nwk.h */
 static bool other_machine; static void machine_again(void);
 #endif
-static int m_n(void) { return game->nwk ? game->handbrake ? 7 : 9 : game->lan ? 8 : 4; }
-static int m_row(int r) { if (game->handbrake && r == 6) return M_REACH; if (game->nwk && r > 4) return M_SIDES + r - 5; static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
+static int m_n(void) { return (game->nwk ? game->handbrake ? 7 : 9 : game->lan ? 8 : 4) + 1; }
+static int m_row(int r) { if (r == m_n() - 1) return M_REC; if (game->handbrake && r == 6) return M_REACH; if (game->nwk && r > 4) return M_SIDES + r - 5; static const uint8_t wu[4] = { M_FREE, M_QUICK, M_LAG, M_SIDES }; return game->lan ? r : wu[r]; }
 static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 {
     r = m_row(r);
@@ -65,6 +71,7 @@ static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
     if (r == M_REACH) { static const char *const how[3] = { "arcade: a block or two", "far", "farthest (for a fast PC)" }; snprintf(l, ln, "Draw distance"); snprintf(v, vn, "%s", how[nwk_reach]); return; }
     if (r == M_REGION) { snprintf(l, ln, "Region"); snprintf(v, vn, "%s", land[nwk_region]); return; }
 #endif
+    if (r == M_REC) { snprintf(l, ln, "Session recording"); snprintf(v, vn, "%s", replayed ? "a recording is being played" : recording ? "ON (F9 keeps a copy)" : "OFF"); return; }
     if (r == M_SIDES) { snprintf(l, ln, "Wide sides"); snprintf(v, vn, "%s", !game->lan || game->handbrake ? scene_far ? "ON" : "OFF (arcade: made for 4:3)" : scene_far ? "ON (scenery to the horizon)" : "OFF (arcade: by distance, for 4:3)"); }
     else if (r == M_ROAD) { snprintf(l, ln, "Course in the distance"); snprintf(v, vn, "%s", scene_fine ? "detailed from far off" : "arcade: coarse until near"); }
     else if (r == M_FREE) { snprintf(l, ln, "Free play"); snprintf(v, vn, "%s", free_play ? "ON (Start puts the coins in)" : "OFF"); }
@@ -81,6 +88,7 @@ static void m_text(int r, char *l, size_t ln, char *v, size_t vn)
 static void m_change(int r, int dir)
 {
     r = m_row(r);
+    if (r == M_REC) { if (!replayed) { recording = !recording; eng_cfg_set_int("record", recording); eng_ui_set_hint(recording ? "Recording: from the next start of the game" : "Recording: off from the next start of the game", 240); } return; }
 #ifdef NWK
     if (r == M_CABINET) { nwk_cabinet = (nwk_cabinet + (dir < 0 ? 2 : 1)) % 3; eng_cfg_set_int("cabinet", nwk_cabinet); other_machine = true; return; }
     if (r == M_REACH) { nwk_reach = (nwk_reach + (dir < 0 ? 2 : 1)) % 3; eng_cfg_set_int("draw_distance", nwk_reach); return; }
@@ -109,15 +117,36 @@ static void m_notes(void (*line)(const char *fmt, ...))    /* six lines of 78 le
 }
 static const eng_ui_page machine_page = { "Machine", 520, 170, 0, m_n, NULL, NULL, m_text, m_change, m_notes, 0 };
 
+static void save_nv(void) { if (!replayed) board_nvram(nv_file, true); }
 /* ---- drawing ------------------------------------------------------------------------------------------------------------------------------ */
+static RecOptions now;
 static void size_now(void)
 {
     rgl_aa = g_eng_disp.aa;
     int w, h;
     eng_disp_render_size(&w, &h);
     if (g_eng_disp.res_h == 384) w = ((int)(512.0 * w / h * 0.75 + 0.5) + 1) & ~1, h = rgl_lines;
-    wide_set((float)w / (float)h * (h == rgl_lines && h == 400 ? 400 / 384.0f : 1) * 0.75f, g_eng_disp.hud_edges);
+    const float full = (h == rgl_lines && h == 400 ? 400 / 384.0f : 1) * 0.75f;
+    const bool other = rec_playing() && now.wide > 0;                      /* the recorded picture's shape: the machine works by it */
+    if (other) w = (int)lroundf(now.wide / full * (float)h);
+    wide_set(other ? now.wide : (float)w / (float)h * full, g_eng_disp.hud_edges);
     rgl_size(w, h);
+}
+/* what of the settings the machine feels, before each of its frames: noted in the recording, or taken from it */
+static void options_now(void)
+{
+    RecOptions o; memset(&o, 0, sizeof o); o.wide = wide_k; int *const v = o.o;
+    v[RO_FAR] = scene_far; v[RO_FINE] = scene_fine; v[RO_ORIGINAL] = board_original; v[RO_WIDE] = g_eng_disp.wide; v[RO_SHAPE] = g_eng_disp.wide_shape; v[RO_LOOK] = rgl_filter;
+#ifdef NWK
+    v[RO_REACH] = nwk_reach; v[RO_SIXTY] = nwk_sixty; v[RO_CABINET] = nwk_cabinet; v[RO_REGION] = nwk_region;
+#endif
+    rec_options(&o); now = o; rgl_look = v[RO_LOOK];
+    if (!rec_playing()) return;
+    if (o.wide != wide_k) wide_set(o.wide, g_eng_disp.hud_edges);
+    scene_far = v[RO_FAR]; scene_fine = v[RO_FINE]; board_original = v[RO_ORIGINAL]; g_eng_disp.wide = v[RO_WIDE]; g_eng_disp.wide_shape = v[RO_SHAPE];
+#ifdef NWK
+    nwk_reach = v[RO_REACH]; nwk_sixty = v[RO_SIXTY]; nwk_cabinet = v[RO_CABINET]; nwk_region = v[RO_REGION];
+#endif
 }
 
 static void adjust(int w, int h)               /* Display > Brightness / Contrast */
@@ -152,11 +181,22 @@ static void software_picture(void)             /* tests (COBRA_BOTH=1): the same
     SDL_FreeSurface(s);
 }
 
+static void keep_recording(void)               /* F9: this session up to now, and the picture of now */
+{
+    char p[96], h[140]; const time_t t = time(NULL);
+    keep_rec = false;
+    if (replayed || !rec_making()) { eng_ui_set_hint(replayed ? "A recording is being played" : recording ? "Recording begins with the next start of the game" : "Recording is off (Machine page)", 180); return; }
+    mkdir("recordings", 0755); snprintf(p, sizeof p, "recordings/%s", game->base); strftime(p + strlen(p), sizeof p - strlen(p), "_%Y%m%d_%H%M%S.rec", localtime(&t));
+    const bool ok = rec_keep(p); snprintf(h, sizeof h, ok ? "Kept: %s" : "%s could not be written", p); eng_ui_set_hint(h, 240);
+    if (ok) { fprintf(stderr, "[REC] kept: %s\n", p); memcpy(p + strlen(p) - 4, ".bmp", 4); save_picture(p); }
+}
+
 static void compose(void)
 {
     rgl_compose();
     rgl_picture_size(&pic_w, &pic_h);
     adjust(pic_w, pic_h);
+    if (keep_rec) keep_recording();
     if (shot) {
         char p[96]; time_t t = time(NULL); const struct tm *m = localtime(&t);
         shot = false; mkdir("screenshots", 0755);
@@ -183,7 +223,7 @@ static void present(void)
 {
     int dw, dh;
     { const char *g = eng_disp_guard(); if (g && !eng_ui_is_open()) eng_ui_set_hint(g, 2); }         /* (the open menu asks in its own window: engine/eng_screenask.h) */
-    SDL_GL_GetDrawableSize(win, &dw, &dh);
+    eng_fs_drawable(win, &dw, &dh);
     const SDL_Rect r = eng_disp_picture_rect(pic_w ? pic_w : 640, pic_h ? pic_h : 480);
     if (booting && !game->lan && board_frames < 4000) rgl_black(dw, dh);       /* the tests of its graphics memory are noise on the screen. 4000: started long ago, something is wrong, show what there is */
     else rgl_show(dw, dh, r.x, r.y, r.w, r.h, eng_disp_sharp());
@@ -223,10 +263,17 @@ static bool pump(void)                         /* false: the player leaves */
             if (k == SDL_SCANCODE_ESCAPE) { eng_ui_set_open(true); input_neutral(); }
             else if (k == SDL_SCANCODE_P) { paused = !paused; input_neutral(); }
             else if (k == SDL_SCANCODE_F12) shot = true;
+            else if (k == SDL_SCANCODE_F9) keep_rec = true;
             else if (k == SDL_SCANCODE_F7 || k == SDL_SCANCODE_F8) quick_change(k == SDL_SCANCODE_F8);
             else if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT))) eng_disp_toggle_fullscreen();
         }
         if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) { eng_ui_set_open(true); input_neutral(); }
+        if (e.type == SDL_DROPFILE) {          /* a recording: the program starts again with it */
+            const size_t n = e.drop.file ? strlen(e.drop.file) : 0; const bool ok = n > 4 && n < sizeof drop && !strcmp(e.drop.file + n - 4, ".rec");
+            if (ok) snprintf(drop, sizeof drop, "%s", e.drop.file);
+            SDL_free(e.drop.file);
+            if (ok) { eng_ui_input_end(); return false; }
+        }
         if (e.type == SDL_CONTROLLERDEVICEADDED) eng_ui_set_hint(ENG_PAD_MENU_HINT, 480);
     }
     if (!eng_ui_is_open() && eng_pad_start_hold(60)) { eng_ui_set_open(true); input_neutral(); }
@@ -295,7 +342,7 @@ static void service_hint(void)
     static bool was;
     const bool in = board_service();
     if (in && !was) eng_ui_set_hint(game->lan ? "Service mode: Up / Down choose, Start (Enter) changes. Leave with GAME MODE" : "Service mode: Up / Down choose, 1P guard selects. Leave with GAME MODE", 360);
-    if (!in && was) board_nvram(nv_file, true);                              /* the new settings are safe at once */
+    if (!in && was) save_nv();                                               /* the new settings are safe at once */
     was = in;
 }
 
@@ -343,7 +390,12 @@ static void low_lag_wait(void)
 }
 
 #ifdef NWK
-static void machine_again(void) { board_nvram(nv_file, true); board_reset(); gfx_frames = 0; booting = fast_start; other_machine = false; }       /* another cabinet or region: switched off and on */
+static int64_t local_clock(void)               /* the PC's clock here, as if it were Greenwich's */
+{
+    const time_t t = time(NULL); const struct tm m = *localtime(&t); const int64_t y = m.tm_year + 1899;
+    return (365 * y + y / 4 - y / 100 + y / 400 + m.tm_yday - 719162) * 86400 + m.tm_hour * 3600 + m.tm_min * 60 + m.tm_sec;
+}
+static void machine_again(void) { save_nv(); board_reset(); gfx_frames = 0; booting = fast_start; other_machine = false; }       /* another cabinet or region: switched off and on */
 #endif
 static bool saved_nv(void) { FILE *f = file_open(nv_file, "rb"); if (f) fclose(f); return f != NULL; }
 
@@ -363,19 +415,29 @@ static bool first_settings(void)
     for (int f = 0; f < 60; f++) { input_neutral(); frame(); compose(); }
     board_nvram(nv_file, true);
     board_reset();
+    gfx_frames = 0;
     return true;
+}
+
+static void replay_hints(void)
+{
+    static bool told; char h[120];
+    if (rec_ended()) { fprintf(stderr, "[REC] the recording ends at frame %u\n", board_frames); eng_ui_set_hint("The recording ends here: now it is your turn", 360); }
+    if (rec_differs() && !told) { told = true; snprintf(h, sizeof h, "From frame %u on this is not the recorded game any more", rec_differs()); eng_ui_set_hint(h, 360); }
 }
 
 int main(int argc, char **argv)
 {
     char roms[1024] = "", disk[1024] = "";
-    const char *a_roms = NULL, *a_disk = NULL;
+    const char *a_roms = NULL, *a_disk = NULL, *a_rec = NULL; char here[1024] = "";
     int window = 0; bool full = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--roms") && i + 1 < argc) a_roms = argv[++i];
         else if (!strcmp(argv[i], "--disk") && i + 1 < argc) a_disk = argv[++i];
         else if (!strcmp(argv[i], "--window") && i + 1 < argc) window = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--fullscreen")) full = true;
+        else if (!strcmp(argv[i], "--replay") && i + 1 < argc) a_rec = argv[++i];
+        else if (strlen(argv[i]) > 4 && !strcmp(argv[i] + strlen(argv[i]) - 4, ".rec")) a_rec = argv[i];          /* dropped on the program */
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames_left = atol(argv[++i]);
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc) test_keys = argv[++i];
         else if (!strcmp(argv[i], "--shots") && i + 2 < argc) { for (char *t = strtok(argv[++i], ","); t && nshots < 64; t = strtok(NULL, ",")) shots[nshots++] = (uint32_t)atol(t); shot_prefix = argv[++i]; }
@@ -383,6 +445,7 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     SetProcessDPIAware();
 #endif
+    if (a_rec && !getcwd(here, sizeof here)) *here = 0;
     if (!getenv("COBRA_HERE")) { char *b = SDL_GetBasePath(); if (b && chdir(b)) {} SDL_free(b); }
     board_which();
     { static char n[64]; snprintf(n, sizeof n, "%s_settings.nv", game->base); nv_file = n; }
@@ -398,7 +461,7 @@ int main(int argc, char **argv)
     SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
     g_eng_disp_native_default = 1; g_eng_disp_adjust = true;
     eng_disp_load(name_of(".cfg"), window, full);
-    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1); scene_far = eng_cfg_int("wide_sides", 1); scene_fine = eng_cfg_int("far_detail", 0);
+    free_play = eng_cfg_int("free_play", 0); fast_start = eng_cfg_int("quick_start", 1); recording = eng_cfg_int("record", 1); board_original = eng_cfg_int("original_speed", 0); low_lag = eng_cfg_int("low_lag", 1); scene_far = eng_cfg_int("wide_sides", 1); scene_fine = eng_cfg_int("far_detail", 0);
     if (getenv("COBRA_FAR")) scene_far = atoi(getenv("COBRA_FAR")); if (getenv("COBRA_FINE")) scene_fine = atoi(getenv("COBRA_FINE"));      /* tests */
     rgl_light = eng_cfg_int("light_3d", LIGHT); if (rgl_light < 100 || rgl_light > 150) rgl_light = LIGHT;
 #ifdef NWK
@@ -411,6 +474,12 @@ int main(int argc, char **argv)
     nwk_region = eng_cfg_int("region", 0); if (nwk_region < 0 || nwk_region > 3) nwk_region = 0;
 #endif
     if (game->nwk) rgl_light = 100;
+    if (a_rec) {
+        char why[1200], beside[2100]; bool ok = rec_open(a_rec, why, sizeof why);
+        if (!ok && *here) { snprintf(beside, sizeof beside, "%s/%s", here, a_rec); ok = rec_open(beside, why, sizeof why); }                /* named from the folder it was typed in */
+        if (ok && strcmp(rec_which(), game->base)) { ok = false; snprintf(why, sizeof why, "This is a recording of another game (%s), not of %s.", rec_which(), game->title); rec_close(); }
+        if (ok) { replayed = true; fprintf(stderr, "[REC] playing %s\n", a_rec); } else fail(why);
+    }
     const bool no_disk = !game->chd;
 
     if (a_roms) snprintf(roms, sizeof roms, "%s", a_roms);
@@ -468,8 +537,22 @@ int main(int argc, char **argv)
     eng_disp_attach(win);
     gfx_both = getenv("COBRA_BOTH") != NULL;
     size_now();
-    if (!first_settings()) goto end;
-    board_nvram(nv_file, false);
+    const bool first = game->lan && !saved_nv();         /* the machine has been on before this session then: not to be made again from its start */
+    if (!replayed && !first_settings()) goto end;
+    int64_t clock = 0;
+#ifdef NWK
+    if (replayed || recording) clock = nwk_clock = replayed ? rec_clock() : local_clock();
+#endif
+    if (replayed) {
+        const char *const t = name_of("_replay.nv");
+        options_now();
+        if (rec_memory(t)) board_nvram(t, false);
+        remove(t);
+        eng_ui_set_hint("A recording is being played. Tab: faster", 360);
+    } else {
+        board_nvram(nv_file, false);
+        if (recording && !first) { size_now(); filters_now(); options_now(); rec_start(game->base, nv_file, clock, &now); }
+    }
     booting = fast_start;
     eng_vsync_resync(&vs);
     SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);                       /* one thread does it all and sleeps most of the time: other programs should not delay it */
@@ -480,19 +563,30 @@ int main(int argc, char **argv)
         if (SDL_ShowCursor(SDL_QUERY) != cursor) SDL_ShowCursor(cursor);
         if (paused || eng_ui_is_open()) { if (!shown_with(false)) { size_now(); filters_now(); rgl_again(); compose(); shown_with(true); } present(); if (!vs.vsync) SDL_Delay(12); eng_vsync_resync(&vs); pace_reset(); continue; }
 #ifdef NWK
-        if (other_machine) machine_again();
+        { int64_t c = local_clock();
+          if (rec_playing()) { if (rec_reset(&c)) { options_now(); nwk_clock = c; machine_again(); } other_machine = false; }
+          else if (other_machine) { rec_reset(&c); if (nwk_clock) nwk_clock = c; machine_again(); } }
 #endif
         size_now();
         filters_now(); shown_with(true);
         const uint32_t t0 = SDL_GetTicks(), pictures = gfx_frames;
         const uint64_t w0 = SDL_GetPerformanceCounter();
         do {                                   /* starting up: as many frames as fit between two pictures */
+            rec_quick = false;
             if (test_keys) { input_neutral(); script(board_frames); } else input_update();
             coins(); service_hint();
+            options_now(); rec_inputs();
+            if (rec_quick) board_car_quick();
             frame(); compose();
+#ifdef NWK
+            rec_frame(nwk_ram, sizeof nwk_ram);
+#else
+            rec_frame(main_ram, sizeof main_ram);
+#endif
+            replay_hints();
             if (booting && gfx_frames >= 45) { booting = false; fprintf(stderr, "[HOST] started: machine frame %u\n", board_frames); }
             if (frames_left > 0) frames_left--;
-        } while (booting && frames_left && SDL_GetTicks() - t0 < 14);
+        } while ((booting || (rec_playing() && SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB])) && frames_left && SDL_GetTicks() - t0 < 14);
         const double work = (double)(SDL_GetPerformanceCounter() - w0) * 1000 / (double)SDL_GetPerformanceFrequency();
         if (booting) {                         /* the start-up tests take about as many frames every time */
             const unsigned all = game->nwk ? game == &games[THRILLD] ? 1100 : 1750 : game->lan ? 4500 : 1470, part = board_frames * 100 / all;
@@ -511,17 +605,21 @@ int main(int argc, char **argv)
               ppc_dump(&cpu_main); ppc_dump(&cpu_gfx);
 #endif
               ppc_dump(&cpu_sub); } }
-        if (board_frames % 1800 == 0) board_nvram(nv_file, true);
+        if (board_frames % 1800 == 0) save_nv();
     }
 end:
-    if (saved_nv() || !booting) board_nvram(nv_file, true);
+    if (saved_nv() || !booting) save_nv();
+    rec_close();
     input_close(); eng_audio_close(); eng_ui_shutdown();
-    const bool again = eng_ui_restart_requested();
+    const bool again = eng_ui_restart_requested() || *drop;
     SDL_GL_DeleteContext(glc); SDL_DestroyWindow(win); SDL_Quit();
 #ifdef _WIN32
-    if (again) { wchar_t p[1024]; GetModuleFileNameW(NULL, p, 1024); STARTUPINFOW si = { .cb = sizeof si }; PROCESS_INFORMATION pi; CreateProcessW(p, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi); }
+    if (again) { wchar_t p[1024], with[2200] = L"", r[1024]; GetModuleFileNameW(NULL, p, 1024);
+        if (*drop && MultiByteToWideChar(CP_UTF8, 0, drop, -1, r, 1024)) { wcscpy(with, L"\""); wcscat(with, p); wcscat(with, L"\" --replay \""); wcscat(with, r); wcscat(with, L"\""); }
+        STARTUPINFOW si = { .cb = sizeof si }; PROCESS_INFORMATION pi; CreateProcessW(p, *with ? with : NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi); }
 #else
-    if (again) execv("/proc/self/exe", argv);
+    char *const with[] = { argv[0], "--replay", drop, NULL };
+    if (again) execv("/proc/self/exe", *drop ? with : argv);
 #endif
     return 0;
 }

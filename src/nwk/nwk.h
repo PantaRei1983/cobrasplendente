@@ -21,6 +21,7 @@ extern bool nwk_original;                      /* 55.21 Hz, not 60 */
 extern bool nwk_slow;                          /* the SHARCs only as fast as the board's */
 extern int nwk_quick;                          /* how many times faster than the machine's the SHARCs run at 60 Hz */
 extern uint32_t nwk_list_words;                /* how long the last list of drawing commands was, of 16384 words */
+extern int64_t nwk_clock;                      /* the time at the power switch, seconds since 1970 as if here were Greenwich; 0: the PC's clock at every moment */
 extern int nwk_reach;                          /* Thrill Drive: how far one sees: 0 as the arcade, 1 and 2 the whole course, but for what looks small */
 extern struct NwkFar { uint32_t from, to; } nwk_far_list;                     /* Thrill Drive: where our own models stand in the list now being made, in halfwords; from 0: it has none */
 extern void (*nwk_far)(int what, bool between);                               /* the SHARC comes to the n-th of them; or: */

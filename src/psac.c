@@ -5,11 +5,11 @@
 
 static uint32_t reg[64], tiles[0x8000], pal[0x4000];
 bool psac_555;                                 /* the NWK-TR boards: 15-bit colours, and twice as many */
-static bool changed = true;
+static bool changed = true; static uint32_t chance;          /* the same after every start: rec.h */
 bool psac_changed(void) { const bool c = changed; changed = false; return c; }
 static uint8_t chr[2][0x80000];                /* [front, back] pixels in the order they are shown */
 
-void psac_reset(void) { memset(reg, 0, sizeof reg); memset(tiles, 0, sizeof tiles); memset(chr, 0, sizeof chr); memset(pal, 0, sizeof pal); }
+void psac_reset(void) { memset(reg, 0, sizeof reg); memset(tiles, 0, sizeof tiles); memset(chr, 0, sizeof chr); memset(pal, 0, sizeof pal); chance = 1; }
 
 static uint32_t *word(uint32_t a)
 {
@@ -31,7 +31,7 @@ uint32_t psac_r(uint32_t a, int size)
 {
     uint32_t v = 0;
     if ((a & 0xfffff) >= 0x40000) { int b; const uint8_t *p = pix(a, &b); v = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 8; }
-    else if ((a & 0xfffffc) == 0x54 + 0x200000 || (a & 0xfffffc) == 0x5c + 0x200000) v = (uint32_t)rand() << 16 | (rand() & 0xffff);
+    else if ((a & 0xfffffc) == 0x54 + 0x200000 || (a & 0xfffffc) == 0x5c + 0x200000) { chance = chance * 1664525 + 1013904223; v = chance ^ chance >> 16; }
     else { const uint32_t *w = word(a); if (w) v = *w; }
     return size == 4 ? v : v >> (8 * (4 - size - (a & 3))) & (size == 2 ? 0xffff : 0xff);
 }

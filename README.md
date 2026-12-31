@@ -31,6 +31,9 @@ Actual version is v0.50b (public beta, for Windows and Linux)
   filters, FXAA, SMAA and MSAA, wheel, force feedback, gamepad vibration, free play, quick start, 60 or 55.2 Hz, and "Wide sides": the scenery to the horizon.
 - **Thrill Drive at 60 pictures a second**: the arcade draws 30. Between two of them another is drawn, with every thing half way; the game's own speed does not
   change. Esc, Machine, Speed: "60 Hz, 60 fps", "60 Hz, 30 fps as the arcade", or "original, 55.2 Hz". At 60 Hz it does not slow down in busy places any more.
+- **Recordings**: every session is recorded, all games (`GAME_last.rec` beside the game, the one before as `GAME_prev.rec`; small text files with what the player did). The
+  same session comes out of it again, to the last bit: drop the file on the game's window or its program, hold Tab to go faster. F9 keeps a copy in `recordings/`. Something
+  went wrong? Send the recording with the report.
 - **Thrill Drive to the horizon**: the arcade shows a block or two, and buildings and hills appear all at once, mountains piece by piece. Esc, Machine, "Draw distance":
   "far", "farthest" or the arcade's own. What is new on the horizon fades in, and the distance costs little: the game stays at 60 pictures a second.
 - **Racing Jam and Chapter II: every version in one**. Esc, Machine, "Cabinet" chooses the machine they were sold in (with a hand brake, a clutch and a gate of gears, or
@@ -54,6 +57,7 @@ Actual version is v0.50b (public beta, for Windows and Linux)
   driver too) fills the screen, in exclusive and desktop full screen. A new resolution is only noted while it is being chosen: leaving the page asks whether
   to use it.
 - **Exclusive full screen** is there at the first try and stays, from any resolution to any other. The game starts in front of the other windows.
+- **Desktop full screen** comes and goes without a black screen; the resolution chosen is the game's own then, and the desktop keeps its.
 - **Racing Jam DX, gamepad vibration** with what the arcade's steering motor does: a light hum in the bends, a jolt against a wall or another car. Esc, Controls,
   "Gamepad vibration": OFF to 200%.
 - **Racing Jam DX, the race in widescreen**: the course map, the cars' marks and the rev counter's needle are in shape and in their place.
@@ -273,7 +277,8 @@ The map, the cars' marks on it and the rev counter's needle are drawn by the gra
 
 A new resolution is only noted while it is being chosen; leaving the Display page asks about it (`engine/eng_screenask.h`). Resolution, window mode and shape change, are
 saved and go back together (`engine/eng_screenmode.h`): an ultrawide resolution offers exclusive full screen, if the monitor lists that mode, and desktop full screen.
-Switches between full-screen modes go by way of a window and are checked against the monitor (`engine/eng_fullscreen.h`: what SDL 2 gets wrong there); it also keeps the game in front at the start, and the launcher waits for its window before closing.
+Desktop full screen is a window one row taller than the monitor: NVIDIA's OpenGL driver takes one of exactly its size for exclusive, and the screen goes black for a
+moment. Switches between full-screen modes go by way of a window and are checked against the monitor (`engine/eng_fullscreen.h`: what SDL 2 gets wrong there); it also keeps the game in front at the start, and the launcher waits for its window before closing.
 
 The game asks the graphics chip for half the screen's width (register 0x90) when it starts. It must read 256.0: with 0 it never sets a viewport, and the
 windows' sizes have to be guessed, the scene is 400 lines high instead of 384 and the mirror does not mirror.
@@ -394,6 +399,9 @@ All of `src/nwk/` runs on one thread, in turns of 100 us: the 403 (`src/ppc.c`, 
 - Trilinear and anisotropic (`texcache.c`): ordinary textures with mipmaps, kept by address, size and format, made again when their memory changes.
 - MSAA: the picture's buffers have several samples; shapes cut out of a texture (signs, fences, hair) get soft edges through alpha to coverage. FXAA and SMAA (`aa.c`)
   run once a picture, between the scene and the first flat shape after it, so the writing stays sharp. Tests: `ENG_AA=0..5`, `ENG_TEX_FILTER`, `ENG_TEX_ANISO`.
+- Recordings (`src/host/rec.c`): the settings memory at the start, the clock, and then every change of the inputs and of those settings the machine feels, by its frame;
+  every 600 frames a sum of its memory, by which a playback knows that it is still the same game. Nothing of the PC gets into the machine by another way: the clock runs
+  by the machine's own time from the power switch on, and the K001604's register of chance starts the same each time.
 - The shapes of the last picture are kept, so a changed filter shows at once while the game stands still (P, then F7 / F8). In Racing Jam DX most of the jagged look
   is inside the textures (the road's lines): antialiasing changes about 1 % of the points, the texture filter four times as many.
 

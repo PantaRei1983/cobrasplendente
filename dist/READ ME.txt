@@ -34,6 +34,7 @@ starts again; your files, settings and games stay. Then press "Update the game",
 KEYS, IN ALL THE GAMES (all can be changed: Esc, Controls)
   F7  3D texture filter       F8   antialiasing    (with P first, on a picture that stands still)
   Esc  menu (gamepad: R3)     F11  full screen     F12  screenshot     P  pause     F2  test menu     9  service
+  F9   keep the recording of this session (see RECORDINGS)
 
 
 RACING JAM DX
@@ -134,6 +135,12 @@ SMOOTHER PICTURE (Esc, Display; from the start everything is as in the arcade)
   Antialiasing        MSAA 2x / 4x / 8x: the best edges, made by the graphics card. SMAA and FXAA: nearly as good for less work; FXAA is a little softer.
                       The writing over the scene is not touched.
 
-Something wrong? The .log file beside the game (racingjam, wushu, racingj, racingj2, thrilld) says what happened; the [PACE] lines say how regular the pictures were.
+RECORDINGS
+  Every session is recorded: thrilld_last.rec, and so on, beside the game; the session before is thrilld_prev.rec. They are small text files with what you did and
+  the machine's settings, nothing else, and the game makes the same session of it again. To see one, drop it on the game's window or on its program; Tab held
+  down goes faster, and where it ends you go on yourself. Nothing is saved meanwhile. F9 keeps a copy in the folder "recordings", with a picture of that moment.
+  The very first start of a game is not recorded. Esc, Machine, "Session recording" turns it off.
+
+Something wrong? Please send the recording (F9, or the _last.rec) with your report: it shows what you saw. The .log file beside the game (racingjam, wushu, racingj, racingj2, thrilld) says what happened; the [PACE] lines say how regular the pictures were.
 
 Nothing of the games is in this package. Licences: the licenses folder.

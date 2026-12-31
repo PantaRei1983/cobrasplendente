@@ -117,8 +117,11 @@ static void eng_fs_own_mode(SDL_Window *w)               /* the monitor in the d
     (void)w;
 #endif
 }
+extern int eng_fs_row, eng_fs_column;
+static void eng_fs_over(SDL_Window *w); static bool eng_fs_is_desktop(SDL_Window *w);
 static void eng_fs_window(SDL_Window *w)                 /* out of full screen, the monitor in the desktop's own mode */
 {
+    eng_fs_row = eng_fs_column = 0;
     eng_fs_until = 0;                                    /* the mode before is no longer to be kept */
     if (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN_DESKTOP) { SDL_SetWindowFullscreen(w, 0); eng_fs_wait(150); }      /* (either kind has a bit of it) */
     eng_fs_own_mode(w);
@@ -184,6 +187,7 @@ static void eng_fs_watch(SDL_Window *win)                /* every window frame: 
 {
     eng_fs_front(win);
     int w, h; const Uint64 now = SDL_GetTicks64();
+    static Uint64 over; if (now >= over) { over = now + 500; if (eng_fs_is_desktop(win)) eng_fs_over(win); }          /* the desktop has another size, the window came back */
     if (!eng_fs_until || now < eng_fs_next) return;
     eng_fs_next = now + 200;
     const Uint32 f = SDL_GetWindowFlags(win);
@@ -220,11 +224,35 @@ static bool eng_fs_exclusive(SDL_Window *win, int w, int h, SDL_DisplayMode *got
     eng_fs_window(win);
     return false;
 }
-static void eng_fs_desktop(SDL_Window *win)              /* borderless over the desktop */
+/* Borderless over the desktop, one row taller than the monitor. A driver (NVIDIA's OpenGL) takes a window of exactly the monitor's size for exclusive full screen
+ * at its first picture: the monitor goes black for a moment, then and whenever another window comes in front. One a row larger it leaves alone. The row is above
+ * the monitor, where nobody sees it and where OpenGL's own origin, below left, stays in its place (with another monitor there: a column on the right);
+ * eng_fs_drawable() is the size without it */
+int eng_fs_row, eng_fs_column;
+void eng_fs_drawable(SDL_Window *w, int *ww, int *wh) { int x = 0, y = 0; SDL_GL_GetDrawableSize(w, &x, &y); if (ww) *ww = x - eng_fs_column; if (wh) *wh = y - eng_fs_row; }
+static bool eng_fs_is_desktop(SDL_Window *w) { return (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP; }
+static void eng_fs_over(SDL_Window *w)
+{
+#ifdef _WIN32
+    const HWND h = eng_fs_hwnd(w); MONITORINFO m; RECT r; memset(&m, 0, sizeof m); m.cbSize = sizeof m;
+    if (!h || IsIconic(h) || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &m)) return;
+    const RECT o = m.rcMonitor; const POINT up = { (o.left + o.right) / 2, o.top - 2 }, beside = { o.right + 1, (o.top + o.bottom) / 2 };
+    const int row = !MonitorFromPoint(up, MONITOR_DEFAULTTONULL), column = !row && !MonitorFromPoint(beside, MONITOR_DEFAULTTONULL);
+    if (GetWindowRect(h, &r) && r.left == o.left && r.top == o.top - row && r.right == o.right + column && r.bottom == o.bottom) { eng_fs_row = row; eng_fs_column = column; return; }
+    SetWindowPos(h, NULL, o.left, o.top - row, o.right - o.left + column, o.bottom - o.top + row, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+    SDL_PumpEvents();
+    const bool ok = GetClientRect(h, &r) && r.right == o.right - o.left + column && r.bottom == o.bottom - o.top + row;
+    eng_fs_row = ok ? row : 0; eng_fs_column = ok ? column : 0;
+    fprintf(stderr, "[DISPLAY] desktop full screen: a window of %ldx%ld on a monitor of %ldx%ld%s\n", r.right, r.bottom, o.right - o.left, o.bottom - o.top, ok && row + column ? "" : " (the driver may take it for exclusive)");
+#else
+    (void)w;
+#endif
+}
+static void eng_fs_desktop(SDL_Window *win)
 {
     const Uint32 f = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (f && f != SDL_WINDOW_FULLSCREEN_DESKTOP) eng_fs_window(win);
     SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    eng_fs_cover(win);
+    eng_fs_over(win);
 }
 #endif

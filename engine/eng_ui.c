@@ -136,7 +136,7 @@ static void disp_notes(void (*line)(const char *fmt, ...))
 {
     int rw, rh, ow, oh;
     eng_disp_render_size(&rw, &rh);
-    SDL_GL_GetDrawableSize(uwin, &ow, &oh);
+    eng_fs_drawable(uwin, &ow, &oh);
     if (g_eng_disp_samples_now) line("Rendering %d x %d with %d samples a pixel  ->  window %d x %d.", rw, rh, g_eng_disp_samples_now, ow, oh);
     else line("Rendering %d x %d  ->  window %d x %d.", rw, rh, ow, oh);
     if (sa_new) line("The new resolution is not in use yet: you are asked about it when you leave this page.");
@@ -243,7 +243,7 @@ bool eng_ui_init(SDL_Window *win, const char *title)
     /* HiDPI: draw at the drawable's density, lay out in window units (the backend's mouse coordinates are window units) */
     int ww, wh, ow, oh;
     SDL_GetWindowSize(win, &ww, &wh);
-    SDL_GL_GetDrawableSize(win, &ow, &oh);
+    eng_fs_drawable(win, &ow, &oh);
     ui_scale = ww > 0 ? (float)ow / ww : 1.0f;
     if (ui_scale < 1.0f) ui_scale = 1.0f;
     ecm_init(ctx, win, title, 15);                 /* the fonts: the classic one (the other windows) and the menu's */

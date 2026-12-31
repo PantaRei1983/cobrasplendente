@@ -101,7 +101,7 @@ static void ecm_bake(struct nk_context *ctx, float s, float dpi)
 static void ecm_rescale(struct nk_context *ctx, SDL_Window *win, bool open, bool force)
 {
     int ww, wh, ow, oh;
-    SDL_GetWindowSize(win, &ww, &wh); SDL_GL_GetDrawableSize(win, &ow, &oh);
+    SDL_GetWindowSize(win, &ww, &wh); eng_fs_drawable(win, &ow, &oh);
     float d = ww > 0 ? (float)ow / ww : 1.0f; if (d < 1.0f) d = 1.0f;
     float s = (float)ww / 1280.f < (float)wh / 720.f ? (float)ww / 1280.f : (float)wh / 720.f;
     if (s < 0.6f) s = 0.6f;

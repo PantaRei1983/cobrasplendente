@@ -39,6 +39,7 @@
 #include <SDL2/SDL.h>
 #include "eng_gl.h"                                 /* <GL/gl.h>, with <windows.h> first on Windows */
 #include "eng_timing.h"                             /* N22_TIMING=classic: 0.4.0's pacer (see there) */
+void eng_fs_drawable(SDL_Window *w, int *ww, int *wh);   /* eng_fullscreen.h */
 
 #define ENG_FRAME_NS 16666667ull                    /* 1 / 60 s: the Cobra's rate here, unless eng_vsync_game says otherwise */
 
@@ -192,7 +193,7 @@ static inline void eng_vsync_capture(eng_vsync *v, SDL_Window *win)
         eng_vsync_wait(v->next_ns + v->lead);
     }
     if (v->mult < 2 && (!v->lock || v->tp >= v->frame_ns)) return;  /* nothing to show twice */
-    int w, h; SDL_GL_GetDrawableSize(win, &w, &h);
+    int w, h; eng_fs_drawable(win, &w, &h);
     if (w <= 0 || h <= 0) return;
     unsigned tw = 1, th = 1; while (tw < (unsigned)w) tw <<= 1; while (th < (unsigned)h) th <<= 1;
     GLint old; glGetIntegerv(GL_TEXTURE_BINDING_2D, &old);
@@ -214,7 +215,7 @@ static inline void eng_vsync_capture(eng_vsync *v, SDL_Window *win)
 /* the kept picture, drawn over the whole window (fixed function; the state it touches is saved and restored) */
 static inline void eng_vsync_redraw(eng_vsync *v, SDL_Window *win)
 {
-    int w, h; SDL_GL_GetDrawableSize(win, &w, &h);
+    int w, h; eng_fs_drawable(win, &w, &h);
     glPushAttrib(GL_ALL_ATTRIB_BITS);
     GLint old; glGetIntegerv(GL_TEXTURE_BINDING_2D, &old);
     glViewport(0, 0, w, h);

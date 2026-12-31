@@ -180,11 +180,10 @@ static void adc_w(uint8_t v)
 }
 
 /* ---- the 403's registers ------------------------------------------------------------------------------------------------------------------------- */
+int64_t nwk_clock;
 static uint8_t clock_r(uint32_t a)             /* the PC's clock, in the last eight bytes of the settings memory */
 {
-    static time_t fixed = -1;
-    if (fixed == -1) fixed = getenv("NWK_TIME") ? (time_t)atoll(getenv("NWK_TIME")) : 0;
-    const time_t t = fixed ? fixed + (time_t)(nwk_ticks / TICKS) : time(NULL); const struct tm *const m = fixed ? gmtime(&t) : localtime(&t);
+    const time_t t = nwk_clock ? (time_t)(nwk_clock + nwk_ticks / TICKS) : time(NULL); const struct tm *const m = nwk_clock ? gmtime(&t) : localtime(&t);
     const int x[8] = { -1, m->tm_sec % 60, m->tm_min, m->tm_hour, m->tm_wday + 1, m->tm_mday, m->tm_mon + 1, m->tm_year % 100 };
     return a & 7 ? (uint8_t)(x[a & 7] / 10 << 4 | x[a & 7] % 10) : nvram[0x1ff8];
 }
@@ -280,7 +279,7 @@ static void place(const NwkRom *r, const uint8_t *p)                      /* a c
 }
 bool nwk_init(const char *zip)
 {
-    logging = getenv("NWK_LOG") != NULL;
+    logging = getenv("NWK_LOG") != NULL; if (getenv("NWK_TIME")) nwk_clock = atoll(getenv("NWK_TIME"));
     sound_reset();
     char why[300]; const Game *const g = nwk_load(zip, place, why, sizeof why);
     if (!g) { failed("%s: %s", zip, why); return false; }

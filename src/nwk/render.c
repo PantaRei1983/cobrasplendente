@@ -85,7 +85,7 @@ static const char *const fs_flat =
     "#version 130\nuniform sampler2D pic; uniform vec2 screen; in vec2 tc; out vec4 o;\n"
     "void main() { vec2 p = tc * screen, w = max(fwidth(p), vec2(1e-5)), f = floor(p - 0.5) + 0.5; o = texture(pic, (f + clamp((p - f - 0.5) / w + 0.5, 0.0, 1.0)) / screen); }\n";
 
-int rgl_light = 100, rgl_filter, rgl_drawcalls, rgl_lines = 384, rgl_aa, rgl_max_samples = 1, rgl_max_aniso;
+int rgl_light = 100, rgl_filter, rgl_look, rgl_drawcalls, rgl_lines = 384, rgl_aa, rgl_max_samples = 1, rgl_max_aniso;
 float wide_k = 1; bool wide_edges = true;
 #define ABOVE (ch - (int)(ch * (int64_t)rgl_lines / 400))        /* of the picture's own lines, those before the first one shown */
 enum { A2C = 0x809E /* alpha to coverage */, FINAL = 2, WORK = 3 };
@@ -278,7 +278,7 @@ static void far_gone(const Tex *t) { for (int i = 0; i < FAR_MOST; i++) if (far_
 float far_staleness(int i, const float to[3], float size)
 {
     const FarKept *const k = i < FAR_MOST ? &far_kept[i] : NULL;
-    if (!k || !k->any || far_filter != rgl_filter) return -1;
+    if (!k || !k->any || far_filter != rgl_look) return -1;
     for (int p = 0; p < k->np; p++) if (k->part[p].s.t && !k->part[p].s.t->stamp) return -1;       /* its textures have changed in the board's memory */
     const float side = 1 - (to[0] * k->to[0] + to[1] * k->to[1] + to[2] * k->to[2]), near_ = size / k->size, age = (float)(nwk_frames - k->at) / (k->part_of ? FAR_AGE / 14 : FAR_AGE);
     const float a = side / 0.0035f, b = near_ > 1 ? (near_ - 1) / 0.35f : (1 / near_ - 1) / 1.5f;               /* 5 degrees; a third larger */
@@ -391,7 +391,7 @@ static void far_step(int what, bool in_between)
         far_begun = false;
         if (in_between) return;
         far_done(); far_now = far_making; far_making.any = false;
-        if (far_filter != rgl_filter) { far_forget(); far_filter = rgl_filter; }
+        if (far_filter != rgl_look) { far_forget(); far_filter = rgl_look; }
         return;
     }
     if (!far_now.any) return;
