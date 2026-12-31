@@ -358,6 +358,7 @@ static void frame(void)                        /* one 60th of a second of the ma
 /* what the display got, every 30 seconds and at a new window mode, in the log: the time between two frames, how long the machine took to compute one, how many
  * brought no new picture */
 static uint64_t pace_last; static double pace_sum, pace_worst, pace_work, pace_work_max; static unsigned pace_n, pace_late, pace_long, pace_old;
+static bool ahead; static unsigned ahead_n;      /* low_lag_wait */
 static double lag_sum; static int lag_mode = -1;                  /* the waits for the card; the window mode they are of */
 static void pace_reset(void) { pace_last = 0; }
 #ifdef NWK
@@ -369,16 +370,17 @@ static double at_controls, at_machine, at_compose, at_record;      /* ms: what c
 #endif
 static void pace_say(void)
 {
+    char b[60];
     static const char *const mode[3] = { "window", "desktop full screen", "exclusive full screen" };
-    if (pace_n >= 120) fprintf(stderr, "[PACE] %s, %u frames, %.2f ms each, %u late, %u a little long (worst %.1f ms); computing %.1f ms, at most %.1f, then waiting for the card %.1f; %u without a new picture%s\n", mode[lag_mode < 0 ? 0 : lag_mode], pace_n, pace_sum / pace_n, pace_late, pace_long, pace_worst,
-                              pace_work / pace_n, pace_work_max, lag_sum / pace_n, pace_old, !low_lag ? "" : lag_rests ? "; low input lag rests" : "; low input lag");
+    if (pace_n >= 120) fprintf(stderr, "[PACE] %s, %u frames, %.2f ms each, %u late, %u a little long (worst %.1f ms); computing %.1f ms, at most %.1f, then waiting for the card %.1f; %u without a new picture%s%s\n", mode[lag_mode < 0 ? 0 : lag_mode], pace_n, pace_sum / pace_n, pace_late, pace_long, pace_worst,
+                              pace_work / pace_n, pace_work_max, lag_sum / pace_n, pace_old, !low_lag ? "" : lag_rests ? "; low input lag rests" : "; low input lag", ahead_n ? (snprintf(b, sizeof b, ", %u of them with a picture ahead", ahead_n), b) : "");
 #ifdef NWK
     if (pace_n >= 120) fprintf(stderr, "[PACE] computing, ms a frame: controls %.2f, machine %.2f, textures %.2f (%d made), vertices %.2f, shapes %.2f (%d a frame), copies %.2f, tilemap %.2f, picture %.2f, recording %.2f. The card's own time for the shapes: %.2f\n",
         at_controls / pace_n, (at_machine - rgl_ms[RGL_TEXTURES] - rgl_ms[RGL_LISTS]) / pace_n, rgl_ms[RGL_TEXTURES] / pace_n, rgl_made, rgl_ms[RGL_CORNERS] / pace_n, (rgl_ms[RGL_LISTS] - rgl_ms[RGL_CORNERS]) / pace_n, rgl_shapes / (int)pace_n,
         rgl_ms[RGL_COPIES] / pace_n, rgl_ms[RGL_TILEMAP] / pace_n, at_compose / pace_n, at_record / pace_n, rgl_card_n ? rgl_card_ms / rgl_card_n * rgl_plays / pace_n : 0.0);
     memset(rgl_ms, 0, sizeof rgl_ms); rgl_card_ms = at_controls = at_machine = at_compose = at_record = 0; rgl_card_n = rgl_plays = rgl_made = rgl_shapes = 0;
 #endif
-    pace_sum = pace_worst = pace_work = pace_work_max = lag_sum = 0; pace_n = pace_late = pace_long = pace_old = 0;
+    pace_sum = pace_worst = pace_work = pace_work_max = lag_sum = 0; ahead_n = 0; pace_n = pace_late = pace_long = pace_old = 0;
 }
 static void pace(double work, bool fresh)
 {
@@ -398,23 +400,49 @@ static void pace(double work, bool fresh)
  * shows that much later. Waiting here until the card is done leaves nothing queued: the next frame starts at the display's blank, with fresh controls.
  * But then computing and drawing have to fit into one frame, one after the other; and in a window, desktop full screen too, into less than that, because Windows
  * puts the desktop together some milliseconds before the blank. A frame that is not ready then comes one later, every time: 30 pictures a second (the Racing Jams
- * at 3840x2160). So a few late ones there, and the driver may queue again, until the window mode or the picture's size is another */
-static void low_lag_wait(void)
+ * at 3840x2160). So a few late ones there, and the driver may queue again, until the window mode or the picture's size is another.
+ * Between the two: a busy moment, a start with all the cars together, in which the two do not fit one after the other but each does by itself. Then one picture may be
+ * under way while the next is computed (ahead), as long as it takes: that shows the player's hand one picture later, and no frame is long */
+static void *(APIENTRY *fence_make)(unsigned, unsigned); static unsigned (APIENTRY *fence_wait)(void *, unsigned, uint64_t); static void (APIENTRY *fence_drop)(void *);
+static void one_ahead(bool on)                 /* waits for the picture before this one, not for this one */
 {
-    static uint64_t last; static int w_, h_, aa_; static unsigned from;
+    static void *before; static bool looked;
+    if (!looked) {
+        looked = true; *(void **)&fence_make = SDL_GL_GetProcAddress("glFenceSync"); *(void **)&fence_wait = SDL_GL_GetProcAddress("glClientWaitSync"); *(void **)&fence_drop = SDL_GL_GetProcAddress("glDeleteSync");
+        if (!fence_wait || !fence_drop) fence_make = NULL;
+    }
+    void *const now = on && fence_make ? fence_make(0x9117, 0) : NULL;
+    if (before) { if (on) fence_wait(before, 1, 100000000ull); fence_drop(before); }
+    before = now;
+}
+static void low_lag_wait(double work)
+{
+    static uint64_t last; static int w_, h_, aa_; static unsigned from, long_at, since, back_at, calm, wrong; static double busy, full;
     const int m = g_eng_disp.winmode;
     if (m != lag_mode || pic_w != w_ || pic_h != h_ || g_eng_disp.aa != aa_) {
         if (m != lag_mode) { pace_say(); pace_reset(); }
-        lag_mode = m; w_ = pic_w; h_ = pic_h; aa_ = g_eng_disp.aa; lag_rests = false; lag_late = lag_frames = 0; last = 0; from = board_frames + 30;
+        lag_mode = m; w_ = pic_w; h_ = pic_h; aa_ = g_eng_disp.aa; lag_rests = ahead = false; lag_late = lag_frames = 0; last = 0; from = board_frames + 30; long_at = back_at = wrong = 0;
     }
-    if (!low_lag || !vs.vsync || lag_rests) { last = 0; return; }
+    if (!low_lag || !vs.vsync || lag_rests) { one_ahead(false); ahead = false; last = 0; return; }
     const uint64_t t = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
-    glFinish();
+    one_ahead(ahead);
+    if (!ahead) glFinish(); else ahead_n++;
     const uint64_t now = SDL_GetPerformanceCounter();
     lag_sum += (double)(now - t) * 1000 / (double)f;
     if (board_frames < from) { last = 0; return; }                              /* (a new mode's first pictures) */
-    if (last && (double)(now - last) / (double)f > 0.025) lag_late++;
+    const double took = last ? (double)(now - last) * 1000 / (double)f : 0;
+    if (took > 25) lag_late++;
     last = now;
+    busy += (work - busy) * 0.1;
+    if (!ahead) {                              /* two long ones close together: it does not fit any more */
+        if (took > 17.6) {
+            if (long_at && board_frames - long_at < 20) { ahead = true; full = busy; calm = 0; since = board_frames; lag_late = lag_frames = 0; wrong = back_at && since - back_at < 300 ? wrong + 1 : 0; }
+            long_at = board_frames;
+        }
+    } else {                                   /* back when there is clearly less to do, for a second; or to see, after 8 seconds, twice as many each time that was wrong, three times */
+        calm = busy < full - 2 ? calm + 1 : 0;
+        if (calm > 60 || (wrong < 4 && board_frames - since > 480u << wrong && busy < full + 0.5)) { ahead = false; back_at = board_frames; long_at = 0; }
+    }
     const int most = m == 2 ? 60 : 4;
     if (lag_late > most) { lag_rests = true; fprintf(stderr, "[HOST] low input lag rests in this window mode: %d of %d frames were late\n", lag_late, lag_frames + 1); }
     if (++lag_frames >= (m == 2 ? 600 : 120)) lag_late = lag_frames = 0;
@@ -640,7 +668,7 @@ int main(int argc, char **argv)
         eng_vsync_game(&vs, board_original ? BOARD_FRAME_TICKS * 5ull / 4 : ENG_FRAME_NS);
         eng_vsync_want(&vs, g_eng_disp.fps);
         if (eng_vsync_show(&vs)) present();
-        if (!booting) { eng_vsync_after_frame(&vs, win); low_lag_wait(); pace(work, gfx_frames != pictures); } else eng_vsync_resync(&vs);
+        if (!booting) { eng_vsync_after_frame(&vs, win); low_lag_wait(work); pace(work, gfx_frames != pictures); } else eng_vsync_resync(&vs);
         { static uint32_t seen, at; static bool told;    /* no new picture for ten seconds: what the CPUs are doing, for a report */
           if (gfx_frames != seen || booting) { seen = gfx_frames; at = board_frames; told = false; }
           else if (board_frames - at > 600 && !told) { told = true; fprintf(stderr, "[HOST] no new picture for ten seconds, machine frame %u\n", board_frames); 

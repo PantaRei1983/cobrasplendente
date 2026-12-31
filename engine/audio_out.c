@@ -27,7 +27,7 @@ static double rs_pos;                         /* resampler position in input sam
 static int16_t rs_prev[2];
 static float g_volume = 1.0f;
 static double g_out_gain = 1.0;
-static uint32_t underruns, per_sec_ur, cb_samples, latency_resets;
+static uint32_t spliced, underruns, per_sec_ur, cb_samples, latency_resets;
 static atomic_uint ur_total, reset_total;      /* the audio thread's counts, read by the emulation thread for the log */
 #define FADE 240                               /* samples (5 ms): the soft landing when the card is starved, and the fade back in */
 static int16_t last_out[2], hold[2];          /* the last sample handed to the card / the one a starvation fades out from */
@@ -131,6 +131,44 @@ const char *eng_audio_speakers(void) { return spk_name(); }
 void eng_audio_set_gain(double gain) { if (gain > 0) g_out_gain = gain; }
 void eng_audio_set_volume(int percent) { g_volume = (percent < 0 ? 0 : percent > 100 ? 100 : percent) / 100.0f; }
 
+/* LONGER OR SHORTER AT THE SAME PITCH. A frame brings a fixed length of sound, however long it took. When frames take a little more than theirs the ring drains;
+ * played slower, like a tape, the sound would last, but everything in it would sink, and that is heard at once. So a short stretch of it is played twice instead:
+ * SHORTEST to LONGEST samples, as long as makes the wave go on where it was, over a crossfade of BLEND samples. (Too much in the ring: a stretch is left out.) It is
+ * looked for among the last samples and those of this push, so nothing is held back for it: no delay is added. */
+enum { SHORTEST = 380, LONGEST = 900, BLEND = 300, PAST = LONGEST + 60, MOST_IN = 4096 };
+static int16_t past[PAST][2];                  /* what came before this push */
+static int splice(const int16_t (*x)[2], int n, bool more, int16_t (*out)[2])           /* x: PAST samples of the past, then n new ones; returns how many go out */
+{
+    int best_at = -1, best_by = 0; double best = -2;
+    static float m[PAST + MOST_IN]; for (int i = 0; i < PAST + n; i++) m[i] = (float)(x[i][0] + x[i][1]);
+    for (int pass = 0; pass < 2; pass++) {     /* coarse, then sample by sample round the best */
+        const int a0 = pass ? best_at : 0, a1 = pass ? best_at : n - BLEND - (more ? 0 : SHORTEST), as = 90, b0 = pass ? best_by - 5 : SHORTEST, b1 = pass ? best_by + 5 : LONGEST, bs = pass ? 1 : 5, step = pass ? 1 : 4;
+        double top = -2; int at_ = -1, by_ = 0;
+        if (pass && best_at < 0) return -1;
+        for (int at = a0; at <= a1; at += as) {
+            const float *const p = m + PAST + at; double e = 1; for (int i = 0; i < BLEND; i += step) e += p[i] * p[i];
+            for (int by = b0; by <= b1; by += bs) {
+                if (by < SHORTEST || by > LONGEST || (!more && at + by + BLEND > n)) continue;
+                const float *const q = more ? p - by : p + by; double c = 0, g = 1;
+                for (int i = 0; i < BLEND; i += step) { c += p[i] * q[i]; g += q[i] * q[i]; }
+                const double like = c / sqrt(e * g);
+                if (like > top) { top = like; at_ = at; by_ = by; }
+            }
+        }
+        best = top; best_at = at_; best_by = by_;
+    }
+    if (best_at < 0) return -1;
+    if (best < 0) best = 0;
+    const int16_t (*const p)[2] = x + PAST; const int to = more ? best_at - best_by : best_at + best_by; int k = 0;
+    for (int i = 0; i < best_at; i++, k++) { out[k][0] = p[i][0]; out[k][1] = p[i][1]; }
+    for (int i = 0; i < BLEND; i++, k++) {     /* as loud in the middle as at the ends, whether the two are alike or not */
+        const double w = 0.5 - 0.5 * cos(M_PI * (i + 0.5) / BLEND), v = 1 - w, g = 1 / sqrt(v * v + w * w + 2 * v * w * best);
+        for (int c = 0; c < 2; c++) { const double s = g * (v * p[best_at + i][c] + w * p[to + i][c]); out[k][c] = (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : lrint(s)); }
+    }
+    for (int i = to + BLEND; i < n; i++, k++) { out[k][0] = p[i][0]; out[k][1] = p[i][1]; }
+    return k;
+}
+
 void eng_audio_push(const int16_t *in2, int n)
 {
     if (!dev || n <= 0) return;
@@ -148,25 +186,25 @@ void eng_audio_push(const int16_t *in2, int n)
     unsigned h = atomic_load_explicit(&r_head, memory_order_relaxed);
     unsigned t = atomic_load_explicit(&r_tail, memory_order_acquire);
     const int fill = (int)(h - t);
-    /* A push brings a fixed length of sound, however long the frame took. Frames a little over theirs (a heavy scene on a variable-refresh display: no picture
-     * is lost and nothing is seen) would drain the ring. So the sound goes as slowly as the game does: pace is how long the last frames took against the sound
-     * they brought. What is still missing or too much in the ring is made up for by 0.5% a quarter off the target, 1.5% at half, 5% at the very end; above the
-     * target by 1% at most. In small steps, for a jump in pitch would be heard. */
-    static double level = -1, adj = 1.0, pace = 1.0; static uint64_t before;
-    const uint64_t now = SDL_GetPerformanceCounter();
-    const double took = before ? (double)(now - before) / (double)SDL_GetPerformanceFrequency() * 44100.0 / n : 1.0;
-    before = now;
-    if (took > 0.7 && took < 1.5) pace += (took - pace) * 0.03; else if (took > 3) pace = 1.0;          /* a pause */
+    /* The resampler alone keeps the ring at its target as long as a few thousandths do, which nobody hears: a display of 59.94 Hz, a long frame now and then. When
+     * a quarter of it is missing, splice() makes the sound longer; when it is half as much again, shorter. */
+    static double level = -1, adj = 1.0;
+    static int16_t x[PAST + MOST_IN][2], y[MOST_IN + LONGEST][2]; int m = n;
+    if (n > MOST_IN) { in2 += 2 * (n - MOST_IN); n = m = MOST_IN; }
+    memcpy(x, past, sizeof past); memcpy(x + PAST, in2, (size_t)n * sizeof *x);
+    memcpy(past, x + n, sizeof past);
     if (level < 0 || !atomic_load(&primed)) level = TARGET;
     level += (fill - level) * 0.3;
-    const double err = (TARGET - level) / TARGET, slow = pace > 1.004 ? pace : 1.0;
-    double back = 0.01 * err + 0.04 * err * fabs(err);
-    if (back < -0.01) back = -0.01;
-    double want = slow + back;
-    if (want > 1.1) want = 1.1;
-    if (want > adj + 0.0006) adj += 0.0006; else if (want < adj - 0.0006) adj -= 0.0006; else adj = want;
+    if (n >= BLEND + 90 && atomic_load(&primed) && (level < 0.75 * TARGET || (level > 1.5 * TARGET && n >= BLEND + SHORTEST))) {
+        const int k = splice((const int16_t (*)[2])x, n, level < TARGET, y);
+        if (k > 0) { level += (k - n) * (OUT_HZ / 44100.0); in2 = &y[0][0]; m = k; spliced++; }
+    }
+    const double err = (TARGET - level) / TARGET;
+    double want = 1.0 + 0.012 * err;
+    if (want > 1.004) want = 1.004; else if (want < 0.996) want = 0.996;
+    if (want > adj + 0.0001) adj += 0.0001; else if (want < adj - 0.0001) adj -= 0.0001; else adj = want;
     const double step = 44100.0 / OUT_HZ / adj;       /* input samples per output sample */
-    while (rs_pos < n) {
+    while (rs_pos < m) {
         const int i = (int)rs_pos; const double f = rs_pos - i;
         for (int ch = 0; ch < 2; ch++) {
             const double a = i == 0 ? rs_prev[ch] : in2[(i - 1) * 2 + ch], b = in2[i * 2 + ch], v = soft_limit((a + (b - a) * f) * g_volume * g_out_gain);
@@ -175,12 +213,12 @@ void eng_audio_push(const int16_t *in2, int n)
         if (h - t < RING) h++;
         rs_pos += step;
     }
-    rs_pos -= n;
-    memcpy(rs_prev, &in2[(n - 1) * 2], sizeof rs_prev);
+    rs_pos -= m;
+    memcpy(rs_prev, &in2[(m - 1) * 2], sizeof rs_prev);
     atomic_store_explicit(&r_head, h, memory_order_release);
 }
 
 void eng_audio_close(void)
 {
-    if (dev) { SDL_CloseAudioDevice(dev); dev = 0; if (underruns) fprintf(stderr, "[AUDIO] %u output underrun samples\n", underruns); }
+    if (dev) { SDL_CloseAudioDevice(dev); dev = 0; if (underruns) fprintf(stderr, "[AUDIO] %u output underrun samples\n", underruns); if (spliced) fprintf(stderr, "[AUDIO] %u times the sound was made a little longer or shorter, for the frames' sake\n", spliced); }
 }

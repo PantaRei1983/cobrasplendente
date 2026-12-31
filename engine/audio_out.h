@@ -2,7 +2,8 @@
  * audio_out.h -- the board's stereo output to the sound card (engine/audio_out.c).
  *
  * The board produces 44,100 Hz; the card takes 48 kHz. The game is paced by the display, never exactly by the audio clock, so a resampler trims
- * its ratio (+-0.5%, up to +-2% when far off) to hold the ring near its target: no underrun crackle, no creeping latency. A soft limiter above
+ * its ratio by at most 0.4% to hold the ring near its target, and what is more than that is spliced in or out at the same pitch: no underrun crackle, no
+ * creeping latency, and slow frames do not make the sound sink. A soft limiter above
  * -6 dBFS rounds off a loud moment instead of clipping. If the card is ever starved the output fades out and back in over 5 ms (no click), and
  * the log says so. ENG_OUTPUT_GAIN=<x> changes the level.
  */

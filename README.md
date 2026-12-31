@@ -44,6 +44,9 @@ Actual version is v0.50b (public beta, for Windows and Linux)
   went wrong? Send the recording with the report.
 - **Desktop full screen** does not make the monitor go black for a moment any more, at the start or when another window comes in front (NVIDIA).
 - **"Starting the machine..."** counts to 100 % and gets there when the game is ready.
+- **The sound keeps its pitch** when frames take a little longer than theirs. It used to slow down like a tape, and everything in it sank.
+- **"Low input lag" gives way in busy moments**, a start with all the cars together: the card may then finish one picture while the next is computed, and no frame is long.
+  As soon as there is less to do the controls answer at once again.
 
 ## New in v0.40b
 
