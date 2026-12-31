@@ -680,7 +680,9 @@ static bool draw_between(bool begin)
 {
     between = begin;
     if (begin) { middle.nb = middle.nv = middle.nf = 0; middle.scene = false; middle.far_b = -1; return true; }
-    if (!middle.nb || middle.b[0].kind != 1) return false;
+    /* most pictures begin with the whole screen cleared; Thrill Drive's in Japan with the sky, over all that was there */
+    const List *const last = &list[0][now[0] ^ 1];
+    if (!middle.nb || middle.b[0].kind != 1 && !(last->ready && last->nb && last->b[0].kind == middle.b[0].kind && middle.scene)) return false;
     cockpit(&middle); far_light(&middle); targets(); play(0, &middle); fresh = true; scenes |= middle.scene;
     return true;
 }
