@@ -229,8 +229,14 @@ static bool eng_fs_exclusive(SDL_Window *win, int w, int h, SDL_DisplayMode *got
  * the monitor, where nobody sees it and where OpenGL's own origin, below left, stays in its place (with another monitor there: a column on the right);
  * eng_fs_drawable() is the size without it */
 int eng_fs_row, eng_fs_column;
-void eng_fs_drawable(SDL_Window *w, int *ww, int *wh) { int x = 0, y = 0; SDL_GL_GetDrawableSize(w, &x, &y); if (ww) *ww = x - eng_fs_column; if (wh) *wh = y - eng_fs_row; }
 static bool eng_fs_is_desktop(SDL_Window *w) { return (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP; }
+void eng_fs_drawable(SDL_Window *w, int *ww, int *wh)
+{
+    int x = 0, y = 0; SDL_GL_GetDrawableSize(w, &x, &y);
+    const bool over = (eng_fs_row || eng_fs_column) && eng_fs_is_desktop(w);
+    if (ww) *ww = x - (over ? eng_fs_column : 0);
+    if (wh) *wh = y - (over ? eng_fs_row : 0);
+}
 static void eng_fs_over(SDL_Window *w)
 {
 #ifdef _WIN32

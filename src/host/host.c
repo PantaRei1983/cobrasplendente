@@ -426,6 +426,23 @@ static void replay_hints(void)
     if (rec_differs() && !told) { told = true; snprintf(h, sizeof h, "From frame %u on this is not the recorded game any more", rec_differs()); eng_ui_set_hint(h, 360); }
 }
 
+/* How far the start is: the machine's own tests take about as many frames every time, with this cabinet and region as many as the last time */
+static unsigned start_frames(void)
+{
+    static const unsigned usual[GAMES] = { [RACJAMDX] = 4493, [BUJUTSU] = 1469, [RACINGJ] = 1156, [RACINGJ2] = 1194, [THRILLD] = 794 };
+    const int last = eng_cfg_int("start_frames", 0); return last > 100 ? (unsigned)last : usual[game - games];
+}
+static void starting(void)
+{
+    char h[80]; const unsigned part = board_frames * 100 / start_frames();
+    snprintf(h, sizeof h, "Starting the machine... %u %%", part > 99 ? 99 : part); eng_ui_set_hint(h, 2);
+}
+static void started(void)
+{
+    booting = false; fprintf(stderr, "[HOST] started: machine frame %u\n", board_frames);
+    if (fast_start) eng_ui_set_hint("Starting the machine... 100 %", 60);
+    if (!replayed && board_frames != start_frames()) eng_cfg_set_int("start_frames", (int)board_frames);
+}
 int main(int argc, char **argv)
 {
     char roms[1024] = "", disk[1024] = "";
@@ -584,16 +601,11 @@ int main(int argc, char **argv)
             rec_frame(main_ram, sizeof main_ram);
 #endif
             replay_hints();
-            if (booting && gfx_frames >= 45) { booting = false; fprintf(stderr, "[HOST] started: machine frame %u\n", board_frames); }
+            if (booting && gfx_frames >= 45) started();
             if (frames_left > 0) frames_left--;
         } while ((booting || (rec_playing() && SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB])) && frames_left && SDL_GetTicks() - t0 < 14);
         const double work = (double)(SDL_GetPerformanceCounter() - w0) * 1000 / (double)SDL_GetPerformanceFrequency();
-        if (booting) {                         /* the start-up tests take about as many frames every time */
-            const unsigned all = game->nwk ? game == &games[THRILLD] ? 1100 : 1750 : game->lan ? 4500 : 1470, part = board_frames * 100 / all;
-            char h[80];
-            snprintf(h, sizeof h, "Starting the machine... %u %%", part > 99 ? 99 : part);
-            eng_ui_set_hint(h, 2);
-        }
+        if (booting) starting();
         eng_vsync_game(&vs, board_original ? BOARD_FRAME_TICKS * 5ull / 4 : ENG_FRAME_NS);
         eng_vsync_want(&vs, g_eng_disp.fps);
         if (eng_vsync_show(&vs)) present();
