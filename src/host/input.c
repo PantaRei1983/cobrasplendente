@@ -146,7 +146,7 @@ static void raw_take(int a, int i, int kind, int idx, int dir, int rest)
 {
     Raw r = { .axes = SDL_JoystickNumAxes(dev[i].js), .buttons = SDL_JoystickNumButtons(dev[i].js), .kind = kind, .idx = idx, .dir = dir, .rest = rest };
     memcpy(r.guid, dev[i].guid, sizeof r.guid);
-    for (int k = 0; k < i; k++) if (dev[k].js && !strcmp(dev[k].guid, r.guid)) r.nth++;
+    for (int k = 0; k < i; k++) if (dev[k].js && !strcmp(dev[k].guid, r.guid) && SDL_JoystickNumAxes(dev[k].js) == r.axes && SDL_JoystickNumButtons(dev[k].js) == r.buttons) r.nth++;
     raw[a] = r; raw_save(a);
     if (!FIGHT && kind == 1 && (a == A_LEFT || a == A_RIGHT)) { r.dir = -dir; raw[a ^ 1] = r; raw_save(a ^ 1); set_mode(M_WHEEL); }        /* one axis steers both ways */
 }
