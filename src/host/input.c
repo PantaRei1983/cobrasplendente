@@ -96,12 +96,16 @@ static void scan(void)
     }
 }
 
+/* One wheel can be several devices with one GUID (a Fanatec CSL DD: 12 axes and 63 buttons, 8 axes and 108 buttons): they are told apart by their axes and buttons, and only
+ * those alike in these too by their order. */
+static bool alike(int i, const Raw *r) { return dev[i].js && !strcmp(dev[i].guid, r->guid) && SDL_JoystickNumAxes(dev[i].js) == r->axes && SDL_JoystickNumButtons(dev[i].js) == r->buttons; }
 static SDL_Joystick *raw_js(const Raw *r)
 {
     if (!r->kind) return NULL;
     int k = 0;
-    for (int i = 0; i < MAXDEV; i++)
-        if (dev[i].js && !strcmp(dev[i].guid, r->guid) && SDL_JoystickNumAxes(dev[i].js) == r->axes && SDL_JoystickNumButtons(dev[i].js) == r->buttons && k++ == r->nth) return dev[i].js;
+    for (int i = 0; i < MAXDEV; i++) if (alike(i, r) && k++ == r->nth) return dev[i].js;
+    k = 0;                                     /* up to v0.50b the order was saved among all those with the GUID: a binding of then is still good */
+    for (int i = 0; i < MAXDEV; i++) if (dev[i].js && !strcmp(dev[i].guid, r->guid) && k++ == r->nth) return alike(i, r) ? dev[i].js : NULL;
     return NULL;
 }
 
@@ -152,7 +156,7 @@ static void raw_take(int a, int i, int kind, int idx, int dir, int rest)
 {
     Raw r = { .axes = SDL_JoystickNumAxes(dev[i].js), .buttons = SDL_JoystickNumButtons(dev[i].js), .kind = kind, .idx = idx, .dir = dir, .rest = rest };
     memcpy(r.guid, dev[i].guid, sizeof r.guid);
-    for (int k = 0; k < i; k++) if (dev[k].js && !strcmp(dev[k].guid, r.guid) && SDL_JoystickNumAxes(dev[k].js) == r.axes && SDL_JoystickNumButtons(dev[k].js) == r.buttons) r.nth++;
+    for (int k = 0; k < i; k++) r.nth += alike(k, &r);
     raw[a] = r; raw_save(a);
     if (!FIGHT && kind == 1 && (a == A_LEFT || a == A_RIGHT)) { r.dir = -dir; raw[a ^ 1] = r; raw_save(a ^ 1); set_mode(M_WHEEL); }        /* one axis steers both ways */
 }
@@ -163,8 +167,8 @@ static bool capture(const SDL_Event *e, void *u)
     (void)u;
     const int a = rebinding;
     if (!e) { rebinding = -1; return true; }
-    if (taking_axis && e->type != SDL_JOYAXISMOTION) {          /* the steering axis: nothing but an axis will do */
-        if (e->type != SDL_KEYDOWN || e->key.keysym.scancode != SDL_SCANCODE_ESCAPE) return false;
+    if (taking_axis && e->type != SDL_JOYAXISMOTION) {          /* the steering axis: nothing but an axis will do; Esc, or a gamepad's B, gives it up */
+        if (!(e->type == SDL_KEYDOWN && e->key.keysym.scancode == SDL_SCANCODE_ESCAPE) && !(e->type == SDL_CONTROLLERBUTTONDOWN && e->cbutton.button == SDL_CONTROLLER_BUTTON_B)) return false;
         rebinding = -1; return true;
     }
     if (e->type == SDL_JOYAXISMOTION || e->type == SDL_JOYBUTTONDOWN || e->type == SDL_JOYBUTTONUP || e->type == SDL_JOYHATMOTION) {
@@ -235,7 +239,7 @@ static void pg_text(int r, char *l, size_t ln, char *v, size_t vn)
     if (r == R_AXIS) {
         const Raw *const w = raw[A_RIGHT].kind ? &raw[A_RIGHT] : &raw[A_LEFT];
         snprintf(l, ln, "Steering axis (wheel)");
-        if (taking_axis && rebinding == A_RIGHT) snprintf(v, vn, "turn the wheel to the RIGHT...");
+        if (taking_axis && rebinding == A_RIGHT) snprintf(v, vn, "turn the wheel to the RIGHT... (Esc / B: cancel)");
         else if (!w->kind) snprintf(v, vn, "not set");
         else if (!raw_js(w)) snprintf(v, vn, "wheel axis %d (not connected)", w->idx);
         else {
