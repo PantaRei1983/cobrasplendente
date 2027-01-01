@@ -207,7 +207,7 @@ static void o_text(int t, int r, char *l, size_t ln, char *v, size_t vn) { *l = 
 static bool o_has_value(int t, int r) { return has_value(t, r); }
 static bool o_enabled(int t, int r) { return row_enabled(t, r); }
 static void o_change(int t, int r, int dir) { pages[t]->change(r, dir); }
-static void o_notes(int t, int r, void (*line)(const char *fmt, ...)) { (void)r; if (pages[t]->notes) pages[t]->notes(line); }
+static void o_notes(int t, int r, void (*line)(const char *fmt, ...)) { if (pages[t]->row_notes) pages[t]->row_notes(r, line); else if (pages[t]->notes) pages[t]->notes(line); }
 static int disp_bar(int t, int r) { if (pages[t] != &page_display) return -1; r = disp_row(r); return r == D_BRIGHT || r == D_CONTRAST ? r : -1; }
 static bool o_bar(int t, int r, float *f)
 {

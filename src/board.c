@@ -214,6 +214,7 @@ bool board_car(CarState *c)                    /* Racing Jam DX: fixed point, 16
     const float ahead = (float)(int32_t)be32(main_ram + 0x1b73fc), side = (float)(int32_t)be32(main_ram + 0x1b7408);
     c->forward = ahead >= 0;
     if (c->kmh > 5 && ahead > 0) c->slide = atan2f(side, ahead) * 57.3f;
+    for (int i = 0; i < 2; i++) c->load += (float)(int32_t)be32(main_ram + 0x1b75b8 + 0x58 * i + 0xc) / 65536 / 5350;       /* a block for each wheel, the front ones first */
     return true;
 }
 void board_car_quick(void)                     /* what 2b440-2b454 does when the car gets fast */

@@ -50,8 +50,13 @@ GAMEPAD
   Esc, Controls, "Gamepad vibration": OFF to 200%. It is still when you drive with a wheel.
 WHEEL, PEDALS, SHIFTER
   Esc, Controls, "Set up controls for: Gamepad / wheel": choose a row, press Enter and move the wheel or pedal.
-  A force feedback wheel gets the arcade motor's own force: "Force feedback" (how strong) and "Force feedback direction" (if it pulls the wrong way), with
-  Steering on "Wheel".
+  "Steering axis (wheel)": turn the wheel to the right. "Steer left / right (gamepad)" are for a stick or buttons.
+  "Steering response", with Steering on "Wheel": Direct, or calmer in the middle; full lock stays full lock.
+FORCE FEEDBACK (Esc, Force feedback)
+  "Strength", and "Direction" if the wheel pulls the wrong way. "Mode", in Racing Jam DX:
+  ARCADE    the cabinet's own steering motor.
+  ENHANCED  the front tyres' forces, from the game's own physics: heavier as the car is asked for more, into the opposite lock in a slide. Each part of it
+            can be set from OFF up; the lines under the rows say what the chosen one does. With little damping hold on to the wheel: let go, it may swing.
 
 SERVICE MODE (the machine's own settings: coins, courses, difficulty)
   F2 while the demo runs. Up / Down (arrows, the pad's cross, Z / A or the gear buttons) choose, Start (Enter) changes.

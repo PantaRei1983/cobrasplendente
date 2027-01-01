@@ -604,7 +604,7 @@ int main(int argc, char **argv)
     eng_vsync_init(&vs, win, getenv("COBRA_VSYNC"));
     SDL_SetWindowMinimumSize(win, 320, 240);
     input_init();
-    eng_ui_add_page(input_page()); eng_ui_add_page(&machine_page);
+    eng_ui_add_page(input_page()); if (input_ffb_page()) eng_ui_add_page(input_ffb_page()); eng_ui_add_page(&machine_page);
     if (!eng_ui_init(win, game->title)) fprintf(stderr, "[HOST] no menu\n");
     else if (eng_pad_present()) eng_ui_set_hint(ENG_PAD_MENU_HINT, 480);
     eng_disp_set_volume_hook(eng_audio_set_volume);
