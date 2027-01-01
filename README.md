@@ -14,6 +14,8 @@ Five of Konami's arcade boards on a PC, by static recompilation:
 
 A launcher, for Windows and Linux, takes your own files, translates the game's programs to C, compiles them and leaves an executable. Nothing of the game is, or ever will be, in this repository.
 
+FUN FACT: 'Cobra Splendente' (IPA: [ˈkɔːbra splenˈdɛnte]) in italian means "Shining Cobra" :)
+
 Actual version is v0.50b (public beta, for Windows and Linux)
 
 > **The Linux version is new, and I have not tried it on a Linux PC of my own.** It was built and tried on a virtual screen only: no real graphics card, sound
