@@ -27,8 +27,9 @@ extern bool board_original;
 void board_which(void);                        /* finds which game this program was made for: game is right from here on */
 bool board_init(const char *roms, const char *disk);        /* roms: MAME's zip or a folder; disk: the CHD or a raw image */
 extern char board_failure[400];                /* why it returned false */
-typedef struct { bool race, quick, forward; float kmh, slide, turn; } CarState;       /* quick: moved by the game's second physics (steer.c); degrees it slides, about, > 0
-                                                  with the nose too far right; degrees a second it turns, > 0 to the right */
+typedef struct { bool race, quick, forward; float kmh, slide, turn, load; } CarState;       /* quick: moved by the game's second physics (steer.c); degrees it slides, about, > 0
+                                                  with the nose too far right; degrees a second it turns, > 0 to the right;
+                                                  load: on the front tyres, 1 = as on a flat road */
 bool board_car(CarState *c);                   /* the player's car in a race; false: no race */
 void board_car_quick(void);                    /* the second physics for the next frame, whatever the speed: without this the game uses it over 75 km/h */
 bool board_service(void);                      /* the game's service (test) mode is on the screen */
