@@ -21,7 +21,11 @@ static const Patch wu_main[] = {
     { 0x05ac, 0x4082055c, 0x60000000, "interrupt test" },
     { 0x1ec4, 0x4186fff8, 0x60000000, "wait for an interrupt" },
     { 0x1f00, 0x4186fff8, 0x60000000, "wait for an interrupt" } };
-static const Patch wu_sub[] = { { 0x0568, 0x4082001c, 0x60000000, "interrupt test" } };
+static const Patch wu_sub[] = {
+    { 0x0568, 0x4082001c, 0x60000000, "interrupt test" },
+    /* 8 MB of sounds go into the sound chip's memory at the start, two bytes at a time with three rests of 2 us for the chip. It takes half a minute, in which the sub board
+     * listens to nothing else. Here the other boards' tests are over sooner than in the arcade: the first Konami logo was on the screen before the end of it, and silent */
+    { 0x826c, 0x4bff8749, 0x60000000, "rest for the sound chip" }, { 0x8280, 0x4bff8735, 0x60000000, "rest for the sound chip" }, { 0x8290, 0x4bff8725, 0x60000000, "rest for the sound chip" } };
 static const Patch wu_gfx[] = { { 0x38632c, 0x4bfffb99, 0x38600000, "check_one_scene()" } };
 
 const Game games[GAMES] = {

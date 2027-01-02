@@ -488,7 +488,7 @@ static void replay_hints(void)
 /* How far the start is: the machine's own tests take about as many frames every time, with this cabinet and region as many as the last time */
 static unsigned start_frames(void)
 {
-    static const unsigned usual[GAMES] = { [RACJAMDX] = 4493, [BUJUTSU] = 1469, [RACINGJ] = 1156, [RACINGJ2] = 1194, [THRILLD] = 794 };
+    static const unsigned usual[GAMES] = { [RACJAMDX] = 4493, [BUJUTSU] = 839, [RACINGJ] = 1156, [RACINGJ2] = 1194, [THRILLD] = 794 };
     const int last = eng_cfg_int("start_frames", 0); return last > 100 ? (unsigned)last : usual[game - games];
 }
 static void starting(void)
