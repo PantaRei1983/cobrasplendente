@@ -9,7 +9,7 @@ enum { TCR_PIE = 0x04000000, TCR_FIE = 0x00800000, TCR_ARE = 0x00400000, TSR_PIS
 enum { SPU_LS = 0, SPU_DIVH = 4, SPU_DIVL = 5, SPU_CTL = 6, SPU_RXC = 7, SPU_TXC = 8, SPU_BUF = 9 };
 #define NEVER INT64_MAX
 
-static struct { uint32_t irqstate, pit_reload; int64_t pit_at, fit_at, dma_at[4], dma_end[4], spu_at, spu_period; uint8_t spu[16], txbuf, rxbuf, fifo[512]; uint32_t fifo_in, fifo_out; } P;
+static struct { uint32_t irqstate, pit_reload; int64_t pit_at, fit_at, dma_at[4], dma_end[4], spu_at, spu_period; uint8_t spu[16], txbuf, rxbuf, fifo[512]; uint32_t fifo_in, fifo_out, dac_sent; } P;
 
 void p403_irq(Cpu *c, uint32_t mask, bool on)
 {
@@ -56,6 +56,15 @@ static bool dma_count(Cpu *c, int n)           /* one item done; true at the end
 static uint64_t rd_n(Cpu *c, uint32_t a, int w) { return w == 1 ? LD8(c, a) : w == 2 ? LD16(c, a) : LD32(c, a); }
 static void wr_n(Cpu *c, uint32_t a, uint64_t v, int w) { if (w == 1) ST8(c, a, (uint32_t)v); else if (w == 2) ST16(c, a, (uint32_t)v); else ST32(c, a, (uint32_t)v); }
 
+/* DMA 0 is the music, a block of 0.74 s at a time: it is heard while the block goes by, not when the program hears that it is over */
+void p403_dac(void)
+{
+    Cpu *const c = &cpu_sub; const uint32_t *d = c->dcr;
+    if (P.dma_at[0] == NEVER || (d[DMACR] & (CR_CE | CR_TD)) != CR_CE || ((d[DMACR] >> 26) & 3) != 2) return;
+    const int64_t left = (P.dma_at[0] - ppc_now(c)) * 44100 / c->hz, count = d[DMACT] & 0xffff ? d[DMACT] & 0xffff : 65536;
+    for (const uint32_t inc = (d[DMACR] & CR_DAI) ? 4 : 0; P.dac_sent < count - (left > 0 ? left : 0); P.dac_sent++) board_dac(LD32(c, d[DMADA] + P.dac_sent * inc));
+}
+
 static void dma_buffered(Cpu *c, int n)        /* the peripheral's turn is over: the whole block moves */
 {
     uint32_t *d = c->dcr + 8 * n;
@@ -63,11 +72,13 @@ static void dma_buffered(Cpu *c, int n)        /* the peripheral's turn is over:
     const int w = width[(d[DMACR] >> 26) & 3];
     const uint32_t inc = (d[DMACR] & CR_DAI) ? w : 0;
     if (w > 4) return;
+    uint32_t i = 0;
     do {
         if (d[DMACR] & CR_TD) wr_n(c, d[DMADA], 0, w);
-        else { const uint32_t v = (uint32_t)rd_n(c, d[DMADA], w); if (n == 0) board_dac(v); }
+        else { const uint32_t v = (uint32_t)rd_n(c, d[DMADA], w); if (n == 0 && i++ >= P.dac_sent) board_dac(v); }
         d[DMADA] += inc;
     } while (!dma_count(c, n));
+    if (n == 0) P.dac_sent = 0;
 }
 
 static void dma_exec(Cpu *c, int n)
@@ -78,6 +89,7 @@ static void dma_exec(Cpu *c, int n)
     if (mode == 0) {
         /* a block of music that follows another: the converter never stopped, so its time counts from the other's end, not from the program's answer to it */
         const int64_t now = ppc_now(c), since = now - P.dma_end[n];
+        if (n == 0) P.dac_sent = 0;
         if (!(d[DMACR] & CR_PL)) P.dma_at[n] = (P.dma_end[n] && P.dma_end[n] != NEVER && since >= 0 && since < c->hz / 200 ? P.dma_end[n] : now) + dma_time(c, d[DMACT] & 0xffff);
         return;                                /* with PL the serial port asks for each byte */
     }
@@ -193,6 +205,7 @@ static void mtdcr(Cpu *c, int n, uint32_t v)
     case EXIER: c->dcr[n] = v; p403_irq(c, 0, false); return;
     case DMASR: c->dcr[n] &= ~(v & 0xfff80070); dma_irqs(c); return;
     case DMACR: case DMACR + 8: case DMACR + 16: case DMACR + 24:
+        if (n == DMACR) sound_sync();          /* (what was heard of the block before) */
         c->dcr[n] = v;
         if (v & CR_CE) dma_exec(c, (n - DMACR) / 8);
         dma_irqs(c);

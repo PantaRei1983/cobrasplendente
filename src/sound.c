@@ -19,6 +19,27 @@ enum { RATE = 44100, FRAME = RATE / 60, DAC = 65536, SPARE = 512 };
 static int16_t dac[DAC][2]; static uint32_t dac_w, dac_r, dac_wait;
 static int16_t out[4096][2]; static int out_n;
 static int64_t made;                           /* samples made since reset */
+
+/* The Cobra board's mixer, a TMS57002 (the sound DSP). The games give it two programs: a test of its memory, then this one, both games' the same:
+ *   output pair 1 = c0 * RF5C400 + c1 * (nothing) + c2 * music        output pair 2 = c4 * RF5C400 + c5 * (nothing) + c6 * music
+ * and from then on change c2 and c6: the music's volume, and its fades, half a decibel at a time. So the program is not run, only what it computes is. */
+static struct { bool on, both; uint8_t pins, at, buf[4]; int n, ca; int32_t c[256]; } mixer;
+
+void sound_mixer_reset(bool both) { memset(&mixer, 0, sizeof mixer); mixer.on = true; mixer.both = both; }
+
+void sound_mixer_w(int reg, uint8_t v)
+{
+    if (reg) { if (v != mixer.pins) mixer.n = mixer.ca = 0; mixer.pins = v; return; }
+    const int mode = mixer.pins & 7;           /* 2: an address, then the coefficient for it; 0: all the coefficients from the first on; 4: the program */
+    if (mode != 2 && mode != 0) return;
+    if (mode == 2 && !mixer.n) { mixer.at = v; mixer.n = 1; return; }
+    const int i = mixer.n++ - (mode == 2);
+    mixer.buf[i] = v;
+    if (i < 3) return;
+    mixer.n = mode == 2;
+    sound_sync();
+    mixer.c[mode == 2 ? mixer.at : mixer.ca++ & 255] = (int32_t)((uint32_t)mixer.buf[0] << 24 | mixer.buf[1] << 16 | mixer.buf[2] << 8 | mixer.buf[3]);
+}
 bool sound_ok = true;
 
 static void ramp(double *t, double speed, int lo, int hi, double first, double sign)
@@ -69,18 +90,25 @@ static void make(int n)
             if (p->pos >> 16 > end) { p->pos = (p->pos - (loop << 16)) & 0xffffff0000ull; if (p->pos < start << 16) p->pos = start << 16; }
         }
     }
+    float fx = 0.5f, music = 0.5f;             /* half: room for both sources */
+    if (mixer.on) {
+        const float one = (mixer.both ? 0.55f : 0.71f) / 2147483648.0f;          /* (as loud, all in all, as before the games' own volumes were known) */
+        fx = (float)mixer.c[0] * one; music = (float)mixer.c[2] * one;
+        if (mixer.both) { fx += (float)mixer.c[4] * one; music += (float)mixer.c[6] * one; }
+    }
     for (int i = 0; i < n; i++) {
-        /* the music comes in whole blocks, each at its end and not to the sample: it starts SPARE samples late, so that no block comes too late */
+        /* the program answers the end of a block a moment later, with the next one: the music starts SPARE samples late, so that none is missing until then */
+        float m[2] = { 0, 0 };
         if (dac_r == dac_w) dac_wait = SPARE;
         else if (dac_wait) dac_wait--;
-        else { mix[i][0] += dac[dac_r % DAC][0]; mix[i][1] += dac[dac_r % DAC][1]; dac_r++; }
-        for (int k = 0; k < 2; k++) { const float f = mix[i][k] * 0.5f; out[out_n][k] = (int16_t)(f > 32767 ? 32767 : f < -32768 ? -32768 : f); }      /* half: room for both sources */
+        else { m[0] = dac[dac_r % DAC][0]; m[1] = dac[dac_r % DAC][1]; dac_r++; }
+        for (int k = 0; k < 2; k++) { const float f = mix[i][k] * fx + m[k] * music; out[out_n][k] = (int16_t)(f > 32767 ? 32767 : f < -32768 ? -32768 : f); }
         out_n++;
     }
     made += n;
 }
 
-void sound_sync(void) { const int64_t want = (int64_t)((double)ppc_now(&cpu_sub) * RATE / cpu_sub.hz); if (want > made) make((int)(want - made > 4096 ? 4096 : want - made)); if (want - made > 4096) made = want; }
+void sound_sync(void) { if (mixer.on) p403_dac(); const int64_t want = (int64_t)((double)ppc_now(&cpu_sub) * RATE / cpu_sub.hz); if (want > made) make((int)(want - made > 4096 ? 4096 : want - made)); if (want - made > 4096) made = want; }
 
 int sound_take(int16_t (**p)[2]) { sound_sync(); *p = out; const int n = out_n; out_n = 0; return n; }
 

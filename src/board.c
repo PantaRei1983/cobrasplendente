@@ -292,6 +292,7 @@ static void sub_byte_w(uint32_t a, uint8_t v)
         adc.clk = clk;
         return; }
     case 0x7e000000: case 0x7e000001: leds(&led_sub, a == 0x7e000000, v); return;
+    case 0x7e180000: case 0x7e180001: sound_mixer_w(a & 1, v); return;
     }
 }
 
@@ -484,7 +485,7 @@ void board_reset(void)                         /* the power switch */
     ppc_map(&cpu_sub, 0x70000000u, 0x40000, comram[1], true);
     cpu_main.t0 = cpu_sub.t0 = cpu_gfx.t0 = 0;
     ppc_reset(&cpu_main); p403_reset(&cpu_sub); ppc_reset(&cpu_sub); ppc_reset(&cpu_gfx);
-    ata_reset(); gfx_reset(); psac_reset(); sound_reset(); jvs_reset();
+    ata_reset(); gfx_reset(); psac_reset(); sound_reset(); sound_mixer_reset(game->lan); jvs_reset();
 }
 
 static void slice(int64_t until)
