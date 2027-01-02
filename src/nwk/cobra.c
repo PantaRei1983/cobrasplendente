@@ -38,6 +38,7 @@ bool board_init(const char *roms, const char *disk)
 void board_reset(void) { nwk_identity(nwk_cabinet, nwk_region); nwk_reset(); board_frames = 0; service = false; }
 void board_nvram(const char *file, bool save) { nwk_nvram(file, save); if (!save) nwk_identity(nwk_cabinet, nwk_region); }
 uint8_t board_motor(void) { return nwk_motor(); }
+bool board_starting(void) { return false; }    /* the switches say: no wheel test */
 bool board_service(void) { return service; }
 bool board_car(CarState *c)                    /* only the speed, from the 403's memory; it is right in a race, and nothing else asks */
 {

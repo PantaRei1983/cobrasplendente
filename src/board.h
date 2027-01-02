@@ -33,6 +33,7 @@ typedef struct { bool race, quick, forward; float kmh, slide, turn, load; } CarS
 bool board_car(CarState *c);                   /* the player's car in a race; false: no race */
 void board_car_quick(void);                    /* the second physics for the next frame, whatever the speed: without this the game uses it over 75 km/h */
 bool board_service(void);                      /* the game's service (test) mode is on the screen */
+bool board_starting(void);                     /* the start-up test and the centring after it: the motor turns the wheel by itself, which is not for a real one */
 uint8_t board_motor(void);                     /* the steering motor: bits 0-3 the torque, bit 4 to the right */
 void board_reset(void);
 void board_nvram(const char *file, bool save);  /* the battery-backed memory */
