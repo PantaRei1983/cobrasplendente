@@ -554,8 +554,9 @@ void input_update(void)
     if (ffb && eng_ffb_device_from(cand, nc)) {
         const uint8_t m = board_motor();
         const double f = (m & 15) / 15.0;
-        CarState k; double out = m & 0x10 ? -f : f;              /* outside of a race, and in its start-up test, the motor is the machine's */
-        if (ffb_enhanced && board_car(&k)) { const FfbCar t = { k.kmh, k.turn, k.forward ? k.slide : 0, k.load }; out = -ffb_model(&t, turned, wheel, m, NULL); }
+        CarState k; double out = m & 0x10 ? -f : f;              /* outside of a race the motor is the machine's */
+        if (board_starting()) { out = 0; ffb_model_reset(); }    /* up to 13 of the motor's 15 strengths, from lock to lock: dangerous on a strong wheel */
+        else if (ffb_enhanced && board_car(&k)) { const FfbCar t = { k.kmh, k.turn, k.forward ? k.slide : 0, k.load }; out = -ffb_model(&t, turned, wheel, m, NULL); }
         else ffb_model_reset();
         eng_ffb_force_f(out, ffb, (raw[A_LEFT].dir > 0) != ffb_rev);
     }

@@ -203,6 +203,7 @@ static uint32_t switches(void)                 /* LAN board, active low; bits 4-
 }
 
 uint8_t board_motor(void) { return motor; }
+bool board_starting(void) { return game == &games[RACJAMDX] && gfx_frames < 120; }     /* (the test, then a hundred pictures in which it centres the wheel, hard) */
 bool board_car(CarState *c)                    /* Racing Jam DX: fixed point, 16.16. Its physics are at 2a900-2f800 of the main program */
 {
     *c = (CarState){ 0 };
@@ -233,7 +234,9 @@ static uint32_t adc_value(int ch)
     const uint16_t in[5] = { inputs.wheel, inputs.gas, inputs.brake, inputs.handbrake, inputs.clutch };
     if (ch > 4) return 0;
     int v = in[ch] & 0x3ff;
-    if (ch == 0 && !motor_tested && abs(v - 0x200) < 0x20) {            /* the start-up test: the motor turns a wheel nobody holds */
+    if (ch && board_starting()) return 0;      /* pedals that have not moved yet may read as half pressed, and fail the test too */
+    if (ch == 0 && !motor_tested && board_starting()) {         /* the start-up test: the motor turns a wheel nobody holds. Never the player's: where that is, or goes, would fail it */
+        if (abs(v - 0x200) >= 0x20) v = 0x200;
         const int t = (motor & 15) * 40;       /* at 13, the most it gets, to the stops. The game takes how far it went, less 32, as full lock */
         v += motor & 0x10 ? t : -t;
         v = v < 0 ? 0 : v > 0x3ff ? 0x3ff : v;
