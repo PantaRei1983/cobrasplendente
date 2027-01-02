@@ -25,6 +25,9 @@ static int64_t made;                           /* samples made since reset */
  * and from then on change c2 and c6: the music's volume, and its fades, half a decibel at a time. So the program is not run, only what it computes is. */
 static struct { bool on, both; uint8_t pins, at, buf[4]; int n, ca; int32_t c[256]; } mixer;
 
+static float volume = 1;
+void sound_volume(float v) { sound_sync(); volume = v; }
+
 void sound_mixer_reset(bool both) { memset(&mixer, 0, sizeof mixer); mixer.on = true; mixer.both = both; }
 
 void sound_mixer_w(int reg, uint8_t v)
@@ -90,7 +93,7 @@ static void make(int n)
             if (p->pos >> 16 > end) { p->pos = (p->pos - (loop << 16)) & 0xffffff0000ull; if (p->pos < start << 16) p->pos = start << 16; }
         }
     }
-    float fx = 0.5f, music = 0.5f;             /* half: room for both sources */
+    float fx = 0.5f * volume, music = fx;
     if (mixer.on) {
         const float one = (mixer.both ? 0.55f : 0.71f) / 2147483648.0f;          /* (as loud, all in all, as before the games' own volumes were known) */
         fx = (float)mixer.c[0] * one; music = (float)mixer.c[2] * one;

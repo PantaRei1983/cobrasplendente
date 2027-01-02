@@ -36,6 +36,7 @@ typedef struct { const char *name; uint32_t crc, size; uint8_t what; uint32_t at
 typedef struct NwkGame {
     NwkRom rom[12];
     bool lan_b;                                /* its own network board, with the security chip */
+    float loud;                                /* its sound's factor, to be as loud as Racing Jam DX on the Cobra */
     struct { uint32_t at, size; } code[2];     /* the 403's program, once unpacked into its memory (from 80000000) */
 } NwkGame;
 extern const NwkGame nwk_games[GAMES - RACINGJ];     /* in the order of games[RACINGJ ..] */

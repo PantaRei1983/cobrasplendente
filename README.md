@@ -244,7 +244,7 @@ they boot, play their demos and are driven, with sound; how well they match a re
   renderer and controls. `src/launcher/` the launcher. `engine/` menu, display, bindings, audio and force feedback code.
 - `src/nwk/` the NWK-TR board: see [below](#the-nwk-tr-games).
 - Only part of the instructions is still interpreted (less than 1%): code reached in ways the recompiler does not see.
-- Not done: the TMS57002 effects chip (sound), link play, a macOS launcher.
+- Not done: the reverb of the sound chip (RF5C400), link play, a macOS launcher.
 
 ## The Windows release
 
@@ -329,8 +329,12 @@ are plain memory writes (`src/board.c`), and the outer loop finds the next piece
 
 ## Sound
 
-- The music comes from the disk in blocks, by DMA from the 403 to a converter (`src/p403.c`, `src/sound.c`). A block not chained to the one before counts its
-  time from that one's end, for the converter never stops; and the music starts 512 samples late as a margin.
+- The music comes from the disk in blocks of 0.74 s, by DMA from the 403 to a converter (`src/p403.c`, `src/sound.c`), and is heard while a block goes by. A block
+  not chained to the one before counts its time from that one's end, for the converter never stops; and the music starts 512 samples late as a margin.
+- The Cobra's sound DSP, a TMS57002, mixes the music and the sound chip. Both games give it the same program, and it is a plain mixer: what it computes is done in
+  `src/sound.c`, with the volumes the games set, the music's fades among them. The program itself is not run. Racing Jam DX has two pairs of speakers: both are heard.
+- NWK-TR: the volume in the test mode's sound options goes to two digital potentiometers (`src/nwk/board.c`). The three games are not equally loud as they were
+  made, Racing Jam least of all: each has a factor in `src/games.c`, to be about as loud as Racing Jam DX.
 - A frame brings a 60th of a second of sound however long it took. On a variable-refresh display frames of 17 to 21 ms are not seen, but they would drain the
   sound card's reserve, so the sound goes as slowly as the frames do (`engine/audio_out.c`); the reserve is 90 ms.
 - Esc, Audio, "Speakers": stereo, or 5.1 surround (`engine/eng_speakers.h`). The board has two outputs, so the rear speakers get what plays in front, half as loud,

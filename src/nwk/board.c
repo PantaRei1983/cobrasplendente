@@ -192,6 +192,16 @@ static uint8_t clock_r(uint32_t a)             /* the PC's clock, in the last ei
     const int x[8] = { -1, m->tm_sec % 60, m->tm_min, m->tm_hour, m->tm_wday + 1, m->tm_mday, m->tm_mon + 1, m->tm_year % 100 };
     return a & 7 ? (uint8_t)(x[a & 7] / 10 << 4 | x[a & 7] % 10) : nvram[0x1ff8];
 }
+/* The sound's volume goes through two digital potentiometers of 64 steps, always set alike: 64 steps down, then as many up as the bar of the test mode's sound options
+ * says, 42 for the 20 of 30 all three games come with. That is the sound as it is made; how the others sound on the machine is not known: here in proportion */
+static struct { bool clk; int at; } pot; enum { POT_USUAL = 42 };
+static void pot_volume(void) { sound_volume(nwk->loud * (float)pot.at / POT_USUAL); }
+static void pot_w(uint8_t v)                   /* bit 0: the clock, bit 2: down. (Bits 4 and 6: the other one) */
+{
+    const bool clk = v & 1;
+    if (clk && !pot.clk) { pot.at += v & 4 ? -1 : 1; if (pot.at < 0) pot.at = 0; if (pot.at > 63) pot.at = 63; pot_volume(); }
+    pot.clk = clk;
+}
 static uint8_t sys_r(uint32_t a)
 {
     const NwkInputs *const i = &nwk_in;
@@ -209,6 +219,7 @@ static void sys_w(uint32_t a, uint8_t v)
     switch (a & 7) {
     case 2: motor = v; break;
     case 4: lan_restart(v >> 6 & 1); adc_w(v); break;
+    case 5: pot_w(v); break;
     case 7:
         sys7 = v;
         if (v & 0x80) p403_irq(&cpu_sub, 0x08, false);
@@ -319,6 +330,7 @@ void nwk_reset(void)
     nwk_ticks = line_from = 0; nwk_frames = 0; blank = false;
     cpu_sub.t0 = 0; p403_reset(&cpu_sub); ppc_reset(&cpu_sub);
     psac_555 = true; psac_reset(); sound_reset(); snd_reset(); lan_reset();
+    pot.clk = false; pot.at = POT_USUAL; pot_volume();
 }
 void nwk_nvram(const char *file, bool save)
 {

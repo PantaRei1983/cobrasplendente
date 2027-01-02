@@ -83,6 +83,7 @@ extern bool gfx_no_raster;                     /* counts the triangles without d
 void sound_reset(void);
 void board_dac(uint32_t sample);               /* 16-bit left, right, at 44.1 kHz */
 void p403_dac(void);                           /* the music the 403's DMA has sent until now */
+void sound_volume(float v);                    /* NWK-TR: 1: as it was made */
 void sound_mixer_reset(bool both);             /* Cobra: the TMS57002 mixes; both: its second pair of outputs has speakers too */
 void sound_mixer_w(int reg, uint8_t v);        /* 0: data, 1: its control pins */
 uint16_t rf5c400_r(uint32_t reg);
